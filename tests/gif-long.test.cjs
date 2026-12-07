@@ -10,6 +10,17 @@ test('30fps long-video GIF timing stays duration-accurate',async()=>{
   assert.ok(Math.abs(total-600_000)<=10,`expected ~600000ms, got ${total}`);
 });
 
+test('40 and 50 fps schedules preserve ten minutes without sub-two-tick frames',async()=>{
+  const g=await import(pathToFileURL(path.resolve(__dirname,'../src/gif-utils.mjs')));
+  for(const fps of [40,50]){
+    assert.equal(g.totalScheduledMilliseconds(fps*600,fps),600_000);
+    for(let index=0;index<fps;index++){
+      const ticks=g.delayCentisecondsForFrame(index,fps);
+      assert.ok(ticks===2 || (fps===40 && ticks===3));
+    }
+  }
+});
+
 test('chunked GIF writer crosses 1MiB without a contiguous growth dependency',async()=>{
   const g=await import(pathToFileURL(path.resolve(__dirname,'../vendor/gifenc/gifenc.mjs')));
   const enc=g.GIFEncoder();

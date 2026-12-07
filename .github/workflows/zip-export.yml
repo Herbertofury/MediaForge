@@ -20,6 +20,7 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node tools/zip-worker-browser.mjs
+      - run: node tools/gif-recovery-browser.cjs
       - name: Build and verify installable candidate ZIPs
         run: |
           bash tools/package.sh artifacts/release HEAD

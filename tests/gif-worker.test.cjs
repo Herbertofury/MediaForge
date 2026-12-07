@@ -3,23 +3,23 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
-async function worker(state='complete',duration=.1,captureFailure=false,changingFrames=false, fault=''){
+async function worker(state='complete',duration=.1,captureFailure=false,changingFrames=false, fault='', retrySave=false, stage=null){
  const {GIFEncoder}=await import('../vendor/gifenc/gifenc.mjs');
  const quantize=await import('../src/quantize.mjs'),utils=await import('../src/gif-utils.mjs');
  const messages=[],revoked=[],blobs=[],listeners=new Set(),events=new Map(),reads=[];
  const primary='https://fixture.test/video',alternate='https://fixture.test/backup';
- const elements=Object.fromEntries(['status','fill','step','detail'].map(id=>[id,{textContent:'',style:{},classList:{add(){}}}]));
+ const elements=Object.fromEntries(['status','fill','step','detail','retry-export','dismiss-export'].map(id=>[id,{textContent:'',style:{},hidden:true,classList:{add(){}},addEventListener(name,fn){this[name]=fn;}}]));
  let currentTime=0, sourceIndex=0, draws=0, downloadCalls=0;
  const video={duration,readyState:2,get currentTime(){return currentTime;},set currentTime(value){currentTime=value;queueMicrotask(()=>events.get(fault==='late'&&sourceIndex===1&&value>=.39?'error':'seeked')?.());},videoWidth:1,videoHeight:1,addEventListener:(n,f)=>events.set(n,f),removeEventListener:n=>events.delete(n),set src(value){sourceIndex++;currentTime=0;queueMicrotask(()=>events.get('loadedmetadata')?.());}};
  elements.video=video;elements.canvas={getContext:()=>({drawImage(){draws++;},getImageData:()=>{if(captureFailure)throw new Error('Frame capture failed');return {data:Uint8Array.of(changingFrames?Math.round(currentTime*100):255,0,0,255)};}})};
- let finish;const done=new Promise(resolve=>finish=resolve);let count=0;
+ let finish;const done=new Promise(resolve=>finish=resolve);let count=0;const closeTimers=[];
  const context={...quantize,...utils,GIFEncoder,document:{getElementById:id=>elements[id]},location:{hash:'#gif-fixture'},Blob,performance,Uint8Array,
  MediaForgeX:fault?{gifSourceCandidates:()=>[primary,alternate]}:undefined,
- fetch:async url=>{reads.push(url);if(fault==='denied')return {ok:false,status:403};return {ok:true,blob:async()=>new Blob(['source fixture'])};},
- URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:()=>0,clearTimeout(){},scheduler:{yield:async()=>{}},
- chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps:5}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifComplete')finish();}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state,error:'USER_CANCELED'}]}}};
+ fetch:async url=>{reads.push(url);if(fault==='denied')return {ok:false,status:403};if(fault==='temporary'&&reads.length===1)return {ok:false,status:503};if(fault==='limited')return {ok:false,status:429};return {ok:true,blob:async()=>new Blob(['source fixture'])};},
+ URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:(fn,ms)=>{if(ms===500)queueMicrotask(fn);if(ms===5000||ms===7000)closeTimers.push(ms);return 0;},clearTimeout(){},scheduler:{yield:async()=>{}},
+ chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps:5,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
  vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import .*;\n/gm,''),context);
- await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls};
+ await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls,closeTimers};
 }
 test('GIF waits for disk completion before success and releases blobs afterward',async()=>{
  let checked=false;
@@ -113,4 +113,34 @@ test('explicit refusal and non-media failures do not fetch a fallback rendition'
   assert.equal(result.downloadCalls,downloads);
   assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').ok,false);
  }
+});
+
+test('a save interruption stays visible and retries the same encoded bytes without refetching',async()=>{
+ const r=await worker('interrupted',.31,false,true,'',true);
+ assert.deepEqual(r.messages.filter(m=>m.type==='mfgx:gifDone').map(m=>m.ok),[false,true]);
+ assert.equal(r.downloadCalls,2);assert.equal(r.reads.length,1);
+ assert.equal(r.blobs[1],r.blobs[2]);
+ assert.deepEqual(r.closeTimers,[5000]);
+});
+test('terminal failed work stays open with its retry and a readable error',async()=>{
+ const r=await worker('complete',.1,true);
+ assert.equal(r.elements['retry-export'].hidden,false);
+ assert.equal(r.elements['retry-export'].textContent,'Retry conversion');
+ assert.equal(r.elements['dismiss-export'].hidden,false);
+ assert.deepEqual(r.closeTimers,[]);
+});
+test('transport errors retry the same rendition once; refused and throttled responses stop',async()=>{
+ const transient=await worker('complete',.31,false,true,'temporary');
+ assert.equal(transient.messages.find(m=>m.type==='mfgx:gifDone').ok,true);
+ assert.equal(transient.reads.length,2);assert.equal(transient.reads[0],transient.reads[1]);
+ const limited=await worker('complete',.31,false,true,'limited');
+ assert.equal(limited.reads.length,1);assert.match(limited.elements.status.textContent,/rate-limiting/);
+});
+
+test('reloading a converter with an unverified save never starts a duplicate',async()=>{
+ const r=await worker('complete',.3,false,true,'',false,'saving');
+ assert.equal(r.reads.length,0);assert.equal(r.downloadCalls,0);
+ assert.equal(r.elements['retry-export'].hidden,true);
+ assert.match(r.elements.detail.textContent,/Check Chrome Downloads/);
+ assert.equal(r.messages.find(m=>m.type==='mfgx:gifDone').uncertain,true);
 });

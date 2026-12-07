@@ -1,4 +1,10 @@
 # Changelog
+## 0.5.6
+
+- Show a persistent GIF error and actionable retry, instead of closing the converter after failure.
+- Retry a transient source read once, retain clip settings on recoverable renditions, and retry known failed saves from the encoded result without converting again.
+- Report closed worker tabs and uncertain saves in the sidebar; never claim an incomplete download was saved.
+
 
 ## 0.5.3 release candidate | 2026-12-07
 
