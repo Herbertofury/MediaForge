@@ -12,7 +12,9 @@ function fail(error){const msg=String(error?.message||error||'ZIP failed');statu
 async function loadJob(){const key=`zipJob:${jobId}`;let area=chrome.storage.session||chrome.storage.local;let data=await area.get(key);if(!data[key]&&area!==chrome.storage.local){area=chrome.storage.local;data=await area.get(key);}return data[key];}
 function uniqueName(name,seen){
   const clean=MediaForgeZipCore.sanitizePath(name,'media.bin');
-  if(!seen.has(clean)){seen.add(clean);return clean;}
+  // Avoid extraction collisions on case-insensitive filesystems (Windows/macOS).
+  const key=name=>name.toUpperCase();
+  if(!seen.has(key(clean))){seen.add(key(clean));return clean;}
   const dot=clean.lastIndexOf('.'),slash=clean.lastIndexOf('/');
   const hasExtension=dot>slash+1&&clean.length-dot<=32;
   const stem=hasExtension?clean.slice(0,dot):clean,ext=hasExtension?clean.slice(dot):'';
@@ -21,10 +23,32 @@ function uniqueName(name,seen){
     const suffix=` (${i++})`;
     // Reserve suffix space before the ZIP core applies its 240-character cap.
     candidate=MediaForgeZipCore.sanitizePath(`${stem.slice(0,240-suffix.length-ext.length)}${suffix}${ext}`);
-  }while(seen.has(candidate));
-  seen.add(candidate);return candidate;
+  }while(seen.has(key(candidate)));
+  seen.add(key(candidate));return candidate;
 }
-async function fetchRecord(rec){const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow'});if(!response.ok)throw new Error(`${response.status} ${response.statusText}`);return new Uint8Array(await response.arrayBuffer());}
+async function fetchRecord(rec){
+  const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow'});
+  if(!response.ok)throw new Error(`${response.status} ${response.statusText}`);
+  // A successful HTTP status is not proof of a complete selected file. Some
+  // media origins/CDNs return 206 even without a Range request. Do not turn
+  // an arbitrary fragment into a valid-looking ZIP entry with its own CRC.
+  let expected=null;
+  if(response.status===206){
+    const range=response.headers.get('Content-Range')||'';
+    const match=/^bytes 0-(\d+)\/(\d+)$/i.exec(range);
+    const encoding=response.headers.get('Content-Encoding');
+    if(!match||(encoding&&encoding.toLowerCase()!=='identity')||
+       BigInt(match[1])+1n!==BigInt(match[2])){
+      throw new Error('Incomplete or unverifiable HTTP partial response (206).');
+    }
+    expected=BigInt(match[2]);
+  }
+  const data=new Uint8Array(await response.arrayBuffer());
+  if(expected!==null&&BigInt(data.byteLength)!==expected){
+    throw new Error('HTTP partial response length does not match its declared complete range.');
+  }
+  return data;
+}
 
 // download() only creates an item; its ID is not proof that bytes reached disk.
 function waitForDownload(downloadId){
