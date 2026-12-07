@@ -17,8 +17,8 @@ const sourceIdentity={};
 for(const p of ['zipper.js','src/zip-core.js','manifest.chromium.json','converter.js'])sourceIdentity[p]=crypto.createHash('sha256').update(await fs.readFile(path.join(root,p))).digest('hex');
 // Locally generated 16x16 red WebM fixture (ffmpeg lavfi color, 5fps, 0.2s).
 const gifSource=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIAEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggHq7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAaQAAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIT3AqSJPVH2ycgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgRC6gRCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIT3AqSJPVH2xnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjIwMDAwMDAwMAAfQ7Z1wueBAKO9gQAAgPACAJ0BKhAAEAAARwiFhYiFhIgCAgJ1qgP4A/oCDU0YAP79bvP/45k3MMT/jm3/8WE8DijI//FRABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=','base64');
-let unavailable=true;const bodies={'/one':Buffer.from('complete original one'),'\/two':Buffer.from('complete original two')};
-const server=http.createServer((req,res)=>{if(req.url==='/two'&&unavailable){res.writeHead(403);res.end('fixture access expired');return;}const body=req.url==='/gif-source'?gifSource:bodies[req.url];if(!body){res.writeHead(404);res.end();return;}const send=()=>{res.writeHead(200,{'Content-Type':req.url==='/gif-source'?'video/webm':'application/octet-stream'});res.end(body);};if(req.url==='/one')setTimeout(send,100);else send();});
+let unavailable=true,partial=false;const bodies={'/one':Buffer.from('complete original one'),'\/two':Buffer.from('complete original two')};
+const server=http.createServer((req,res)=>{if(req.url==='/two'&&unavailable){res.writeHead(403);res.end('fixture access expired');return;}const body=req.url==='/gif-source'?gifSource:bodies[req.url];if(!body){res.writeHead(404);res.end();return;}if(req.url==='/two'&&partial){res.writeHead(206,{'Content-Range':`bytes 0-3/${body.length}`,'Content-Type':'application/octet-stream'});res.end(body.subarray(0,4));return;}const send=()=>{res.writeHead(200,{'Content-Type':req.url==='/gif-source'?'video/webm':'application/octet-stream'});res.end(body);};if(req.url==='/one')setTimeout(send,100);else send();});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`;
 let context;const evidence={sourceIdentity,checks:{},errors:[]};
@@ -37,7 +37,12 @@ try{
  assert.equal(failedReceipt.ok,false);assert.match(failedReceipt.error,/1 of 2 selected files failed/);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,0);
  await failedPage.screenshot({path:path.join(out,'incomplete.png')});evidence.checks.incompleteSelectionCreatesNoDownload=true;
- unavailable=false;const successPage=await openJob('complete');
+ unavailable=false;partial=true;const partialPage=await openJob('partial');
+ await partialPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('No archive was downloaded'));
+ const partialReceipt=await receiptFor('partial');assert.equal(partialReceipt.ok,false);assert.match(partialReceipt.error,/partial response/);
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,0);
+ await partialPage.screenshot({path:path.join(out,'partial.png')});evidence.checks.partialHttpResponseCreatesNoDownload=true;
+ partial=false;const successPage=await openJob('complete');
  await successPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('ZIP saved'));
  const receipt=await receiptFor('complete');
  assert.equal(receipt.ok,true);assert.equal(receipt.count,2);assert.equal(receipt.failed,0);

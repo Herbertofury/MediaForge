@@ -105,3 +105,33 @@ test('length-capped paths remain file entries with every selected byte',async()=
  assert.ok(entries.every(e=>e.name.length<=240&&!e.name.endsWith('/')&&!e.name.split('/').some(p=>p==='.'||p==='..')));
  assert.deepEqual(entries.map(e=>e.data),[[1],[2]]);
 });
+
+function partialResponse(range,bytes,encoding=null){
+  return {ok:true,status:206,headers:{get:name=>name==='Content-Range'?range:name==='Content-Encoding'?encoding:null},arrayBuffer:async()=>Uint8Array.from(bytes).buffer};
+}
+for(const [name,range,bytes,encoding] of [
+  ['fragment','bytes 0-1/4',[1,2],null],
+  ['nonzero start','bytes 2-3/4',[3,4],null],
+  ['unknown total','bytes 0-1/*',[1,2],null],
+  ['missing range',null,[1,2],null],
+  ['truncated declared full range','bytes 0-3/4',[1,2],null],
+  ['encoded unverifiable range','bytes 0-1/2',[1,2],'gzip']
+])test(`ZIP rejects ${name} HTTP 206 instead of saving partial media`,async()=>{
+  const result=await runWorker(records,async url=>url.endsWith('/one')?{ok:true,arrayBuffer:async()=>Uint8Array.of(9).buffer}:partialResponse(range,bytes,encoding));
+  assert.equal(result.downloads.length,0);assert.equal(result.blobs.length,0);
+  assert.equal(result.messages.find(m=>m.type==='mfgx:zipDone').ok,false);
+  assert.match(result.elements.status.textContent,/No archive was downloaded/);
+});
+test('ZIP accepts a verified full representation returned with HTTP 206',async()=>{
+  const result=await runWorker(records,async()=>partialResponse('bytes 0-1/2',[1,2]));
+  assert.equal(result.messages.find(m=>m.type==='mfgx:zipDone').ok,true);
+  assert.deepEqual(archiveEntries(new Uint8Array(await result.blobs[0].arrayBuffer())).map(e=>e.data),[[1,2],[1,2]]);
+});
+test('ZIP preserves all selected bytes under case-insensitive extraction names',async()=>{
+  const selected=['Photo.PNG','photo.png','PHOTO (2).PNG','PHOTO.PNG'].map((filename,i)=>({filename,url:`https://fixture.test/${i}`}));
+  const result=await runWorker(selected,async url=>({ok:true,arrayBuffer:async()=>Uint8Array.of(Number(url.at(-1))).buffer}));
+  const entries=archiveEntries(new Uint8Array(await result.blobs[0].arrayBuffer()));
+  assert.equal(new Set(entries.map(e=>e.name.toUpperCase())).size,4);
+  assert.deepEqual(entries.map(e=>e.data),[[0],[1],[2],[3]]);
+  assert.deepEqual(entries.map(e=>e.name),['Photo.PNG','photo (2).png','PHOTO (2) (2).PNG','PHOTO (3).PNG']);
+});
