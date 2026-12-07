@@ -55,6 +55,9 @@ export async function completeGifVideoBlob(response) {
       ? `Video access was refused (${response.status}). Open the original post with authorized access and try again.`
       : `Source fetch failed (${response.status}).`);
     error.accessRefused=[401,403,451].includes(response.status);
+    error.retryableSource=[408,425,502,503,504].includes(response.status);
+    error.rateLimited=response.status===429;
+    if(error.rateLimited)error.message='The source is rate-limiting requests (429). Try again later.';
     throw error;
   }
   const mime=String(response.headers?.get('Content-Type')||'').split(';')[0].trim().toLowerCase();

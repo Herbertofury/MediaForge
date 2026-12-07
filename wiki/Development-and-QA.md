@@ -9,6 +9,11 @@ npm run perf:model
 npm run qa
 ```
 
+With Playwright available, test the actual unpacked Chromium package with
+`MFGX_EXTENSION_DIR=/path/to/unpacked-extension node tools/settings-browser.cjs`.
+This covers the first-viewport entry, keyboard toggles, focus return and
+settings that survive reopening the sidebar.
+
 ## Test coverage
 
 The current suite covers:

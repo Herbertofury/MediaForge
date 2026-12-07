@@ -2,6 +2,10 @@
 
 A local-first Opera GX / Chromium media toolkit for **deep current-page media discovery**, **high-speed bulk selection/filtering**, **best-quality X.com downloads**, **real GIF export**, **ZIP packaging**, and **Picviewer CE+ integration**.
 
+Open **Settings** from the top of the sidebar to change download, GIF and
+appearance behavior without scrolling past the media list. Preferences save
+locally; use **Escape** or **Close settings** to return to the same list.
+
 ## 0.5.3 release candidate
 
 On X use **GIF** on the post or the individual video. The control uses the post’s latest observed media, even if the playable file arrives after the post renders. If an already observed file is stale or incomplete, it can use another direct rendition of the same attachment. The source tab reports saved or explains why the file could not be read. Protected players, page URLs with no playable rendition, and unsupported codecs are not turned into partial GIFs.

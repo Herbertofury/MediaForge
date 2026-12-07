@@ -111,11 +111,15 @@ function isDownloadableUrl(raw) {
 }
 
 const PANEL_COMMANDS = new Set(['mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:queueZip','mfgx:openPanel']);
+const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving']);
+const GIF_LAST = 'mfgxGifLast';
+const gifTransitions = new Map();
 function trustedSender(sender, message) {
-  if (!sender?.tab?.url) return true;
+  const worker = GIF_WORKER_MESSAGES.has(message?.type) || ['mfgx:gifComplete','mfgx:zipComplete'].includes(message?.type);
+  if (!sender?.tab?.url) return !worker;
   try {
     const tab = new URL(sender.tab.url);
-    if (tab.protocol === 'https:' || tab.protocol === 'http:') return true;
+    if (tab.protocol === 'https:' || tab.protocol === 'http:') return !worker;
     const runtime=globalThis.chrome?.runtime;
     if (!runtime?.id || sender.id!==runtime.id || !sender.url) return false;
     const frame = new URL(sender.url);
@@ -126,10 +130,10 @@ function trustedSender(sender, message) {
     };
     // Extension UI opened as a tab is still our panel, not a web content script.
     if (PANEL_COMMANDS.has(message?.type) && isOwnPage('sidepanel.html')) return true;
-    const worker = ['mfgx:gifComplete','mfgx:gifDone'].includes(message?.type) ? 'converter.html' :
+    const workerPage = (GIF_WORKER_MESSAGES.has(message?.type)||message?.type==='mfgx:gifComplete') ? 'converter.html' :
       message?.type==='mfgx:zipComplete' ? 'zipper.html' : null;
-    return Boolean(worker && typeof message.jobId==='string' && message.jobId &&
-      isOwnPage(worker) && tab.hash.slice(1)===encodeURIComponent(message.jobId));
+    return Boolean(workerPage && typeof message.jobId==='string' && message.jobId &&
+      isOwnPage(workerPage) && tab.hash.slice(1)===encodeURIComponent(message.jobId));
   } catch (_) {
     return false;
   }
@@ -396,17 +400,91 @@ async function queueGif(rec, sender, options = {}) {
     sourceUrl: rec.url,
     record: rec,
     filename: buildFilename(rec, settings, 'gif'),
-    fps: Math.min(30, Math.max(5, Number(options.fps ?? settings.gifFps) || 20)),
+    fps: Math.min(50, Math.max(5, Number(options.fps ?? settings.gifFps) || 20)),
     maxWidth: Math.max(0, Number(options.maxWidth ?? settings.gifMaxWidth) || 0),
     quality: String(options.quality ?? settings.gifQuality ?? 'maximum'),
     ...(options.reviewRange === true ? { reviewRange: true } : {}),
     saveAs: options.saveAs ?? Boolean(settings.saveAs),
-    sourceTabId: sender?.tab?.id ?? options.sourceTabId ?? null,
+    sourceTabId: /^https?:/i.test(sender?.tab?.url||'') ? sender.tab.id : options.sourceTabId ?? null,
     sourceFrameId: Number.isInteger(sender?.frameId)?sender.frameId:0,
     createdAt: Date.now()
   };
   const tab = await openJob('gifJob', job, 'converter.html', { active: job.reviewRange === true });
+  const area=chrome.storage.session||chrome.storage.local;
+  // Register a bounded, keyed lookup so a lost worker reports an outcome without a poll.
+  // The converter can start before create() resolves; serialize against fast completion.
+  await gifTransition(id,async()=>{
+    const key='gifJob:'+id;
+    const data=await area.get(key);
+    // Quick success may have already consumed the payload.
+    if(!data[key] && !chrome.tabs.get)return;
+    if(data[key])await area.set({['gifWorker:'+tab.id]:id});
+  });
+  if(chrome.tabs.get){
+    try{await chrome.tabs.get(tab.id);}catch{await closedGif(tab.id);}
+  }
   return { ok: true, queued: true, jobId: id, converterTabId: tab.id };
+}
+
+function gifTransition(id,operation){
+  const task=(gifTransitions.get(id)||Promise.resolve()).catch(()=>{}).then(operation);
+  gifTransitions.set(id,task);
+  return task.finally(()=>{if(gifTransitions.get(id)===task)gifTransitions.delete(id);});
+}
+function gifError(value){
+  return String(value||'GIF conversion failed.')
+    .replace(/(?:https?|blob|data):\S+/gi,'[source]')
+    .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,400);
+}
+function publishGif(job,result,tabId){
+  const area=chrome.storage.session||chrome.storage.local;
+  const report={jobId:job.id,status:result.status,error:result.error||'',tabId,sourceTabId:job.sourceTabId??null};
+  return area.set({[GIF_LAST]:report}).then(()=>{
+    if(Number.isInteger(job.sourceTabId)){
+      // Page UI can be gone; the saved sidebar report is the durable outcome.
+      try { chrome.tabs.sendMessage(job.sourceTabId,{type:'mfgx:sourceGifDone',jobId:job.id,
+        ok:result.status==='saved',cancelled:result.status==='canceled',error:report.error},
+        {frameId:job.sourceFrameId||0})?.catch?.(()=>{}); } catch {}
+    }
+    return report;
+  });
+}
+function settleGif(message,sender){
+  const id=message.jobId, tabId=sender.tab.id;
+  if(!Number.isInteger(tabId))return Promise.resolve({ok:false,error:'No converter tab.'});
+  return gifTransition(id,async()=>{
+    const area=chrome.storage.session||chrome.storage.local;
+    const key='gifJob:'+id, worker='gifWorker:'+tabId;
+    const data=await area.get([key,worker]);
+    const job=data[key];
+    if(!job|| (data[worker]&&data[worker]!==id))return {ok:false,error:'This converter is no longer active.'};
+    if(message.type==='mfgx:gifSaving'){
+      await area.set({[key]:{...job,stage:'saving'}});
+      return {ok:true};
+    }
+    const status=message.ok===true?'saved':message.cancelled===true?'canceled':'failed';
+    await publishGif(job,{status,error:status==='failed'?gifError(message.error):''},tabId);
+    if(status==='failed')await area.set({[key]:{...job,stage:message.uncertain===true?'saving':'failed',error:gifError(message.error)}});
+    else await area.remove([key,worker]);
+    return {ok:true};
+  });
+}
+async function closedGif(tabId){
+  const area=chrome.storage.session||chrome.storage.local;
+  const worker='gifWorker:'+tabId;
+  const id=(await area.get(worker))[worker];
+  if(!id)return;
+  return gifTransition(id,async()=>{
+    const key='gifJob:'+id;
+    const job=(await area.get(key))[key];
+    if(job){
+      const error=job.stage==='saving'?'The converter closed while saving. Check your downloads before restarting.':
+        job.stage==='failed'?job.error+' Open the original item to retry.':
+        'The conversion tab closed before a GIF was saved. Open the original item to retry.';
+      await publishGif(job,{status:'failed',error},null);
+    }
+    await area.remove([key,worker]);
+  });
 }
 
 async function queueZip(records, options = {}) {
@@ -445,6 +523,8 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     if (Object.keys(missing).length) await chrome.storage.local.set(missing);
     try { if (chrome.sidePanel?.setPanelBehavior) await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }); } catch (_) {}
   });
+
+  chrome.tabs.onRemoved?.addListener(tabId=>void closedGif(tabId).catch(()=>{}));
 
   chrome.action.onClicked.addListener((tab) => { openPanelFor(tab?.id).catch(() => {}); });
 
@@ -505,28 +585,15 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       return true;
     }
 
-    if (message.type === 'mfgx:gifDone') {
-      const key=`gifJob:${message.jobId}`, area=chrome.storage.session||chrome.storage.local;
-      area.get(key).then(data=>{
-        const job=data[key];
-        if(Number.isInteger(job?.sourceTabId)){
-          return chrome.tabs.sendMessage(job.sourceTabId,{
-            type:'mfgx:sourceGifDone',jobId:message.jobId,ok:message.ok===true,
-            cancelled:message.cancelled===true,error:String(message.error||'').slice(0,400)
-          },{frameId:job.sourceFrameId||0});
-        }
-      }).catch(()=>{});
-      return false;
+    if (GIF_WORKER_MESSAGES.has(message.type)) {
+      settleGif(message,sender).then(sendResponse,e=>sendResponse({ok:false,error:gifError(e?.message)}));
+      return true;
     }
 
-    if (message.type === 'mfgx:gifComplete' || message.type === 'mfgx:zipComplete') {
-      const prefix = message.type === 'mfgx:gifComplete' ? 'gifJob' : 'zipJob';
-      if (message.jobId) {
-        const area = chrome.storage.session || chrome.storage.local;
-        area.remove(`${prefix}:${message.jobId}`).catch(() => {});
-      }
-      sendResponse({ ok: true });
-      return false;
+    if (message.type === 'mfgx:zipComplete' && message.jobId) {
+      const area=chrome.storage.session||chrome.storage.local;
+      area.remove('zipJob:'+message.jobId).then(()=>sendResponse({ok:true}),()=>sendResponse({ok:false}));
+      return true;
     }
 
     return false;
@@ -547,6 +614,8 @@ if (typeof module === 'object' && module.exports) {
     parseRemoteMeta,
     probeMedia,
     queueGif,
+    settleGif,
+    closedGif,
     queueZip,
     mergeRecord
   };

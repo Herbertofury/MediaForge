@@ -23,8 +23,22 @@ The encoder now grows as fixed chunks and builds the final Blob from those chunk
 
 ## Timing accuracy
 
-GIF frame delays are integer centiseconds. Instead of rounding every 30 FPS frame to the same 30 ms, MediaForge GX distributes 30/40 ms frame delays so cumulative playback duration tracks the source. The regression suite checks a ten-minute 30 FPS schedule to within 10 ms.
+GIF frame delays are integer centiseconds. Instead of rounding every 30 FPS frame to the same 30 ms, MediaForge GX distributes 30/40 ms frame delays so cumulative playback duration tracks the source. The regression suite checks ten-minute 30, 40, and 50 FPS schedules.
+
+**40 and 50 FPS** are optional targets in sidebar Settings. 50 FPS uses 20 ms
+delays for full sample intervals. Duplicate source frames may fold, so the
+encoded frame count can be lower and a slower source does not gain motion
+detail. Higher settings can increase conversion time and file size. Defaults
+are unchanged. [GIF89a] specifies 10 ms timing units; a positive delay cannot
+represent 120 evenly spaced frames per second. Playback in another app may
+also differ from the encoded timing.
+
+[GIF89a]: https://www.w3.org/Graphics/GIF/spec-gif89a.txt
 
 ## Export a segment
 
 In the gallery, choose **Clip GIF** on a direct MP4 or WebM. Play or seek the video, then set start and end from the playhead. You can also type seconds directly. A blank end means the end of the source. **Use full video** resets the range; **Cancel** leaves the original unchanged and does not start a download. The current GIF width, FPS and quality settings carry over. A trimmed output gets a `-clip.gif` suffix; the ordinary **GIF** action is still one-click and exports the full video.
+
+### If a GIF export stops
+
+MediaForge 0.5.6 keeps the converter open on failure and shows the reason in the sidebar. **Retry conversion** keeps the existing source and options. **Retry save** uses the already encoded GIF when Chrome confirms that the previous save failed. If the converter closed or Chrome cannot confirm the save, check Downloads before restarting. A transient source failure can retry once; a refused or rate-limited source is not bypassed.

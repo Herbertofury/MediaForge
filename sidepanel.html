@@ -14,9 +14,14 @@
         <div class="eyebrow">OPERA GX MEDIA TOOLKIT</div>
         <h1>MediaForge <span>GX</span></h1>
       </div>
-      <button id="refresh" class="iconbtn" title="Deep rescan page" aria-label="Deep rescan page">
-        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
-      </button>
+      <div class="hero-actions">
+        <button id="openSettings" class="iconbtn settings-trigger" type="button" aria-label="Settings" aria-haspopup="dialog" aria-controls="settingsDialog" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/><path d="M8 4v4m8 2v4m-6 2v4"/></svg><span>Settings</span>
+        </button>
+        <button id="refresh" class="iconbtn" title="Deep rescan page" aria-label="Deep rescan page">
+          <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>
+        </button>
+      </div>
     </header>
 
     <section class="page-card">
@@ -147,6 +152,7 @@
       <div class="head-actions">
         <button id="layoutToggle" class="micro-btn layout-btn" title="Toggle compact layout">▦</button>
         <div id="statusPill" class="pill">READY</div>
+        <section id="gif-result" class="gif-result" aria-label="GIF export status" hidden><span id="gif-result-message" role="status"></span><button id="gif-result-open" type="button" hidden>Open converter</button><button id="gif-result-dismiss" type="button">Dismiss</button></section>
       </div>
     </section>
 
@@ -157,11 +163,11 @@
       <p>Clear the filters or rescan. Deep scan includes images, srcset, lazy-load attributes, CSS backgrounds, linked media, page metadata, network-loaded media, open shadow roots, and accessible frames.</p>
     </section>
 
-    <details class="settings-card">
-      <summary>
-        <span><span class="eyebrow">BEHAVIOR</span><strong>Preferences</strong></span>
-        <span class="chev">⌄</span>
-      </summary>
+    <dialog id="settingsDialog" class="settings-dialog" aria-labelledby="settingsTitle">
+      <header class="settings-heading">
+        <div><div class="eyebrow">MEDIAFORGE GX</div><h2 id="settingsTitle">Settings</h2></div>
+        <form method="dialog"><button type="submit" class="iconbtn" autofocus aria-label="Close settings" title="Close settings">×</button></form>
+      </header>
       <div class="settings-body">
         <label class="toggle-row"><span><b>Hover tools</b><small>Picviewer-style quick controls on media</small></span><input id="hoverTools" type="checkbox"><i></i></label>
         <label class="toggle-row"><span><b>X action buttons</b><small>Download directly from each post</small></span><input id="xButtons" type="checkbox"><i></i></label>
@@ -172,13 +178,13 @@
 
         <label class="field"><span>Download folder</span><input id="folder" type="text" maxlength="120" placeholder="MediaForge GX"></label>
         <div class="grid2">
-          <label class="field"><span>GIF frame rate</span><select id="gifFps"><option>10</option><option>15</option><option selected>20</option><option>24</option><option>30</option></select></label>
+          <label class="field"><span>GIF frame rate</span><select id="gifFps"><option>10</option><option>15</option><option selected>20</option><option>24</option><option>30</option><option>40</option><option>50</option></select></label>
           <label class="field"><span>GIF width</span><select id="gifMaxWidth"><option value="0">Original</option><option value="1920">1920 px</option><option value="1280">1280 px</option><option value="960">960 px</option><option value="640">640 px</option></select></label>
           <label class="field"><span>GIF quality</span><select id="gifQuality"><option value="maximum" selected>Maximum · 256 color + stable dither</option><option value="clean">Clean · 256 color, no dither</option><option value="fast">Fast · 192 color</option></select></label>
         </div>
         <p class="hint">File-size probing uses HEAD first and a one-byte range fallback, then caches the result briefly. GIF exports and ZIP packaging stay local to the extension.</p>
       </div>
-    </details>
+    </dialog>
 
     <footer><div class="privacy-dot"></div><span>Local-first · no analytics · no upload service</span></footer>
   </main>

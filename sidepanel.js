@@ -361,7 +361,10 @@ list.addEventListener('click',async(event)=>{
   if(action==='open'){try{await chrome.tabs.create({url:rec.url,active:true});r={ok:true};}catch(e){r={ok:false,error:String(e)}}}
   if(action==='lens'){try{await chrome.tabs.create({url:`https://lens.google.com/uploadbyurl?url=${encodeURIComponent(rec.url)}`,active:true});r={ok:true};}catch(e){r={ok:false,error:String(e)}}}
   btn?.classList.remove('busy');btn?.classList.add(r?.ok?'success':'error');setTimeout(()=>btn?.classList.remove('success','error'),1200);
-  if(!r?.ok&&r?.error)setPill('ACTION ERROR','error');
+  if(!r?.ok&&r?.error){
+    setPill('ACTION ERROR','error');
+    if(action==='gif'||action==='gif-clip')showGifResult({status:'failed',error:r.error});
+  }
 });
 
 $('#masterSelect').addEventListener('change',(e)=>{for(const rec of visibleRecords){const id=recordId(rec);if(e.target.checked)selected.add(id);else selected.delete(id);}requestRender();});
@@ -552,6 +555,9 @@ for(const id of ['typeFilter','sizeFilter','dimensionFilter','minWidth','maxWidt
 $('#sortSelect').addEventListener('change',async()=>{requestRender();await savePreferencePatch({defaultSort:$('#sortSelect').value});if((/size/.test($('#sortSelect').value))&&settings.autoProbeSizes===false){const pg=++probeGeneration;probeAllMetadata(records,pg).catch(()=>{});}});
 $('#layoutToggle').addEventListener('click',async()=>{layout=layout==='compact'?'list':'compact';$('#layoutToggle').textContent=layout==='compact'?'☷':'▦';requestRender();await savePreferencePatch({defaultLayout:layout});});
 
+const settingsTrigger=$('#openSettings'),settingsDialog=$('#settingsDialog');
+settingsTrigger?.addEventListener('click',()=>{if(!settingsDialog.open)settingsDialog.showModal();});
+settingsDialog?.addEventListener('close',()=>settingsTrigger.focus({preventScroll:true}));
 const settingIds=['hoverTools','xButtons','integratePicviewer','preferPicviewerBar','autoProbeSizes','saveAs','folder','gifFps','gifMaxWidth','gifQuality'];
 async function loadSettings(){const r=await sendRuntime({type:'mfgx:getSettings'});if(!r?.ok)return;settings=r.settings||{};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;if(el.type==='checkbox')el.checked=Boolean(settings[id]);else el.value=String(settings[id]??'');}$('#sortSelect').value=settings.defaultSort||'position';layout=settings.defaultLayout==='compact'?'compact':'list';$('#layoutToggle').textContent=layout==='compact'?'☷':'▦';}
 async function savePreferencePatch(patch){const r=await sendRuntime({type:'mfgx:setSettings',settings:patch});if(r?.ok)settings=r.settings||settings;return r;}
@@ -560,9 +566,41 @@ for(const id of settingIds){const el=$(`#${id}`);el?.addEventListener(id==='fold
 
 chrome.tabs.onActivated?.addListener(()=>schedulePageLoad(0));
 chrome.tabs.onUpdated?.addListener((tabId,info)=>{if(tabId===activeTabId&&(info.status==='complete'||info.url))schedulePageLoad(info.status==='complete'?40:120);});
+const gifResult=$('#gif-result'), gifOpen=$('#gif-result-open'), gifMessage=$('#gif-result-message');
+let lastGifReport=null;
+const gifArea=chrome.storage?.session||chrome.storage?.local;
+function showGifResult(result){
+  if(!gifResult)return;
+  lastGifReport=result;
+  gifResult.hidden=result?.status!=='failed';
+  if(gifResult.hidden)return;
+  gifMessage.textContent=String(result.error||'GIF conversion did not finish.').slice(0,400);
+  gifOpen.hidden=!Number.isInteger(result.tabId);
+}
+gifOpen?.addEventListener('click',async()=>{
+  if(!Number.isInteger(lastGifReport?.tabId))return;
+  try{
+    const tab=await chrome.tabs.get(lastGifReport.tabId);
+    if(tab?.url!==chrome.runtime.getURL('converter.html#'+encodeURIComponent(lastGifReport.jobId)))throw new Error('Converter closed');
+    await chrome.tabs.update(tab.id,{active:true});
+  }catch{
+    gifOpen.hidden=true;
+    gifMessage.textContent+=' The converter is closed. Check Downloads before starting again.';
+  }
+});
+$('#gif-result-dismiss')?.addEventListener('click',async()=>{
+  showGifResult(null);
+  await gifArea?.remove('mfgxGifLast').catch(()=>{});
+});
+chrome.storage?.onChanged?.addListener((changes,scope)=>{
+  if(scope===(chrome.storage.session?'session':'local')&&changes.mfgxGifLast){
+    showGifResult(changes.mfgxGifLast.newValue);
+  }
+});
+gifArea?.get('mfgxGifLast').then(data=>showGifResult(data.mfgxGifLast)).catch(()=>{});
 chrome.runtime.onMessage.addListener((message)=>{
   if(message?.type==='mfgx:gifProgress'){setPill(`GIF ${Math.round(message.progress||0)}%`);}
-  if(message?.type==='mfgx:gifDone'){setPill(message.ok?'GIF SAVED':message.cancelled?'GIF CANCELED':'GIF ERROR',message.ok?'success':message.cancelled?'':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
+  if(message?.type==='mfgx:gifDone'){setPill(message.ok?'GIF SAVED':message.cancelled?'GIF CANCELED':'GIF ERROR',message.ok?'success':message.cancelled?'':'error');}
   if(message?.type==='mfgx:zipProgress'){setPill(`ZIP ${Math.round(message.progress||0)}%`);}
   if(message?.type==='mfgx:zipDone'){setPill(message.ok?'ZIP SAVED':'ZIP ERROR',message.ok?'success':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
 });

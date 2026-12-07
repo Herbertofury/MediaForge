@@ -1,0 +1,70 @@
+'use strict';
+const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
+const {execFileSync}=require('node:child_process');
+const {createHash}=require('node:crypto');
+const {chromium}=require('playwright');
+function timing(b){
+ assert.equal(b.subarray(0,6).toString('ascii'),'GIF89a');
+ let i=13,delay=0,frames=0;const delays=[];
+ if(b[10]&128)i+=3*(1<<((b[10]&7)+1));
+ const skip=()=>{while(i<b.length&&b[i])i+=1+b[i];assert.ok(i<b.length);i++;};
+ while(i<b.length){
+  const type=b[i++];
+  if(type===0x3b){assert.equal(i,b.length);return {frames,delays,durationMs:10*delays.reduce((a,d)=>a+d,0)};}
+  if(type===0x21){if(b[i++]===0xf9)delay=b.readUInt16LE(i+2);skip();}
+  else if(type===0x2c){const flags=b[i+8];i+=9;if(flags&128)i+=3*(1<<((flags&7)+1));i++;skip();delays.push(delay);frames++;delay=0;}
+  else throw Error('Invalid GIF block '+type);
+ }
+ throw Error('Missing GIF trailer');
+}
+(async()=>{
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mediaforge-fps-'));
+ const runtime=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
+ const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/vendor/gifenc/gifenc.mjs']);
+ let browser, server;
+ try{
+  const source=path.join(dir,'fixture.webm');
+  execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i',"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128",'-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
+  server=http.createServer(async(req,res)=>{
+   try{
+    if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
+    if(!allowed.has(req.url))return res.writeHead(404).end();
+    res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':'text/javascript'}).end(await fs.readFile(path.join(runtime,req.url)));
+   }catch{res.end();}
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const origin='http://127.0.0.1:'+server.address().port;
+  browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM||undefined});
+  const targets=(process.env.MFGX_FPS_TARGETS||'30,40,50').split(',').map(Number);
+  assert.ok(targets.length && targets.every(fps=>[30,40,50].includes(fps)));
+  for(const fps of targets){
+   const context=await browser.newContext();
+   await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+   await context.addInitScript(({origin,fps})=>{
+    window.mediaForgeProof={started:performance.now(),downloads:0};
+    const store={get:async key=>({[key]:{sourceUrl:origin+'/motion.webm',fps,filename:'proof.gif',quality:'maximum'}})};
+    Object.defineProperty(window,'chrome',{value:{storage:{session:store},tabs:{getCurrent(){}},
+     downloads:{async download({url}){window.mediaForgeProof.downloads++;const bytes=new Uint8Array(await (await fetch(url)).arrayBuffer());
+      window.mediaForgeProof.base64=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));return 7;},
+      search:async()=>[{state:'complete'}],onChanged:{addListener(){},removeListener(){}}},
+     runtime:{sendMessage(message){if(message.type==='mfgx:gifDone')window.mediaForgeProof.complete={...message,elapsed:performance.now()-window.mediaForgeProof.started};return Promise.resolve({ok:true});}}}});
+   },{origin,fps});
+   const page=await context.newPage();await page.goto(origin+'/converter.html#speed');
+   await page.waitForFunction(()=>window.mediaForgeProof?.complete,{},{timeout:155000});
+   const result=await page.evaluate(()=>window.mediaForgeProof);
+   assert.equal(result.downloads,1);assert.equal(result.complete.ok,true,JSON.stringify(result.complete));
+   const bytes=Buffer.from(result.base64,'base64'), report=timing(bytes);
+   assert.equal(report.frames,fps,JSON.stringify(report));
+   assert.equal(report.durationMs,1000);
+   assert.ok(Math.min(...report.delays)>=2);
+   const gif=path.join(dir,'proof-'+fps+'.gif');
+   await fs.writeFile(gif,bytes);
+   const decoded=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-ignore_loop','1','-i',gif,'-vf','scale=1:1,format=gray','-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
+   assert.equal(decoded.length,fps);
+   assert.ok(decoded[0]+85<decoded.at(-1),'changing source frames must stay in order');
+   assert.ok(decoded.every((value,i)=>i===0||decoded[i-1]<value),'distinct frames must retain progression');
+   console.log(JSON.stringify({fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),first:decoded[0],last:decoded.at(-1)}));
+   await context.close();
+  }
+ }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}
+})().catch(e=>{console.error(e);process.exitCode=1});
