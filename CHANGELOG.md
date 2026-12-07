@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3 release candidate | 2026-12-07
+
+- A late frame seek or decode failure can now restart a full X GIF on a direct rendition already recorded for the same attachment. Partial GIF state is discarded before retry; only one completed export is downloaded.
+- Explicit access refusals, Clip cancellation, encoding or size-limit errors, and interrupted downloads do not start a second attempt.
+
 ## 0.5.2 release candidate | 2026-12-07
 
 - X posts containing ordinary videos as well as X animations now get a GIF action. The action updates when playable renditions arrive after initial render, uses the selected post, and reports a completed save or specific failure in the source tab.

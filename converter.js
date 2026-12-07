@@ -12,29 +12,32 @@ const MAX_SAFE_GIF_BYTES = Math.floor(3.75 * 1024 * 1024 * 1024);
 
 function setProgress(p,msg){p=Math.max(0,Math.min(100,p||0));fill.style.width=`${p}%`;step.textContent=`${Math.round(p)}%`;if(msg)detail.textContent=msg;try{chrome.runtime.sendMessage({type:'mfgx:gifProgress',jobId,progress:p,detail:msg});}catch{}}
 function fail(error){const msg=String(error?.message||error||'GIF conversion failed');statusEl.textContent=msg;statusEl.classList.add('error');detail.textContent='Conversion stopped safely — the source was not overwritten.';chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:false,error:msg});chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});setTimeout(closeSelf,7000);}
-function once(el,name,timeout=15000){return new Promise((resolve,reject)=>{let timer=0;const ok=()=>{clean();resolve();},bad=()=>{clean();reject(new Error(`Media ${name} failed`));},clean=()=>{clearTimeout(timer);el.removeEventListener(name,ok);el.removeEventListener('error',bad)};el.addEventListener(name,ok,{once:true});el.addEventListener('error',bad,{once:true});timer=setTimeout(()=>{clean();reject(new Error(`Timed out waiting for media ${name}`));},timeout);});}
+class MediaReadError extends Error {}
+function once(el,name,timeout=15000){return new Promise((resolve,reject)=>{let timer=0;const ok=()=>{clean();resolve();},bad=()=>{clean();reject(new MediaReadError(`Media ${name} failed`));},clean=()=>{clearTimeout(timer);el.removeEventListener(name,ok);el.removeEventListener('error',bad)};el.addEventListener(name,ok,{once:true});el.addEventListener('error',bad,{once:true});timer=setTimeout(()=>{clean();reject(new MediaReadError(`Timed out waiting for media ${name}`));},timeout);});}
 async function loadJob(){const key=`gifJob:${jobId}`;let area=chrome.storage.session||chrome.storage.local;let data=await area.get(key);if(!data[key]&&area!==chrome.storage.local){area=chrome.storage.local;data=await area.get(key);}return{job:data[key],area,key};}
 function closeSelf(){chrome.tabs.getCurrent((tab)=>{if(tab?.id)chrome.tabs.remove(tab.id).catch(()=>{});});}
 function yieldBackground(){if(globalThis.scheduler?.postTask)return globalThis.scheduler.postTask(()=>{}, {priority:'background'});if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();return new Promise((resolve)=>setTimeout(resolve,0));}
 function waitRaf(){return new Promise((resolve)=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}
 
-async function waitForDecodedFrame(targetTime){
+async function waitForDecodedFrame(){
   if(typeof video.requestVideoFrameCallback!=='function'){await waitRaf();return;}
-  await new Promise((resolve)=>{
-    let settled=false;
-    const timer=setTimeout(()=>{if(!settled){settled=true;resolve();}},2500);
-    video.requestVideoFrameCallback((_now,meta)=>{
-      if(settled)return;
-      // A callback after seek means Chromium has delivered a decoded frame to
-      // the compositor. We intentionally accept the nearest source frame: GIF
-      // sampling wants the decoded frame at/around the requested media time.
-      void targetTime; void meta;
-      settled=true;clearTimeout(timer);resolve();
-    });
+  await new Promise((resolve,reject)=>{
+    function finish(error){
+      clearTimeout(timer);video.removeEventListener('error',onError);
+      video.cancelVideoFrameCallback?.(frameId);
+      if(error)reject(error);else resolve();
+    }
+    const onError=()=>finish(new MediaReadError('Media frame decode failed'));
+    // Frame callbacks are not guaranteed for paused/hidden video. Keep the
+    // existing deadline fallback, but do not accept an explicit decoder error.
+    const timer=setTimeout(()=>finish(),2500);
+    const frameId=video.requestVideoFrameCallback(()=>finish());
+    video.addEventListener('error',onError,{once:true});
   });
 }
 
 async function seekDecoded(t){
+  if(video.error)throw new MediaReadError('Media frame decode failed');
   const duration=Number(video.duration)||0;
   const target=Math.max(0,Math.min(Math.max(0,duration-0.0005),t));
   if(Math.abs(video.currentTime-target)>0.0004 || video.readyState<2){
@@ -42,7 +45,8 @@ async function seekDecoded(t){
     video.currentTime=target;
     await p;
   }
-  await waitForDecodedFrame(target);
+  await waitForDecodedFrame();
+  if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be decoded');
 }
 
 function encodePending(encoder, rgba, width, height, delayMs, quality){
@@ -99,47 +103,11 @@ function chooseClip(duration){
   });
 }
 
-async function run(){
-  if(!jobId)throw new Error('Missing conversion job.');
-  const {job,area,key}=await loadJob();if(!job)throw new Error('Conversion job expired.');
-  // A visible, explicitly opened editor owns its unsaved draft in this tab;
-  // do not leave the input URL in job storage if the user closes the editor.
-  if(job.reviewRange===true)await area.remove(key);
-  const quality=chooseGifQuality(job.quality);
-  const candidates=globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
-  if(!candidates.length)throw new Error('No direct video was available. Open the original post and try again.');
-  let src,lastError;
-  for(const [index,candidate] of candidates.entries()){
-    try{
-      statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
-      setProgress(1,index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
-      const response=await fetch(candidate,{credentials:'include',cache:'no-store'});
-      const blob=await completeGifVideoBlob(response);
-      src=URL.createObjectURL(blob);
-      video.preload='auto';video.muted=true;video.playsInline=true;
-      const metadata=once(video,'loadedmetadata');video.src=src;await metadata;
-      if(video.readyState<2)await once(video,'loadeddata',15000);
-      if(!Number.isFinite(video.duration)||video.duration<=0||!video.videoWidth||!video.videoHeight){
-        throw new Error('Could not determine video duration or dimensions.');
-      }
-      break;
-    }catch(error){
-      lastError=error;
-      if(src){URL.revokeObjectURL(src);src=null;video.removeAttribute?.('src');video.load?.();}
-      if(error?.accessRefused)throw error;
-    }
-  }
-  if(!src)throw lastError||new Error('The video could not be opened.');
-  try{
+async function renderGif(job,quality){
   const duration=video.duration;
   const full=resolveGifRange(duration);
   const clip=job.reviewRange===true?await chooseClip(duration):full;
-  if(!clip){
-    statusEl.textContent='GIF export canceled. Nothing was saved.';
-    chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:false,cancelled:true});
-    chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});
-    setTimeout(closeSelf,3500);return;
-  }
+  if(!clip)return null;
   const filename=clip.trimmed?job.filename.replace(/\.gif$/i,'')+'-clip.gif':job.filename;
   const fps=Math.max(5,Math.min(30,Number(job.fps)||20));const frameCount=Math.max(1,Math.ceil(clip.duration*fps));
   let width=video.videoWidth,height=video.videoHeight;if(!width||!height)throw new Error('Could not determine video dimensions.');
@@ -157,7 +125,11 @@ async function run(){
   for(let i=0;i<frameCount && remainingDelayMs>0;i++){
     const t=Math.min(Math.max(clip.start,clip.end-0.0005),clip.start+i/fps);
     await seekDecoded(t);
-    ctx.drawImage(video,0,0,width,height);
+    try{ctx.drawImage(video,0,0,width,height);}
+    catch(error){
+      if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be drawn');
+      throw error;
+    }
     const rgba=ctx.getImageData(0,0,width,height).data;
     const frameDelay=Math.min(delayMillisecondsForFrame(i,fps),remainingDelayMs);
     remainingDelayMs-=frameDelay;
@@ -192,6 +164,60 @@ async function run(){
   encoder.finish();
   const gifBlob=new Blob(encoder.parts(),{type:'image/gif'});
   if(!gifBlob.size)throw new Error('GIF encoder returned an empty file.');
+  return {gifBlob,filename,uniqueFrames,duplicateFrames,clip};
+}
+
+async function run(){
+  if(!jobId)throw new Error('Missing conversion job.');
+  const {job,area,key}=await loadJob();if(!job)throw new Error('Conversion job expired.');
+  // A visible, explicitly opened editor owns its unsaved draft in this tab;
+  // do not leave the input URL in job storage if the user closes the editor.
+  if(job.reviewRange===true)await area.remove(key);
+  const quality=chooseGifQuality(job.quality);
+  const candidates=globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
+  if(!candidates.length)throw new Error('No direct video was available. Open the original post and try again.');
+  let src,lastError,result;
+  function releaseSource(){
+    if(!src)return;
+    URL.revokeObjectURL(src);src=null;
+    video.removeAttribute?.('src');video.load?.();
+  }
+  try{
+    for(const [index,candidate] of candidates.entries()){
+      let opened=false;
+      try{
+        statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
+        setProgress(1,index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
+        const response=await fetch(candidate,{credentials:'include',cache:'no-store'});
+        const blob=await completeGifVideoBlob(response);
+        src=URL.createObjectURL(blob);
+        video.preload='auto';video.muted=true;video.playsInline=true;
+        const metadata=once(video,'loadedmetadata');video.src=src;await metadata;
+        if(video.readyState<2)await once(video,'loadeddata',15000);
+        if(!Number.isFinite(video.duration)||video.duration<=0||!video.videoWidth||!video.videoHeight){
+          throw new MediaReadError('Could not determine video duration or dimensions.');
+        }
+        opened=true;
+        // Each attempt has fresh sampling, palette and encoder state.
+        result=await renderGif(job,quality);
+        break;
+      }catch(error){
+        lastError=error;
+        if(error?.accessRefused||error?.name==='AbortError'||
+           (opened&&(!(error instanceof MediaReadError)||job.reviewRange===true)))throw error;
+        releaseSource();
+      }
+    }
+    if(!src)throw lastError||new Error('The video could not be opened.');
+    if(!result){
+      statusEl.textContent='GIF export canceled. Nothing was saved.';
+      chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:false,cancelled:true});
+      chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});
+      setTimeout(closeSelf,3500);return;
+    }
+    const {gifBlob,filename,uniqueFrames,duplicateFrames,clip}=result;
+    // A download is attempted only after one rendition has fully encoded.
+    // Save failures never cause an implicit second download or source fetch.
   const gifUrl=URL.createObjectURL(gifBlob);setProgress(98,'Starting download');
   try{
   currentDownloadId=await chrome.downloads.download({url:gifUrl,filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
@@ -203,6 +229,6 @@ async function run(){
   chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename,uniqueFrames,duplicateFrames,quality:quality.name,...(clip.trimmed?{startSeconds:clip.start,endSeconds:clip.end}:{})});
   chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});
   setTimeout(closeSelf,5000);
-  }finally{URL.revokeObjectURL(src);}
+  }finally{releaseSource();}
 }
 run().catch(fail);

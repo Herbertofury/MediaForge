@@ -157,11 +157,12 @@ try{
  const high='https://video.twimg.com/ext_tw_video/29999999001/pu/vid/1920x1080/original.mp4';
  const low='https://video.twimg.com/ext_tw_video/29999999001/pu/vid/640x360/fallback.mp4';
  const unrelated='https://video.twimg.com/ext_tw_video/29999999002/pu/vid/1920x1080/unrelated.mp4';
- let refresh=false, denied=false, attempts=[];
+ let refresh=false, denied=false, lateDecode=false, attempts=[];
  const xPage=await context.newPage();
  xPage.on('pageerror',e=>evidence.errors.push(String(e)));
  await context.route('https://video.twimg.com/**',route=>{
    const link=route.request().url();attempts.push(link);
+   if(lateDecode&&(link===high||link===low))return route.fulfill({status:200,contentType:'video/webm',body:clipSource});
    if(link===high&&denied)return route.fulfill({status:403,body:'Fixture access refused'});
    if(link===high)return route.fulfill({status:206,headers:{'Content-Range':`bytes 0-3/${gifSource.length}`},contentType:'video/webm',body:gifSource.subarray(0,4)});
    if(link===low)return route.fulfill({status:200,contentType:'video/webm',body:gifSource});
@@ -223,6 +224,59 @@ try{
  assert.deepEqual(attempts,[high]);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,downloadsBeforeRefusal);
  evidence.checks.xRefusalDoesNotTryAlternateOrCreateDownload=true;
+ // Inject just one late media error while real Chromium decodes the fixture.
+ // Nothing on the live X origin is contacted; only the same attachment can retry.
+ const lateJob='x-late-decode';
+ lateDecode=true;denied=false;attempts=[];
+ const downloadsBeforeRetry=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
+ await worker.evaluate(({jobId,high,low,unrelated})=>chrome.storage.session.set({[`gifJob:${jobId}`]:{
+   sourceUrl:high,filename:'verified-late-decode.gif',fps:5,saveAs:false,
+   record:{variants:[{url:low,width:640,height:360},{url:unrelated,width:1920,height:1080}]},
+ }}),{jobId:lateJob,high,low,unrelated});
+ const latePage=await context.newPage();
+ latePage.on('pageerror',error=>evidence.errors.push(String(error)));
+ await latePage.addInitScript(()=>{
+   if(location.hash!=='#x-late-decode')return;
+   const time=Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype,'currentTime');
+   Object.defineProperty(HTMLMediaElement.prototype,'currentTime',{...time,set(value){
+     if(!globalThis.injectedLateSeek&&value>=0.39&&this.readyState>=2&&this.currentTime>=0.19){
+       globalThis.injectedLateSeek={from:this.currentTime,to:value,size:[this.videoWidth,this.videoHeight]};
+       queueMicrotask(()=>this.dispatchEvent(new Event('error')));return;
+     }
+     time.set.call(this,value);
+   }});
+ });
+ await latePage.goto(`chrome-extension://${id}/converter.html#${lateJob}`);
+ await latePage.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
+ assert.deepEqual(attempts,[high,low]);
+ const injected=await latePage.evaluate(()=>globalThis.injectedLateSeek);
+ assert.deepEqual(injected.size,[16,16]);assert.ok(injected.from>=0.19&&injected.to>=0.39);
+ const recovered=await receiptFor(lateJob);assert.equal(recovered.ok,true);
+ const [recoveredDownload]=await worker.evaluate(id=>chrome.downloads.search({id}),recovered.downloadId);
+ assert.equal(recoveredDownload.state,'complete');
+ assert.equal((await worker.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry+1);
+ assert.equal(await worker.evaluate(id=>globalThis.zipReceipts.filter(r=>r.jobId===id).length,lateJob),1);
+ const recoveredBytes=await fs.readFile(recoveredDownload.filename);
+ assert.equal(gifDelayTotal(recoveredBytes),120);
+ const samples=await driver.evaluate(async encoded=>{
+   const decoder=new ImageDecoder({data:Uint8Array.from(atob(encoded),char=>char.charCodeAt(0)),type:'image/gif'});
+   await decoder.tracks.ready;
+   const track=decoder.tracks.selectedTrack;
+   const canvas=new OffscreenCanvas(16,16),ctx=canvas.getContext('2d');
+   const pixels=[];
+   for(const frameIndex of [0,track.frameCount-1]){
+     const {image}=await decoder.decode({frameIndex});
+     ctx.drawImage(image,0,0);image.close();
+     pixels.push([...ctx.getImageData(6,6,1,1).data]);
+   }
+   decoder.close();return pixels;
+ },recoveredBytes.toString('base64'));
+ assert.ok(samples[0][0]>200&&samples[0][2]<25,'expected red opening sample: '+samples[0]);
+ assert.ok(samples[1][2]>200&&samples[1][0]<25,'expected blue final sample: '+samples[1]);
+ await fs.writeFile(path.join(out,'verified-late-decode.gif'),recoveredBytes);
+ evidence.checks.xLateDecodeRestartsAndSavesExactlyOneCompleteGif=true;
+ evidence.lateDecode={injected,samples,centiseconds:120};
+
 
 
  evidence.gifSha256=crypto.createHash('sha256').update(gifBytes).digest('hex');
