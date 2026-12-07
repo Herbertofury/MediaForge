@@ -94,6 +94,7 @@
   }
 
   function ingestX(items) {
+    if(!X)return;
     let changed = false;
     for (const rec of items || []) {
       if (!rec?.tweetId || !rec?.url) continue;
@@ -148,6 +149,7 @@
   }
 
   function xMediaForArticle(article) {
+    if(!X)return [];
     const id = articleIdentity(article);
     if (!id) return [];
     const bucket = xByTweet.get(id.tweetId);

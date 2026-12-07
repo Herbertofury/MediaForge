@@ -16,8 +16,15 @@ const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8'))
 for(const name of ['manifest.json','manifest.opera-gx.json','manifest.chromium.json']){
   const variant=JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
   check(variant.version===version,`${name}: version differs from package.json`);
+  const main=variant.content_scripts?.find(item=>item.world==='MAIN');
+  const isolated=variant.content_scripts?.find(item=>item.world==='ISOLATED');
+  check(main?.js?.includes('src/x-media-page.js')&&!main?.js?.includes('src/x-media.js')&&isolated?.js?.includes('src/x-media.js'),
+    `${name}: X MAIN and ISOLATED worlds need separate script paths`);
   check(JSON.stringify(variant.host_permissions)===JSON.stringify(manifest.host_permissions),`${name}: host permissions changed`);
 }
+// Chromium may deduplicate a matching content-script filename across worlds.
+check(fs.readFileSync(path.join(root,'src/x-media-page.js')).equals(fs.readFileSync(path.join(root,'src/x-media.js'))),
+  'X page parser must match canonical source: cp src/x-media.js src/x-media-page.js');
 const zipCore=path.join(root,'vendor/zipjs/zip-core.min.js');
 const zipHash=require('node:crypto').createHash('sha256').update(fs.readFileSync(zipCore)).digest('hex');
 check(zipHash==='d9166832dfb9309e478ed980921fd3c5f1b4a3a2ca302b654406ad2454ed80c9','zip.js bundled digest mismatch');

@@ -13,7 +13,7 @@ RUNTIME = (
     'sidepanel.html', 'sidepanel.css', 'sidepanel.js', 'converter.html', 'converter.js',
     'zipper.html', 'zipper.js', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
     'src/background.js', 'src/content.js', 'src/content.css', 'src/x-media.js',
-    'src/x-interceptor.js', 'src/quantize.mjs', 'src/gif-utils.mjs', 'src/media-classifier.js',
+    'src/x-interceptor.js', 'src/x-media-page.js', 'src/quantize.mjs', 'src/gif-utils.mjs', 'src/media-classifier.js',
     'src/zip-core.js', 'src/zip-stream.js', 'vendor/gifenc/gifenc.mjs',
     'vendor/zipjs/LICENSE', 'vendor/zipjs/zip-core.min.js',
     *(f'icons/icon{i}.png' for i in (16, 32, 48, 128)),

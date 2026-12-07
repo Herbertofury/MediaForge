@@ -150,7 +150,7 @@ The side panel keeps the complete logical result set but materializes cards in 7
 
 ## Development / QA
 
-The shipped extension has no npm runtime dependencies. Node.js is used only for tests/validation.
+The shipped extension has no npm runtime dependencies. Node.js is used only for tests/validation. After edits to the shared X parser, run `cp src/x-media.js src/x-media-page.js`; the identical file at a distinct path prevents Chromium from loading the parser only once when both content-script worlds need it.
 
 ```bash
 npm test
@@ -171,6 +171,7 @@ src/
   content.js          deep frame snapshot, hover UI, viewer, X/Picviewer integration
   content.css         injected page UI
   x-interceptor.js    MAIN-world X response observer
+  x-media-page.js     Generated identical parser at a distinct MAIN-world script path
   x-media.js          X parser and best-rendition selection
   quantize.mjs        local GIF palette quantizer + stable ordered dithering
   gif-utils.mjs       exact GIF timing / quality helpers

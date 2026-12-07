@@ -37,7 +37,7 @@
         "https://twitter.com/*"
       ],
       "js": [
-        "src/x-media.js",
+        "src/x-media-page.js",
         "src/x-interceptor.js"
       ],
       "run_at": "document_start",

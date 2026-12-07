@@ -17,7 +17,7 @@ await fs.cp(root,extension,{recursive:true,filter:p=>!path.relative(root,p).spli
 await fs.copyFile(path.join(root,'manifest.chromium.json'),path.join(extension,'manifest.json'));
 }
 const sourceIdentity={};
-for(const p of ['zipper.js','src/zip-core.js','src/zip-stream.js','vendor/zipjs/zip-core.min.js','manifest.json','converter.js'])sourceIdentity[p]=crypto.createHash('sha256').update(await fs.readFile(path.join(extension,p))).digest('hex');
+for(const p of ['zipper.js','src/x-media.js','src/x-media-page.js','src/zip-core.js','src/zip-stream.js','vendor/zipjs/zip-core.min.js','manifest.json','converter.js'])sourceIdentity[p]=crypto.createHash('sha256').update(await fs.readFile(path.join(extension,p))).digest('hex');
 // Locally generated 16x16 red WebM fixture (ffmpeg lavfi color, 5fps, 0.2s).
 const gifSource=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIAEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggHq7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAaQAAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIT3AqSJPVH2ycgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgRC6gRCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIT3AqSJPVH2xnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjIwMDAwMDAwMAAfQ7Z1wueBAKO9gQAAgPACAJ0BKhAAEAAARwiFhYiFhIgCAgJ1qgP4A/oCDU0YAP79bvP/45k3MMT/jm3/8WE8DijI//FRABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=','base64');
 // Synthetic red, then blue: 16×16 VP9, 5 fps, 0.6 s apiece.
@@ -183,6 +183,7 @@ try{
    return route.abort();
  });
  await xPage.goto('https://x.com/fixture/status/'+postId);
+ await xPage.waitForFunction(()=>Boolean(window.__MFGX_INTERCEPTOR__&&window.fetch.__mfgxWrapped),{},{timeout:5000});
  const inline=xPage.locator('#post-'+postId+' .mfgx-x-gif');
  const fetchPost=()=>xPage.evaluate(()=>fetch('/i/api/graphql/fixture/TweetDetail').then(r=>r.json()));
  await fetchPost();
