@@ -109,7 +109,10 @@ try{
    await editor.locator('#clip-editor').waitFor({state:'visible'});
    assert.equal(await editor.locator('#clip-start').evaluate(el=>document.activeElement===el),true);
    assert.equal(await editor.locator('#video').evaluate(el=>el.controls),true);
-   assert.equal(await worker.evaluate(async job=>Object.hasOwn(await chrome.storage.session.get('gifJob:'+job),'gifJob:'+job),queue.jobId),false);
+   // The editor keeps its resumable source until the worker acknowledges cancellation or save.
+   const resumable=await worker.evaluate(async job=>(await chrome.storage.session.get('gifJob:'+job))['gifJob:'+job],queue.jobId);
+   assert.equal(resumable?.reviewRange,true);
+   assert.equal(resumable?.sourceUrl,origin+'/clip-source.webm');
    return {editor,jobId:queue.jobId};
  }
  const before=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
@@ -117,6 +120,7 @@ try{
  await canceled.editor.getByRole('button',{name:'Cancel',exact:true}).click();
  const canceledReceipt=await receiptFor(canceled.jobId);
  assert.equal(canceledReceipt.cancelled,true);
+ await verifyJobCleared('gifJob:'+canceled.jobId);
  assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
  const edit=await openClip();
  await edit.editor.locator('#clip-start').fill('1.1');
@@ -137,6 +141,7 @@ try{
  await edit.editor.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
  const clipReceipt=await receiptFor(edit.jobId);
  assert.equal(clipReceipt.ok,true);assert.equal(clipReceipt.startSeconds,0.8);assert.equal(clipReceipt.endSeconds,1.1);
+ await verifyJobCleared('gifJob:'+edit.jobId);
  assert.ok(clipReceipt.filename.endsWith('-clip.gif'));
  const [clipDownload]=await worker.evaluate(downloadId=>chrome.downloads.search({id:downloadId}),clipReceipt.downloadId);
  assert.equal(clipDownload.state,'complete');
