@@ -1,15 +1,13 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
-const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
 (async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-recovery-'));
  const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
  let browser,server,held=[],requests=0;
  try{
-  const source=path.join(dir,'fixture.webm');
-  execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=s=64x48:r=30:d=0.5','-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
-  const input=await fs.readFile(source);
+  // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
+  const input=await fs.readFile(path.join(__dirname,'../tests/fixtures/gif-recovery-motion.webm'));
   server=http.createServer((req,res)=>{
     if(req.url==='/hold.webm'){held.push(res);return;}
     if(req.url!=='/read.webm')return res.writeHead(404).end();
