@@ -126,7 +126,7 @@ function trustedSender(sender, message) {
     };
     // Extension UI opened as a tab is still our panel, not a web content script.
     if (PANEL_COMMANDS.has(message?.type) && isOwnPage('sidepanel.html')) return true;
-    const worker = message?.type==='mfgx:gifComplete' ? 'converter.html' :
+    const worker = ['mfgx:gifComplete','mfgx:gifDone'].includes(message?.type) ? 'converter.html' :
       message?.type==='mfgx:zipComplete' ? 'zipper.html' : null;
     return Boolean(worker && typeof message.jobId==='string' && message.jobId &&
       isOwnPage(worker) && tab.hash.slice(1)===encodeURIComponent(message.jobId));
@@ -402,6 +402,7 @@ async function queueGif(rec, sender, options = {}) {
     ...(options.reviewRange === true ? { reviewRange: true } : {}),
     saveAs: options.saveAs ?? Boolean(settings.saveAs),
     sourceTabId: sender?.tab?.id ?? options.sourceTabId ?? null,
+    sourceFrameId: Number.isInteger(sender?.frameId)?sender.frameId:0,
     createdAt: Date.now()
   };
   const tab = await openJob('gifJob', job, 'converter.html', { active: job.reviewRange === true });
@@ -502,6 +503,20 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       const tabId = sender?.tab?.id ?? message.tabId;
       openPanelFor(tabId).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
       return true;
+    }
+
+    if (message.type === 'mfgx:gifDone') {
+      const key=`gifJob:${message.jobId}`, area=chrome.storage.session||chrome.storage.local;
+      area.get(key).then(data=>{
+        const job=data[key];
+        if(Number.isInteger(job?.sourceTabId)){
+          return chrome.tabs.sendMessage(job.sourceTabId,{
+            type:'mfgx:sourceGifDone',jobId:message.jobId,ok:message.ok===true,
+            cancelled:message.cancelled===true,error:String(message.error||'').slice(0,400)
+          },{frameId:job.sourceFrameId||0});
+        }
+      }).catch(()=>{});
+      return false;
     }
 
     if (message.type === 'mfgx:gifComplete' || message.type === 'mfgx:zipComplete') {

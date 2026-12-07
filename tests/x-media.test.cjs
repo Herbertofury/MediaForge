@@ -138,3 +138,30 @@ test('duplicate video URLs retain richer quality evidence regardless of discover
     assert.equal(media.variants[0].bitrate, 4000000);
   }
 });
+
+test('GIF fallback is ordered and cannot cross to a different X attachment', () => {
+  const main='https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/recent.mp4';
+  const fallback='https://video.twimg.com/ext_tw_video/12345678/pu/vid/640x360/play';
+  const unrelated='https://video.twimg.com/ext_tw_video/12345679/pu/vid/1920x1080/other.mp4';
+  const playlist='https://video.twimg.com/ext_tw_video/12345678/main.m3u8';
+  const record={variants:[{url:unrelated},{url:fallback,contentType:'video/mp4'},{url:playlist,contentType:'video/mp4'}]};
+  assert.deepEqual(X.gifSourceCandidates(main,record),[main,fallback]);
+  assert.equal(X.xVideoAsset('https://pbs.twimg.com/tweet_video_thumb/GifAsset_1.jpg'),'tweet_video:GifAsset_1');
+  assert.equal(X.xVideoAsset('https://video.twimg.com/tweet_video/GifAsset_1.mp4'),'tweet_video:GifAsset_1');
+  assert.equal(X.gifConvertible({type:'video',url:'https://example.test/direct',mime:'video/webm'}),true);
+  assert.equal(X.gifConvertible({type:'video',url:playlist,mime:'video/mp4'}),false);
+  assert.equal(X.gifConvertible({type:'gif',url:'https://example.test/poster.gif'}),false);
+  assert.equal(X.gifConvertible({type:'video',url:'https://example.test/video.mp4',nonDownloadable:true}),false);
+});
+
+test('enriched records change fingerprint even when the preferred URL stays the same', () => {
+  const base={tweetId:'12345678',type:'video',key:'video',url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/one.mp4',variants:[
+    {url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/one.mp4'}
+  ]};
+  const update={...base,variants:[...base.variants,{url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/640x360/two.mp4'}]};
+  const combined=X.mergeRecord(base,update);
+  assert.equal(combined.url,base.url);
+  assert.notEqual(X.mediaFingerprint(combined),X.mediaFingerprint(base));
+  assert.equal(X.mergeRecord(combined,base).variants.length,2);
+  assert.equal(X.normalizeMediaEntity({type:'animated_gif',media_url_https:'https://pbs.twimg.com/tweet_video_thumb/onlyposter.jpg'},{tweetId:'12345678'},1),null);
+});

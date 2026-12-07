@@ -48,3 +48,33 @@ export function resolveGifRange(duration, startSeconds='', endSeconds='') {
   if (end<=start) throw new Error('End time must be after start time.');
   return {start,end,duration:end-start,trimmed:start>0||end<duration};
 }
+
+export async function completeGifVideoBlob(response) {
+  if (!response.ok) {
+    const error=new Error([401,403,451].includes(response.status)
+      ? `Video access was refused (${response.status}). Open the original post with authorized access and try again.`
+      : `Source fetch failed (${response.status}).`);
+    error.accessRefused=[401,403,451].includes(response.status);
+    throw error;
+  }
+  const mime=String(response.headers?.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+  if (/^(?:text\/|image\/|application\/(?:json|(?:x-)?mpegurl|vnd\.apple\.mpegurl|dash\+xml))/.test(mime)) {
+    throw new Error('The source returned a page, playlist, or image instead of a direct video.');
+  }
+  const encoding=String(response.headers?.get('Content-Encoding')||'').trim().toLowerCase();
+  let expected=null;
+  if(response.status===206){
+    const range=/^bytes 0-(\d+)\/(\d+)$/i.exec(response.headers?.get('Content-Range')||'');
+    if(!range||(encoding&&encoding!=='identity')||BigInt(range[1])+1n!==BigInt(range[2])){
+      throw new Error('The video server returned only part of the video. No GIF was saved.');
+    }
+    expected=BigInt(range[2]);
+  }else if(!encoding||encoding==='identity'){
+    const length=response.headers?.get('Content-Length');
+    if(/^\d+$/.test(length||''))expected=BigInt(length);
+  }
+  const blob=await response.blob();
+  if(!blob.size)throw new Error('The source video was empty.');
+  if(expected!==null&&BigInt(blob.size)!==expected)throw new Error('The video length did not match the server’s complete response.');
+  return blob;
+}

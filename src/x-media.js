@@ -36,9 +36,9 @@
     if (!isObject(v)) return null;
     const raw = v.url || v.src || v.playback_url;
     const u = safeUrl(raw);
-    if (!u || u.protocol !== 'https:' || u.hostname.toLowerCase() !== VIDEO_HOST) return null;
-    const type = String(v.content_type || v.mime_type || v.type || '').toLowerCase();
-    const mp4 = type.includes('video/mp4') || /\.mp4$/i.test(u.pathname);
+    if (!u || u.protocol !== 'https:' || u.hostname.toLowerCase() !== VIDEO_HOST || u.username || u.password || u.port) return null;
+    const type = String(v.content_type || v.mime_type || v.contentType || v.type || '').toLowerCase();
+    const mp4 = !/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname) && (type.includes('video/mp4') || /\.mp4$/i.test(u.pathname));
     if (!mp4) return null;
     const dims = dimensionsFromUrl(u.href);
     return {
@@ -70,6 +70,44 @@
 
   function chooseBestVariant(variants) {
     return normalizedVariants(variants)[0] || null;
+  }
+
+  function xVideoAsset(raw) {
+    const u=safeUrl(raw);
+    if(!u||u.protocol!=='https:'||u.username||u.password||u.port)return null;
+    const host=u.hostname.toLowerCase();
+    if(host!==VIDEO_HOST&&!PHOTO_HOSTS.has(host))return null;
+    const path=u.pathname;
+    const m=/^\/(ext_tw_video|amplify_video|tweet_video)(_thumb)?\/(\d{5,25})(?:\/|$)/u.exec(path);
+    if(m&&Boolean(m[2])===(host!==VIDEO_HOST))return m[1]+':'+m[3];
+    const gif=/^\/tweet_video(_thumb)?\/([\w-]+)\.(mp4|jpe?g|png|webp)$/iu.exec(path);
+    return gif&&Boolean(gif[1])===(host!==VIDEO_HOST)?'tweet_video:'+gif[2]:null;
+  }
+
+  function gifConvertible(record) {
+    if(!record||record.nonDownloadable||record.streamingPage||!['video','gif'].includes(record.type))return false;
+    const u=safeUrl(record.url);
+    if(!u||!/^https?:$/.test(u.protocol)||u.username||u.password||/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname))return false;
+    const mime=String(record.mime||record.contentType||'');
+    return /\.(?:mp4|m4v|webm|mov|ogv|mkv|avi)$/i.test(u.pathname)||
+      /^video\/(?!mp2t(?:;|$))/i.test(mime)||
+      (record.type==='video'&&['video','video-source'].includes(record.source))||
+      Boolean(normalizeVideoVariant({url:u.href,contentType:record.ext==='mp4'?'video/mp4':''}));
+  }
+
+  function gifSourceCandidates(primary, record) {
+    const url=safeUrl(primary);
+    if(!url||!/^https?:$/.test(url.protocol)||url.username||url.password)return [];
+    const first=url.href,asset=xVideoAsset(first);
+    if(!asset||url.hostname!==VIDEO_HOST)return [first];
+    return [first,...normalizedVariants(record?.variants)
+      .map(v=>v.url).filter(v=>v!==first&&xVideoAsset(v)===asset)];
+  }
+
+  // Repeated API responses can enrich a selected rendition without changing
+  // its URL. Include the usable variants in the observation fingerprint.
+  function mediaFingerprint(rec){
+    return JSON.stringify([rec.tweetId,rec.key,rec.url,rec.type,rec.width,rec.height,rec.durationMs,rec.variants]);
   }
 
   function photoPath(url) {
@@ -143,7 +181,7 @@
     const tweetId = context?.tweetId || 'unknown';
     const handle = context?.handle || 'x';
 
-    const looksPhoto = typeRaw === 'photo' || (!!photoRaw && !collectVariantLists(entity).length && !typeRaw.includes('video'));
+    const looksPhoto = typeRaw === 'photo' || (!!photoRaw && !collectVariantLists(entity).length && !typeRaw.includes('video') && !typeRaw.includes('gif'));
     if (looksPhoto) {
       const url = originalPhotoUrl(photoRaw);
       if (!url) return null;
@@ -315,7 +353,12 @@
     normalizeMediaEntity,
     collectMedia,
     qualityLabel,
-    variantScore
+    variantScore,
+    xVideoAsset,
+    gifConvertible,
+    gifSourceCandidates,
+    mediaFingerprint,
+    mergeRecord
   });
 
   root.MediaForgeX = api;

@@ -2,6 +2,10 @@
 
 A local-first Opera GX / Chromium media toolkit for **deep current-page media discovery**, **high-speed bulk selection/filtering**, **best-quality X.com downloads**, **real GIF export**, **ZIP packaging**, and **Picviewer CE+ integration**.
 
+## 0.5.2 release candidate
+
+On X use **GIF** on the post or the individual video. The control uses the post’s latest observed media, even if the playable file arrives after the post renders. If an already observed file is stale or incomplete, it can use another direct rendition of the same attachment. The source tab reports saved or explains why the file could not be read. Protected players, page URLs with no playable rendition, and unsupported codecs are not turned into partial GIFs.
+
 ## 0.5.1 release candidate
 
 Use **Clip GIF** on a direct MP4 or WebM in the gallery. Preview it, set start/end by playhead or seconds, then choose **Export GIF**. For the untouched quick full-video path, use **GIF**. The clip editor is local and does not change gallery settings or upload the source. The input determines quality; protected/player-only streams stay unsupported.

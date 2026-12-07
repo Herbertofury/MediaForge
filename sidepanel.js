@@ -86,7 +86,7 @@ function prettyType(type) {
   return map[type] || String(type || 'MEDIA').toUpperCase();
 }
 function isImage(rec) { return ['photo','gif','svg'].includes(rec?.type); }
-function isGifConvertible(rec) { return ['gif','video'].includes(rec?.type) && /\.(?:mp4|webm)(?:[?#]|$)/i.test(rec?.url || ''); }
+function isGifConvertible(rec) { return Boolean(globalThis.MediaForgeX?.gifConvertible(rec)); }
 function quality(rec) {
   if (rec.width && rec.height) return `${rec.width}×${rec.height}`;
   if (rec.type === 'photo') return rec.original ? 'Original' : 'Image';

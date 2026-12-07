@@ -1,6 +1,6 @@
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
-import { delayMillisecondsForFrame, sameFrameBytes, chooseGifQuality, resolveGifRange } from './src/gif-utils.mjs';
+import { delayMillisecondsForFrame, sameFrameBytes, chooseGifQuality, resolveGifRange, completeGifVideoBlob } from './src/gif-utils.mjs';
 
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
 const video=document.getElementById('video'), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true,desynchronized:true});
@@ -106,14 +106,31 @@ async function run(){
   // do not leave the input URL in job storage if the user closes the editor.
   if(job.reviewRange===true)await area.remove(key);
   const quality=chooseGifQuality(job.quality);
-  statusEl.textContent='Fetching the original video locally…';setProgress(1,'Fetching source');
-  const response=await fetch(job.sourceUrl,{credentials:'include',cache:'no-store'});if(!response.ok)throw new Error(`Source fetch failed (${response.status})`);
-  const blob=await response.blob();if(!blob.size)throw new Error('The source video was empty.');
-  const src=URL.createObjectURL(blob);
-  // Source ownership starts before metadata/decode/encode can fail.
+  const candidates=globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
+  if(!candidates.length)throw new Error('No direct video was available. Open the original post and try again.');
+  let src,lastError;
+  for(const [index,candidate] of candidates.entries()){
+    try{
+      statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
+      setProgress(1,index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
+      const response=await fetch(candidate,{credentials:'include',cache:'no-store'});
+      const blob=await completeGifVideoBlob(response);
+      src=URL.createObjectURL(blob);
+      video.preload='auto';video.muted=true;video.playsInline=true;
+      const metadata=once(video,'loadedmetadata');video.src=src;await metadata;
+      if(video.readyState<2)await once(video,'loadeddata',15000);
+      if(!Number.isFinite(video.duration)||video.duration<=0||!video.videoWidth||!video.videoHeight){
+        throw new Error('Could not determine video duration or dimensions.');
+      }
+      break;
+    }catch(error){
+      lastError=error;
+      if(src){URL.revokeObjectURL(src);src=null;video.removeAttribute?.('src');video.load?.();}
+      if(error?.accessRefused)throw error;
+    }
+  }
+  if(!src)throw lastError||new Error('The video could not be opened.');
   try{
-  video.preload='auto';video.muted=true;video.playsInline=true;video.src=src;await once(video,'loadedmetadata');
-  if(video.readyState<2){try{await once(video,'loadeddata',15000);}catch(_){}}
   const duration=video.duration;
   const full=resolveGifRange(duration);
   const clip=job.reviewRange===true?await chooseClip(duration):full;

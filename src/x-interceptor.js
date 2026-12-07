@@ -15,7 +15,7 @@
     if (!Array.isArray(items) || !items.length) return;
     const compact = [];
     for (const item of items) {
-      const fp = `${item.tweetId}|${item.key}|${item.url}`;
+      const fp = parser.mediaFingerprint(item);
       if (seenFingerprints.has(fp)) continue;
       seenFingerprints.add(fp);
       compact.push(item);
@@ -35,7 +35,7 @@
 
   function scanText(text) {
     if (typeof text !== 'string' || text.length < 2 || text.length > MAX_BODY) return;
-    if (!text.includes('video_info') && !text.includes('extended_entities') && !text.includes('media_entities')) return;
+    if (!text.includes('video_info') && !text.includes('extended_entities') && !text.includes('media_entities') && !text.includes('"variants"')) return;
     try { scanJson(JSON.parse(text)); } catch (_) {}
   }
 

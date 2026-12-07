@@ -151,6 +151,78 @@ try{
  await fs.writeFile(path.join(out,'verified-trimmed.gif'),clipBytes);
  evidence.checks.gifClipRejectsInvalidRangeAndCancelDoesNotDownload=true;
  evidence.checks.gifClipSelectedBlueFramesAndExactCentisecondDuration=true;
+ // Actual content script and MAIN-world interceptor, with only synthetic
+ // routes for this X origin and CDN. No account or live request is used.
+ const postId='1999999999999910011',nearbyId='1999999999999910022';
+ const high='https://video.twimg.com/ext_tw_video/29999999001/pu/vid/1920x1080/original.mp4';
+ const low='https://video.twimg.com/ext_tw_video/29999999001/pu/vid/640x360/fallback.mp4';
+ const unrelated='https://video.twimg.com/ext_tw_video/29999999002/pu/vid/1920x1080/unrelated.mp4';
+ let refresh=false, denied=false, attempts=[];
+ const xPage=await context.newPage();
+ xPage.on('pageerror',e=>evidence.errors.push(String(e)));
+ await context.route('https://video.twimg.com/**',route=>{
+   const link=route.request().url();attempts.push(link);
+   if(link===high&&denied)return route.fulfill({status:403,body:'Fixture access refused'});
+   if(link===high)return route.fulfill({status:206,headers:{'Content-Range':`bytes 0-3/${gifSource.length}`},contentType:'video/webm',body:gifSource.subarray(0,4)});
+   if(link===low)return route.fulfill({status:200,contentType:'video/webm',body:gifSource});
+   return route.abort();
+ });
+ await context.route('https://x.com/**',route=>{
+   const url=new URL(route.request().url());
+   const variant=(url,width,height)=>({url,width,height,content_type:'video/mp4'});
+   if(url.pathname==='/i/api/graphql/fixture/TweetDetail'){
+     const media=[{type:'video',media_key:'7_selected',video_info:{variants:[
+       variant(high,1920,1080),...(refresh?[variant(low,640,360),variant(unrelated,1900,1000)]:[])
+     ]}}];
+     return route.fulfill({json:{data:{tweet:{rest_id:postId,legacy:{extended_entities:{media}}}}}});
+   }
+   if(url.pathname==='/fixture/status/'+postId){
+     const article=id=>'<article data-testid="tweet" id="post-'+id+'"><a href="/fixture/status/'+id+'"><time>Fixture</time></a><div role="group"><button data-testid="like">Like</button></div></article>';
+     return route.fulfill({contentType:'text/html',body:'<!doctype html><main>'+article(postId)+article(nearbyId)+'</main>'});
+   }
+   return route.abort();
+ });
+ await xPage.goto('https://x.com/fixture/status/'+postId);
+ const inline=xPage.locator('#post-'+postId+' .mfgx-x-gif');
+ const fetchPost=()=>xPage.evaluate(()=>fetch('/i/api/graphql/fixture/TweetDetail').then(r=>r.json()));
+ await fetchPost();
+ await inline.waitFor({state:'visible'});
+ assert.equal(await xPage.locator('#post-'+nearbyId+' .mfgx-x-gif').count(),0);
+ refresh=true;
+ await xPage.evaluate(async expected=>{
+   const observation=new Promise((resolve,reject)=>{
+     const timer=setTimeout(()=>reject(new Error('Late rendition update was not published')),3000);
+     const listener=event=>{
+       if(event.data?.source!=='mediaforge-gx/page/v1'||!event.data.items?.some(item=>item.variants?.some(v=>v.url===expected)))return;
+       clearTimeout(timer);window.removeEventListener('message',listener);
+       // Let the isolated-world listener consume the same posted message.
+       setTimeout(resolve,0);
+     };
+     window.addEventListener('message',listener);
+   });
+   await fetch('/i/api/graphql/fixture/TweetDetail');await observation;
+ },low);
+ await inline.click();
+ await xPage.waitForFunction(()=>document.querySelector('#mfgx-toast')?.textContent==='GIF saved',{},{timeout:35000});
+ assert.deepEqual(attempts,[high,low]);
+ const savedX=await worker.evaluate(id=>globalThis.zipReceipts.find(r=>r.type==='mfgx:gifDone'&&r.filename?.includes(id)),postId);
+ assert.equal(savedX.ok,true);
+ const [xGif]=await worker.evaluate(id=>chrome.downloads.search({id}),savedX.downloadId);
+ assert.equal(xGif.state,'complete');
+ const xGifBytes=await fs.readFile(xGif.filename);
+ assert.equal(xGifBytes.subarray(0,6).toString(),'GIF89a');
+ assert.equal(gifDelayTotal(xGifBytes),20);
+ await fs.writeFile(path.join(out,'verified-x-rendition.gif'),xGifBytes);
+ evidence.checks.lateOrdinaryXVideoUsesCurrentPostRenditionAndSavesFullGif=true;
+ // An explicit refusal is not retried as if it were a short or stale file.
+ denied=true;attempts=[];
+ const downloadsBeforeRefusal=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
+ await inline.click();
+ await xPage.waitForFunction(()=>document.querySelector('#mfgx-toast')?.textContent.includes('Video access was refused (403)'),{},{timeout:15000});
+ assert.deepEqual(attempts,[high]);
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,downloadsBeforeRefusal);
+ evidence.checks.xRefusalDoesNotTryAlternateOrCreateDownload=true;
+
 
  evidence.gifSha256=crypto.createHash('sha256').update(gifBytes).digest('hex');
  evidence.archiveSha256=crypto.createHash('sha256').update(bytes).digest('hex');assert.deepEqual(evidence.errors,[]);

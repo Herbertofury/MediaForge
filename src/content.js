@@ -26,6 +26,7 @@
   let scanQueued = false;
   let fullXScanNeeded = isX;
   const dirtyXArticles = new Set();
+  const dirtyXTweetIds = new Set();
   let mediaRevision = 1;
   let snapshotRevision = 0;
   let snapshotRecords = [];
@@ -37,6 +38,7 @@
   let stylesheetCache = [];
   let stylesheetCacheDirty = true;
   let toastTimer = 0;
+  const pendingGifJobs = new Set();
 
   function cooperativeYield(priority = 'background') {
     if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
@@ -99,12 +101,14 @@
       if (!bucket) xByTweet.set(rec.tweetId, (bucket = new Map()));
       const key = rec.key || rec.mediaId || rec.url;
       const old = bucket.get(key);
-      if (!old || JSON.stringify(old.variants || []) !== JSON.stringify(rec.variants || [])) {
-        bucket.set(key, rec);
+      const merged = X.mergeRecord(old,rec);
+      if (!old || X.mediaFingerprint(old) !== X.mediaFingerprint(merged)) {
+        bucket.set(key, merged);
+        dirtyXTweetIds.add(rec.tweetId);
         changed = true;
       }
     }
-    if (changed) queueScan();
+    if (changed) {mediaRevision++;queueScan();}
   }
 
   if (isX) {
@@ -129,7 +133,7 @@
 
   function articleIdentity(article) {
     if (!article) return null;
-    const links = article.querySelectorAll('a[href*="/status/"]');
+    const links = [...article.querySelectorAll('a[href*="/status/"]')].filter(a=>a.closest('article')===article);
     for (const a of links) {
       if (a.querySelector('time')) {
         const p = parseStatusHref(a.getAttribute('href'));
@@ -140,15 +144,46 @@
       const p = parseStatusHref(a.getAttribute('href'));
       if (p) return p;
     }
-    return parseStatusHref(location.href);
+    return article===document.querySelector('main article,[role="main"] article')?parseStatusHref(location.href):null;
   }
 
   function xMediaForArticle(article) {
     const id = articleIdentity(article);
     if (!id) return [];
     const bucket = xByTweet.get(id.tweetId);
-    if (!bucket) return [];
-    return [...bucket.values()].map((r) => ({ ...r, handle: r.handle && r.handle !== 'x' ? r.handle : id.handle }));
+    const records = [...(bucket?.values()||[])].map(r=>({...r,handle:r.handle&&r.handle!=='x'?r.handle:id.handle}));
+    // Only a direct rendition actually shown by a video in this same post.
+    // A blob/MSE player or a poster alone is not a downloadable video URL.
+    for(const video of article.querySelectorAll('video')){
+      if(video.closest('article')!==article)continue;
+      const clip = xDomVideo(video,id,records);
+      if(clip&&!records.some(r=>r.url===clip.url||
+        (X.xVideoAsset(clip.url)&&X.xVideoAsset(r.url)===X.xVideoAsset(clip.url))))records.push(clip);
+    }
+    return records;
+  }
+
+  function xDomVideo(video,id,known){
+    const poster=video.poster||'';
+    const sources=[{url:video.currentSrc||video.src},...Array.from(video.querySelectorAll('source[src]'),el=>({url:el.src,content_type:el.type}))];
+    const best=X.chooseBestVariant(sources);
+    if(!best)return null;
+    const asset=X.xVideoAsset(best.url);
+    const exact=known.find(r=>r.url===best.url)||known.find(r=>asset&&X.xVideoAsset(r.url)===asset);
+    if(exact)return exact;
+    return {type:/\/tweet_video\//u.test(best.url)?'gif':'video',url:best.url,ext:'mp4',
+      tweetId:id.tweetId,mediaId:X.xVideoAsset(best.url)||best.url,handle:id.handle,thumb:poster,source:'x-dom',
+      width:video.videoWidth||best.width,height:video.videoHeight||best.height};
+  }
+
+  function xRecordForVideo(records,video,article){
+    const clips=records.filter(X.gifConvertible);
+    if(!video)return clips.length===1?clips[0]:null;
+    const url=video.currentSrc||video.src;
+    const asset=X.xVideoAsset(url)||X.xVideoAsset(video.poster);
+    return clips.find(r=>r.url===url||r.variants?.some(v=>v.url===url))||
+      clips.find(r=>asset&&(X.xVideoAsset(r.url)===asset||X.xVideoAsset(r.thumb)===asset))||
+      (clips.length===1&&[...article.querySelectorAll('video')].filter(v=>v.closest('article')===article).length<=1?clips[0]:null);
   }
 
   function lightContext(el) {
@@ -452,11 +487,11 @@
       const records = xMediaForArticle(article);
       if (records.length) {
         if (el.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"]')) {
-          const rec = records.find((r) => r.type === 'gif') || records.find((r) => r.type === 'video') || records[0];
-          const video = el.closest('video');
-          return { ...rec, width: rec.width || video?.videoWidth || 0, height: rec.height || video?.videoHeight || 0, source: 'x-api', pageUrl: location.href, hostname: location.hostname, ...semanticHintsForElement(video || el, rec.url), xPostMedia: true, contentPriority: 1400 };
+          const video = el.closest('video') || el.closest('[data-testid="videoPlayer"],[data-testid="videoComponent"]')?.querySelector('video');
+          const rec = xRecordForVideo(records,video,article);
+          if(rec)return { ...rec, width: rec.width || video?.videoWidth || 0, height: rec.height || video?.videoHeight || 0, source: 'x-api', pageUrl: location.href, hostname: location.hostname, ...semanticHintsForElement(video || el, rec.url), xPostMedia: true, contentPriority: 1400 };
         }
-        if (el instanceof HTMLImageElement || el.closest('img')) {
+        if (!el.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"]') && (el instanceof HTMLImageElement || el.closest('img'))) {
           const img = el instanceof HTMLImageElement ? el : el.closest('img');
           const src = img?.currentSrc || img?.src || '';
           const key = X?.mediaKey?.(src);
@@ -989,7 +1024,7 @@
     const b = ensureBar();
     const r = target.getBoundingClientRect();
     if (r.width < 48 || r.height < 48) return;
-    b.querySelector('[data-action="gif"]').hidden = !(rec.type === 'gif' || rec.type === 'video') || !/\.mp4(?:[?#]|$)/i.test(rec.url);
+    b.querySelector('[data-action="gif"]').hidden = !X?.gifConvertible?.(rec);
     b.classList.add('mfgx-visible');
     const width = b.offsetWidth || 270;
     const left = Math.max(8, Math.min(innerWidth - width - 8, r.left + 10));
@@ -1034,9 +1069,12 @@
 
   async function convertGif(rec, button) {
     button?.classList.add('mfgx-busy');
-    const r = await send({ type: 'mfgx:convertGif', record: rec, options: { fps: settings.gifFps, maxWidth: settings.gifMaxWidth } });
+    const r = await send({ type: 'mfgx:convertGif', record: rec, options: { fps: settings.gifFps, maxWidth: settings.gifMaxWidth, quality: settings.gifQuality } });
     button?.classList.remove('mfgx-busy');
-    if (r?.ok) toast('GIF conversion queued in the background', 'ok');
+    if (r?.ok) {
+      toast('GIF conversion queued in the background', 'ok');
+      if(r.jobId)pendingGifJobs.add(r.jobId);
+    }
     else toast(r?.error || 'GIF conversion failed to start', 'error');
     return r;
   }
@@ -1078,7 +1116,7 @@
       pv.appendChild(slot);
     }
     const gif = slot.querySelector('.mfgx-pvce-gif');
-    gif.hidden = !(currentRecord.type === 'gif' || currentRecord.type === 'video') || !/\.mp4(?:[?#]|$)/i.test(currentRecord.url);
+    gif.hidden = !X?.gifConvertible?.(currentRecord);
   }
 
   // ---- X inline action buttons ------------------------------------------
@@ -1088,8 +1126,16 @@
   }
 
   function decorateXArticle(article) {
-    if (!settings.xButtons || !isX || article.querySelector(':scope .mfgx-x-slot')) return;
+    if (!settings.xButtons || !isX) return;
     const records = xMediaForArticle(article);
+    const selectClip = records => records.find(r=>r.type==='gif'&&X.gifConvertible(r))||records.find(X.gifConvertible);
+    const existing = article.querySelector(':scope .mfgx-x-slot');
+    if(existing){
+      existing.hidden=!records.length;
+      existing.querySelector('.mfgx-x-gif').hidden=!selectClip(records);
+      existing.querySelector('button:not(.mfgx-x-gif)').title=records.length>1?`Download ${records.length} media files in best/original quality`:'Download in best/original quality';
+      return;
+    }
     if (!records.length) return;
     const actionBar = findActionBar(article);
     if (!actionBar) return;
@@ -1102,20 +1148,22 @@
     dl.addEventListener('click', async (e) => {
       e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
       dl.classList.add('mfgx-busy');
-      const r = await send({ type: 'mfgx:downloadBatch', records });
+      const r = await send({ type: 'mfgx:downloadBatch', records:xMediaForArticle(article) });
       dl.classList.remove('mfgx-busy');
       if (r?.started) { dl.classList.add('mfgx-done'); setTimeout(() => dl.classList.remove('mfgx-done'), 1100); toast(`${r.started} download${r.started === 1 ? '' : 's'} started`, 'ok'); }
       else toast(r?.error || 'Download failed', 'error');
     }, true);
     slot.appendChild(dl);
 
-    const gifRec = records.find((r) => r.type === 'gif');
-    if (gifRec) {
-      const gif = document.createElement('button');
-      gif.type = 'button'; gif.className = 'mfgx-x-btn mfgx-x-gif'; gif.title = 'Save this X animation as a real GIF'; gif.textContent = 'GIF';
-      gif.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); convertGif(gifRec, gif); }, true);
-      slot.appendChild(gif);
-    }
+    const gif = document.createElement('button');
+    gif.type = 'button'; gif.className = 'mfgx-x-btn mfgx-x-gif'; gif.title = 'Save the video or animation in this post as a GIF'; gif.textContent = 'GIF';
+    gif.hidden=!selectClip(records);
+    gif.addEventListener('click', (e) => {
+      e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+      const pick=selectClip(xMediaForArticle(article));
+      if(pick)convertGif(pick,gif);else toast('No direct video is available for this post yet.', 'error');
+    }, true);
+    slot.appendChild(gif);
     actionBar.appendChild(slot);
   }
 
@@ -1129,9 +1177,11 @@
 
   function scanX() {
     if (!isX) return;
-    if (fullXScanNeeded) {
-      fullXScanNeeded = false;
-      for (const article of document.querySelectorAll('article')) dirtyXArticles.add(article);
+    if (fullXScanNeeded || dirtyXTweetIds.size) {
+      for (const article of document.querySelectorAll('article')) {
+        if(fullXScanNeeded||dirtyXTweetIds.has(articleIdentity(article)?.tweetId))dirtyXArticles.add(article);
+      }
+      fullXScanNeeded = false;dirtyXTweetIds.clear();
     }
     for (const article of dirtyXArticles) {
       dirtyXArticles.delete(article);
@@ -1160,6 +1210,9 @@
           shadowRootsDirty = true;
         }
       }
+      if(mutation.type==='attributes'&&mutation.target.matches('video,video source')){
+        queueScan(mutation.target);pageChanged=true;
+      }
       if ((mutation.removedNodes?.length || 0) > 0) pageChanged = true;
     }
     if (pageChanged) mediaRevision++;
@@ -1170,7 +1223,8 @@
     // scanned only when the panel requests it. X still needs a tiny targeted
     // observer to keep its inline action buttons current.
     if (isX) {
-      observer.observe(document.documentElement, { childList: true, subtree: true });
+      observer.observe(document.documentElement, { childList: true, subtree: true,attributes:true,attributeFilter:['src','poster'] });
+      document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLVideoElement)queueScan(e.target);},true);
       queueScan(null, true);
     }
   }
@@ -1208,7 +1262,7 @@
       stage.appendChild(media);
       viewer.querySelector('.mfgx-viewer-count').textContent = `${index + 1} / ${Math.max(1, list.length)}`;
       viewer.querySelector('.mfgx-viewer-title').textContent = `${rec.type?.toUpperCase?.() || 'MEDIA'} · ${X?.qualityLabel?.(rec) || ''}`;
-      viewer.querySelector('[data-vaction="gif"]').hidden = !(rec.type === 'gif' || rec.type === 'video') || !/\.mp4(?:[?#]|$)/i.test(rec.url);
+      viewer.querySelector('[data-vaction="gif"]').hidden = !X?.gifConvertible?.(rec);
     }
     viewer.__render = renderViewer;
   }
@@ -1350,6 +1404,10 @@
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
+    if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.delete(message.jobId)){
+      if(!message.cancelled)toast(message.ok?'GIF saved':message.error||'GIF export failed',message.ok?'ok':'error');
+      return false;
+    }
     if (message.type === 'mfgx:getFastPageState') {
       try { sendResponse({ ok: true, ...fastFrameSnapshot() }); }
       catch (error) { sendResponse({ ok: false, error: String(error?.message || error) }); }

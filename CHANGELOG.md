@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.2 release candidate | 2026-12-07
+
+- X posts containing ordinary videos as well as X animations now get a GIF action. The action updates when playable renditions arrive after initial render, uses the selected post, and reports a completed save or specific failure in the source tab.
+- Rejects fragments, playlist and error-page responses before encoding. If a rendition is stale, partial or undecodable, tries a complete direct rendition already observed for the same X attachment. Explicit access refusal is not retried.
+- Quick GIF and Clip GIF use common browser-video eligibility rather than a hard-coded MP4-only suffix. Existing GIF timing, quality controls and ZIP behavior are unchanged.
+
 ## 0.5.1 release candidate | 2026-12-07
 
 - Added **Clip GIF** for direct MP4/WebM in the media gallery. Preview, set in/out points from the playhead or type seconds, and export only the selected range.

@@ -64,3 +64,13 @@ test('GIF clip ranges use source duration, supported decimals and strictly bound
     [Infinity,'',/within/], [false,'',/seconds/],
   ]) assert.throws(()=>resolveGifRange(2,a,b),re);
 });
+
+test('GIF source rejects partial bodies, HTML and explicit access refusal',async()=>{
+  const {completeGifVideoBlob}=await import('../src/gif-utils.mjs');
+  const response=(status,headers,bytes=[1,2])=>new Response(Uint8Array.from(bytes),{status,headers});
+  assert.equal((await completeGifVideoBlob(response(206,{'Content-Range':'bytes 0-1/2'}))).size,2);
+  await assert.rejects(completeGifVideoBlob(response(206,{'Content-Range':'bytes 0-1/9'})),/only part/);
+  await assert.rejects(completeGifVideoBlob(response(206,{'Content-Range':'bytes 0-2/3'})),/length did not match/);
+  await assert.rejects(completeGifVideoBlob(response(200,{'Content-Type':'text/html'})),/instead of a direct video/);
+  await assert.rejects(completeGifVideoBlob(response(403,{})),{accessRefused:true});
+});
