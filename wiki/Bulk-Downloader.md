@@ -61,3 +61,7 @@ Every relevant record can expose:
 - Open source
 - Save as real GIF for compatible MP4 animation/video
 - Google Lens for HTTP(S) images
+
+## ZIP export in 0.5.0
+
+ZIP selected streams authorized direct media into temporary browser-private storage, preserves selection order and original bytes, and uses ZIP64 when needed. An incomplete response stops the entire export; reconnect to the original source and retry. Watch the browser download until it finishes. Ensure sufficient free local space for the temporary file and destination; browsers without private storage fall back to ZIP32. No new browser permission or upload is required.

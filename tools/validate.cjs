@@ -12,6 +12,16 @@ const genericScript=(manifest.content_scripts||[]).find(cs=>(cs.matches||[]).inc
 check(genericScript?.all_frames===true,'generic content script must run in all frames for deep media coverage');
 check(fs.existsSync(path.join(root,'zipper.html'))&&fs.existsSync(path.join(root,'zipper.js'))&&fs.existsSync(path.join(root,'src/zip-core.js')),'ZIP worker files must exist');
 check(manifest.sidebar_action?.default_panel==='sidepanel.html','Opera sidebar_action must point to sidepanel.html');
+const version=JSON.parse(fs.readFileSync(path.join(root,'package.json'),'utf8')).version;
+for(const name of ['manifest.json','manifest.opera-gx.json','manifest.chromium.json']){
+  const variant=JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
+  check(variant.version===version,`${name}: version differs from package.json`);
+  check(JSON.stringify(variant.host_permissions)===JSON.stringify(manifest.host_permissions),`${name}: host permissions changed`);
+}
+const zipCore=path.join(root,'vendor/zipjs/zip-core.min.js');
+const zipHash=require('node:crypto').createHash('sha256').update(fs.readFileSync(zipCore)).digest('hex');
+check(zipHash==='d9166832dfb9309e478ed980921fd3c5f1b4a3a2ca302b654406ad2454ed80c9','zip.js bundled digest mismatch');
+check(fs.existsSync(path.join(root,'vendor/zipjs/LICENSE')),'zip.js license missing');
 const allowedPerms=new Set(['downloads','storage','tabs','sidePanel','scripting']);
 for(const p of manifest.permissions||[])check(allowedPerms.has(p),`unexpected permission: ${p}`);
 const refs=new Set(['sidepanel.html']);
@@ -23,6 +33,7 @@ for(const f of Object.values(manifest.sidebar_action?.default_icon||{}))refs.add
 for(const f of refs)check(fs.existsSync(path.join(root,f)),`manifest reference missing: ${f}`);
 for(const html of ['sidepanel.html','converter.html','zipper.html']){
   const s=fs.readFileSync(path.join(root,html),'utf8');
+  for(const m of s.matchAll(/<script[^>]+src=["']([^"']+)["']/gi))check(fs.existsSync(path.join(root,m[1])),`${html}: script is missing: ${m[1]}`);
   check(!/<script[^>]+src=["']https?:/i.test(s),`${html}: remote script is forbidden`);
 }
 const files=[];function walk(dir){for(const name of fs.readdirSync(dir)){const p=path.join(dir,name);const st=fs.statSync(p);if(st.isDirectory()){if(name!=='node_modules')walk(p);}else files.push(p);}}walk(root);

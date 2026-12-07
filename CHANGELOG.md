@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 release candidate | 2026-12-07
+
+- Added local, disk-backed stored ZIP/ZIP64 streaming. The worker retains selection order and at most four ongoing fetches, without buffering the full archive in JavaScript.
+- Rejects partial or unverifiable HTTP payloads; genuine full-range responses remain supported. Avoids case-insensitive extraction collisions and reports success only on a completed browser download.
+- Preserves the previous in-memory ZIP32 writer on configurations where private temporary-file support is unavailable.
+- Installs from version-matched Opera GX and Chromium packages built from committed Git objects; excludes checkout internals and untracked files, with portable SHA-256 checksums.
+
 ## 0.4.1 - 2026-10-01
 
 - Added a two-phase **instant content lane -> lossless deep scan** pipeline. The side panel now asks the top frame for semantic/visible media first, paints it, then starts the all-frame/style/network/Shadow-DOM deep scan.

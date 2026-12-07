@@ -1,0 +1,71 @@
+"""Package exact Git objects, never the checkout, its untracked files or .git."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNTIME = (
+    'sidepanel.html', 'sidepanel.css', 'sidepanel.js', 'converter.html', 'converter.js',
+    'zipper.html', 'zipper.js', 'LICENSE', 'README.md', 'THIRD_PARTY_NOTICES.md', 'CHANGELOG.md',
+    'src/background.js', 'src/content.js', 'src/content.css', 'src/x-media.js',
+    'src/x-interceptor.js', 'src/quantize.mjs', 'src/gif-utils.mjs', 'src/media-classifier.js',
+    'src/zip-core.js', 'src/zip-stream.js', 'vendor/gifenc/gifenc.mjs',
+    'vendor/zipjs/LICENSE', 'vendor/zipjs/zip-core.min.js',
+    *(f'icons/icon{i}.png' for i in (16, 32, 48, 128)),
+)
+
+
+def git(*args):
+    return subprocess.check_output(['git', '-C', str(ROOT), *args])
+
+
+def package(out, revision):
+    sha = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
+    def blob(name):
+        return git('show', f'{sha}:{name}')
+    version = json.loads(blob('package.json'))['version']
+    manifests = {target: blob(f'manifest.{variant}.json')
+                 for target, variant in [('OperaGX', 'opera-gx'), ('Chromium', 'chromium')]}
+    for data in [blob('manifest.json'), *manifests.values()]:
+        if json.loads(data)['version'] != version:
+            raise ValueError('Package and extension manifest versions disagree')
+    prefix = f'MediaForge-GX-v{version}'
+    out.mkdir(parents=True, exist_ok=True)
+    creates = []
+    with TemporaryDirectory(prefix='.mfgx-package-', dir=out) as directory:
+        stage = Path(directory)
+        def zip_entry(archive, name, data):
+            info = ZipInfo(name)
+            info.external_attr = 0o100644 << 16
+            archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
+        for target, manifest in manifests.items():
+            with ZipFile(stage / f'{prefix}-{target}.zip', 'w') as archive:
+                for name in sorted((*RUNTIME, 'manifest.json')):
+                    zip_entry(archive, name, manifest if name == 'manifest.json' else blob(name))
+        with (stage / f'{prefix}-Source.zip').open('xb') as dest:
+            subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=zip',
+                            f'--prefix={prefix}/', sha], stdout=dest, check=True)
+        names = sorted(p.name for p in stage.iterdir())
+        with (stage / f'{prefix}-SHA256.txt').open('x', encoding='utf-8', newline='\n') as manifest:
+            for name in names:
+                with (stage / name).open('rb') as file:
+                    manifest.write(f'{hashlib.file_digest(file, "sha256").hexdigest()}  {name}\n')
+        try:
+            for path in sorted(stage.iterdir()):
+                dest = out / path.name
+                os.link(path, dest)  # publish atomically without replacing existing releases
+                creates.append(dest)
+        except OSError:
+            for dest in creates:
+                dest.unlink()
+            raise
+    print(f'{sha} {prefix}: {len(creates)} artifacts')
+
+
+if __name__ == '__main__':
+    package(Path(sys.argv[1]).resolve(), sys.argv[2])

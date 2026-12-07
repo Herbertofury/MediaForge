@@ -2,6 +2,10 @@
 
 A local-first Opera GX / Chromium media toolkit for **deep current-page media discovery**, **high-speed bulk selection/filtering**, **best-quality X.com downloads**, **real GIF export**, **ZIP packaging**, and **Picviewer CE+ integration**.
 
+## 0.5.0 release candidate
+
+**Local ZIP/ZIP64 streaming:** Selected bytes stream into a temporary browser-private file, in selection order and without uploading the archive. Up to four approved media fetches can be in flight. For compatibility, unavailable private storage falls back to the original ZIP32 writer.
+
 ## 0.4.1 highlights — instant real content, deep scan later
 
 
@@ -102,7 +106,7 @@ Without Picviewer, MediaForge GX supplies its own hover toolbar and fullscreen v
 
 `ZIP selected` is local. The extension fetches the selected direct media URLs in a hidden extension tab, writes a standards-compatible stored ZIP, starts the browser download, and closes the worker tab. Nothing is uploaded.
 
-The current ZIP writer uses the classic ZIP32 format: individual files and archive offsets must remain below the classic 4 GiB boundary. Normal image/media batches are well inside that range; the worker fails explicitly rather than silently corrupting an oversized archive.
+The disk-backed path writes classic ZIP when sizes and offsets fit and uses ZIP64 when needed (including unknown-length bodies). Keep enough local free space for the temporary archive and the saved download. The worker removes its temporary file after the download finishes or fails, and reclaims unlocked files left by interrupted jobs next time. When browser-private storage is unavailable, the compatibility path retains the classic ZIP32 limits. The worker will not present a partial selection as success.
 
 Page-scoped `blob:` resources can be downloaded from the owning frame, but they cannot be reliably refetched by the ZIP worker after leaving that renderer context, so those records are excluded from ZIP jobs.
 
@@ -163,11 +167,13 @@ src/
   quantize.mjs        local GIF palette quantizer + stable ordered dithering
   gif-utils.mjs       exact GIF timing / quality helpers
   media-classifier.js smart content-vs-junk scoring
-  zip-core.js         local ZIP32 writer + CRC32
+  zip-core.js         local ZIP32 fallback + CRC32
+  zip-stream.js       private temporary storage and verified ZIP64 streaming
 sidepanel.html/.css/.js
 converter.html/.js    local MP4 -> GIF worker
 zipper.html/.js       local selected-media -> ZIP worker
 vendor/gifenc/
+vendor/zipjs/
 icons/
 tests/
 tools/
