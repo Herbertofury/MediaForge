@@ -2,6 +2,10 @@
 
 A local-first Opera GX / Chromium media toolkit for **deep current-page media discovery**, **high-speed bulk selection/filtering**, **best-quality X.com downloads**, **real GIF export**, **ZIP packaging**, and **Picviewer CE+ integration**.
 
+## 0.5.1 release candidate
+
+Use **Clip GIF** on a direct MP4 or WebM in the gallery. Preview it, set start/end by playhead or seconds, then choose **Export GIF**. For the untouched quick full-video path, use **GIF**. The clip editor is local and does not change gallery settings or upload the source. The input determines quality; protected/player-only streams stay unsupported.
+
 ## 0.5.0 release candidate
 
 **Local ZIP/ZIP64 streaming:** Selected bytes stream into a temporary browser-private file, in selection order and without uploading the archive. Up to four approved media fetches can be in flight. For compatibility, unavailable private storage falls back to the original ZIP32 writer.

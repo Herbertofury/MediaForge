@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.1 release candidate | 2026-12-07
+
+- Added **Clip GIF** for direct MP4/WebM in the media gallery. Preview, set in/out points from the playhead or type seconds, and export only the selected range.
+- Quick **GIF** still exports the whole video with the same quality and settings. An invalid range or Cancel does not start a download.
+
 ## 0.5.0 release candidate | 2026-12-07
 
 - Added local, disk-backed stored ZIP/ZIP64 streaming. The worker retains selection order and at most four ongoing fetches, without buffering the full archive in JavaScript.

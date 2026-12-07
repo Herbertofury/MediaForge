@@ -52,3 +52,15 @@ test('bounded palette caches match uncached weighted nearest-color references', 
   assert.deepEqual([...q.applyPalette(rgba,palette)],reference(3));
   assert.deepEqual([...q.applyPaletteDither(rgba,palette,16,0)],reference(4));
 });
+
+test('GIF clip ranges use source duration, supported decimals and strictly bounded selections', async () => {
+  const {resolveGifRange}=await import('../src/gif-utils.mjs');
+  assert.deepEqual(resolveGifRange(1.2), {start:0,end:1.2,duration:1.2,trimmed:false});
+  assert.deepEqual(resolveGifRange(2,'.5','1.25'), {start:.5,end:1.25,duration:.75,trimmed:true});
+  assert.deepEqual(resolveGifRange(2,'1',''), {start:1,end:2,duration:1,trimmed:true});
+  for (const [a,b,re] of [
+    ['-1','',/seconds/], ['1:30','',/seconds/], ['4','',/within/],
+    ['0','3',/within/], ['1','1',/after start/], ['1.1','0.7',/after start/],
+    [Infinity,'',/within/], [false,'',/seconds/],
+  ]) assert.throws(()=>resolveGifRange(2,a,b),re);
+});

@@ -20,10 +20,24 @@ const sourceIdentity={};
 for(const p of ['zipper.js','src/zip-core.js','src/zip-stream.js','vendor/zipjs/zip-core.min.js','manifest.json','converter.js'])sourceIdentity[p]=crypto.createHash('sha256').update(await fs.readFile(path.join(extension,p))).digest('hex');
 // Locally generated 16x16 red WebM fixture (ffmpeg lavfi color, 5fps, 0.2s).
 const gifSource=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAIAEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggHq7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAaQAAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIT3AqSJPVH2ycgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgRC6gRCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIT3AqSJPVH2xnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAwLjIwMDAwMDAwMAAfQ7Z1wueBAKO9gQAAgPACAJ0BKhAAEAAARwiFhYiFhIgCAgJ1qgP4A/oCDU0YAP79bvP/45k3MMT/jm3/8WE8DijI//FRABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=','base64');
+// Synthetic red, then blue: 16×16 VP9, 5 fps, 0.6 s apiece.
+const clipSource=Buffer.from('GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAJqEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggJU7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAksAAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIiihR4/RJjeacgQAitZyDdW5kiIEAhoVWX1ZQOYOBASPjg4QL68IA4JCwgRC6gRCagQJVsIRVuYEBElTDZ0B/c3OfY8CAZ8iZRaOHRU5DT0RFUkSHjExhdmY2MS43LjEwM3Nz2mPAi2PFiIooUeP0SY3mZ8ilRaOHRU5DT0RFUkSHmExhdmM2MS4xOS4xMDEgbGlidnB4LXZwOWfIoUWjiERVUkFUSU9ORIeTMDA6MDA6MDEuMjAwMDAwMDAwAB9DtnVApueBAKOrgQAAgIJJg0IAAPAA9gA4JBwYSgAAMGAAABC///cdr////1/f////8irAAKOTgQDIAIYAQJKcAFAAAAMgAABCQKOTgQGQAIYAQJKcAE7gAAMgAABCQKOggQJYAIYAQJKcAFAAAAMgAAAAyf/09wKf//9kB//jQACjk4EDIACGAECSnABNQAADIAAAQkCjk4ED6ACGAECSnABQAAADIAAAQkAcU7trkbuPs4EAt4r3gQHxggGo8IED','base64');
 let unavailable=true,partial=false;const bodies={'/one':Buffer.from('complete original one'),'\/two':Buffer.from('complete original two')};
-const server=http.createServer((req,res)=>{if(req.url==='/two'&&unavailable){res.writeHead(403);res.end('fixture access expired');return;}const body=req.url==='/gif-source'?gifSource:bodies[req.url];if(!body){res.writeHead(404);res.end();return;}if(req.url==='/two'&&partial){const last=partial==='full'?body.length-1:3;res.writeHead(206,{'Content-Range':`bytes 0-${last}/${body.length}`,'Content-Type':'application/octet-stream'});res.end(body.subarray(0,last+1));return;}const send=()=>{res.writeHead(200,{'Content-Type':req.url==='/gif-source'?'video/webm':'application/octet-stream'});res.end(body);};if(req.url==='/one')setTimeout(send,100);else send();});
+const server=http.createServer((req,res)=>{if(req.url==='/two'&&unavailable){res.writeHead(403);res.end('fixture access expired');return;}const body=req.url==='/gif-source'?gifSource:req.url==='/clip-source.webm'?clipSource:bodies[req.url];if(!body){res.writeHead(404);res.end();return;}if(req.url==='/two'&&partial){const last=partial==='full'?body.length-1:3;res.writeHead(206,{'Content-Range':`bytes 0-${last}/${body.length}`,'Content-Type':'application/octet-stream'});res.end(body.subarray(0,last+1));return;}const send=()=>{res.writeHead(200,{'Content-Type':(req.url==='/gif-source'||req.url==='/clip-source.webm')?'video/webm':'application/octet-stream'});res.end(body);};if(req.url==='/one')setTimeout(send,100);else send();});
 await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const origin=`http://127.0.0.1:${server.address().port}`;
+function gifDelayTotal(bytes){
+ let i=13,delay=0;
+ if(bytes[10]&128)i+=3*(1<<((bytes[10]&7)+1));
+ const skip=()=>{while(bytes[i])i+=1+bytes[i];i++;};
+ while(i<bytes.length){
+  const type=bytes[i++];if(type===0x3b)return delay;
+  if(type===0x21){if(bytes[i++]===0xf9)delay+=bytes.readUInt16LE(i+2);skip();}
+  else if(type===0x2c){const flags=bytes[i+8];i+=9;if(flags&128)i+=3*(1<<((flags&7)+1));i++;skip();}
+  else throw new Error('Unexpected GIF block '+type);
+ }
+ throw new Error('Missing GIF trailer');
+}
 let context;const evidence={sourceIdentity,checks:{},errors:[]};
 try{
  context=await chromium.launchPersistentContext(path.join(temp,'profile'),{...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),headless:true,acceptDownloads:true,downloadsPath:path.join(temp,'downloads'),args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
@@ -76,6 +90,59 @@ try{
  assert.equal(gifBytes.subarray(0,6).toString(),'GIF89a');assert.equal(gifBytes.at(-1),0x3b);
  await fs.writeFile(path.join(out,'verified.gif'),gifBytes);await gifPage.screenshot({path:path.join(out,'gif-complete.png')});
  evidence.checks.gifSuccessRequiresCompletedBrowserDownload=true;
+ const driver=await context.newPage();
+ await driver.goto(`chrome-extension://${id}/sidepanel.html`);
+ async function openClip(){
+   const editorEvent=context.waitForEvent('page');
+   const queue=await driver.evaluate(url=>chrome.runtime.sendMessage({type:'mfgx:convertGif',record:{url,type:'video',filename:'colors.webm'},options:{reviewRange:true,fps:5,saveAs:false}}),origin+'/clip-source.webm');
+   assert.equal(queue.ok,true);
+   const editor=await editorEvent; editor.on('pageerror',e=>evidence.errors.push(String(e)));
+   await editor.locator('#clip-editor').waitFor({state:'visible'});
+   assert.equal(await editor.locator('#clip-start').evaluate(el=>document.activeElement===el),true);
+   assert.equal(await editor.locator('#video').evaluate(el=>el.controls),true);
+   assert.equal(await worker.evaluate(async job=>Object.hasOwn(await chrome.storage.session.get('gifJob:'+job),'gifJob:'+job),queue.jobId),false);
+   return {editor,jobId:queue.jobId};
+ }
+ const before=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
+ const canceled=await openClip();
+ await canceled.editor.getByRole('button',{name:'Cancel',exact:true}).click();
+ const canceledReceipt=await receiptFor(canceled.jobId);
+ assert.equal(canceledReceipt.cancelled,true);
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
+ const edit=await openClip();
+ await edit.editor.locator('#clip-start').fill('1.1');
+ await edit.editor.locator('#clip-end').fill('0.7');
+ await edit.editor.getByRole('button',{name:'Export GIF',exact:true}).click();
+ await edit.editor.locator('#clip-error').waitFor({state:'visible'});
+ assert.match(await edit.editor.locator('#clip-error').textContent(),/End time must be after start/);
+ assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
+ await edit.editor.getByRole('button',{name:'Use full video'}).click();
+ assert.equal(await edit.editor.locator('#clip-start').inputValue(),'0');
+ assert.equal(await edit.editor.locator('#clip-end').inputValue(),'');
+ await edit.editor.locator('#video').evaluate(el=>{el.currentTime=0.8;});
+ await edit.editor.getByRole('button',{name:'Set start from playhead'}).click();
+ assert.equal(await edit.editor.locator('#clip-start').inputValue(),'0.8');
+ await edit.editor.locator('#clip-end').fill('1.1');
+ await edit.editor.screenshot({path:path.join(out,'gif-clip-editor.png')});
+ await edit.editor.getByRole('button',{name:'Export GIF',exact:true}).click();
+ await edit.editor.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
+ const clipReceipt=await receiptFor(edit.jobId);
+ assert.equal(clipReceipt.ok,true);assert.equal(clipReceipt.startSeconds,0.8);assert.equal(clipReceipt.endSeconds,1.1);
+ assert.match(clipReceipt.filename,/-clip.gif$/);
+ const [clipDownload]=await worker.evaluate(downloadId=>chrome.downloads.search({id:downloadId}),clipReceipt.downloadId);
+ assert.equal(clipDownload.state,'complete');
+ const clipBytes=await fs.readFile(clipDownload.filename);
+ assert.equal(gifDelayTotal(clipBytes),30);
+ const pixel=await driver.evaluate(async encoded=>{
+  const bitmap=await createImageBitmap(await (await fetch('data:image/gif;base64,'+encoded)).blob());
+  const canvas=new OffscreenCanvas(16,16), ctx=canvas.getContext('2d');ctx.drawImage(bitmap,0,0);
+  const rgba=[...ctx.getImageData(6,6,1,1).data];bitmap.close();return rgba;
+ },clipBytes.toString('base64'));
+ assert.ok(pixel[2]>200&&pixel[0]<25&&pixel[1]<25&&pixel[3]===255, 'expected blue clip, got '+pixel);
+ await fs.writeFile(path.join(out,'verified-trimmed.gif'),clipBytes);
+ evidence.checks.gifClipRejectsInvalidRangeAndCancelDoesNotDownload=true;
+ evidence.checks.gifClipSelectedBlueFramesAndExactCentisecondDuration=true;
+
  evidence.gifSha256=crypto.createHash('sha256').update(gifBytes).digest('hex');
  evidence.archiveSha256=crypto.createHash('sha256').update(bytes).digest('hex');assert.deepEqual(evidence.errors,[]);
 }catch(error){evidence.failure=String(error.stack||error);throw error;}

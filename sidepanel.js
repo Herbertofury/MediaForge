@@ -86,7 +86,7 @@ function prettyType(type) {
   return map[type] || String(type || 'MEDIA').toUpperCase();
 }
 function isImage(rec) { return ['photo','gif','svg'].includes(rec?.type); }
-function isGifConvertible(rec) { return ['gif','video'].includes(rec?.type) && /\.mp4(?:[?#]|$)/i.test(rec?.url || ''); }
+function isGifConvertible(rec) { return ['gif','video'].includes(rec?.type) && /\.(?:mp4|webm)(?:[?#]|$)/i.test(rec?.url || ''); }
 function quality(rec) {
   if (rec.width && rec.height) return `${rec.width}×${rec.height}`;
   if (rec.type === 'photo') return rec.original ? 'Original' : 'Image';
@@ -283,7 +283,10 @@ function createMediaCard(rec) {
   actions.append(dl,save);
   if(!rec.streamingPage)actions.append(button('View','view'));
   actions.append(button('Copy','copy'),button(rec.streamingPage?'Open page':'Open','open'));
-  if(isGifConvertible(rec)&&!rec.nonDownloadable)actions.append(button('GIF','gif','gif'));
+  if(isGifConvertible(rec)&&!rec.nonDownloadable){
+    const clip=button('Clip GIF','gif-clip','gif');clip.title='Preview and choose a time range before exporting';
+    actions.append(button('GIF','gif','gif'),clip);
+  }
   if(isImage(rec)&&/^https?:/i.test(rec.url||''))actions.append(button('Lens','lens'));
   info.append(top,chips,url,actions);card.append(check,thumb,info);
   return card;
@@ -352,7 +355,7 @@ list.addEventListener('click',async(event)=>{
   let r={ok:false};
   if(action==='download')r=await downloadOne(rec,false);
   if(action==='save')r=await downloadOne(rec,true);
-  if(action==='gif')r=await sendRuntime({type:'mfgx:convertGif',record:rec,options:{fps:settings.gifFps,maxWidth:settings.gifMaxWidth,quality:settings.gifQuality,sourceTabId:activeTabId}});
+  if(action==='gif'||action==='gif-clip')r=await sendRuntime({type:'mfgx:convertGif',record:rec,options:{fps:settings.gifFps,maxWidth:settings.gifMaxWidth,quality:settings.gifQuality,sourceTabId:activeTabId,reviewRange:action==='gif-clip'}});
   if(action==='view')r=await sendTab(activeTabId,{type:'mfgx:viewRecord',record:rec},rec.frameId);
   if(action==='copy'){try{await navigator.clipboard.writeText(rec.url);r={ok:true};}catch(e){r={ok:false,error:String(e)}}}
   if(action==='open'){try{await chrome.tabs.create({url:rec.url,active:true});r={ok:true};}catch(e){r={ok:false,error:String(e)}}}
@@ -559,7 +562,7 @@ chrome.tabs.onActivated?.addListener(()=>schedulePageLoad(0));
 chrome.tabs.onUpdated?.addListener((tabId,info)=>{if(tabId===activeTabId&&(info.status==='complete'||info.url))schedulePageLoad(info.status==='complete'?40:120);});
 chrome.runtime.onMessage.addListener((message)=>{
   if(message?.type==='mfgx:gifProgress'){setPill(`GIF ${Math.round(message.progress||0)}%`);}
-  if(message?.type==='mfgx:gifDone'){setPill(message.ok?'GIF SAVED':'GIF ERROR',message.ok?'success':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
+  if(message?.type==='mfgx:gifDone'){setPill(message.ok?'GIF SAVED':message.cancelled?'GIF CANCELED':'GIF ERROR',message.ok?'success':message.cancelled?'':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
   if(message?.type==='mfgx:zipProgress'){setPill(`ZIP ${Math.round(message.progress||0)}%`);}
   if(message?.type==='mfgx:zipDone'){setPill(message.ok?'ZIP SAVED':'ZIP ERROR',message.ok?'success':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
 });

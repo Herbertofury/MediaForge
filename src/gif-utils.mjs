@@ -31,3 +31,20 @@ export function chooseGifQuality(raw) {
   if (value === 'fast') return { name: 'fast', colors: 192, dither: 0 };
   return { name: 'maximum', colors: 256, dither: 6 };
 }
+
+/** Resolve user-entered seconds after real media metadata is available. */
+export function resolveGifRange(duration, startSeconds='', endSeconds='') {
+  if (!Number.isFinite(duration) || duration<=0) throw new Error('Could not determine video duration.');
+  const parse=(input, fallback)=>{
+    if (input==null || (typeof input==='string' && !input.trim())) return fallback;
+    if (typeof input!=='number' && (typeof input!=='string' || !/^(?:\d+(?:\.\d*)?|\.\d+)$/u.test(input.trim()))) {
+      throw new Error('Enter start and end times in seconds.');
+    }
+    const value=Number(input);
+    if (!Number.isFinite(value) || value<0 || value>duration) throw new Error('Use times within this video.');
+    return value;
+  };
+  const start=parse(startSeconds,0), end=parse(endSeconds,duration);
+  if (end<=start) throw new Error('End time must be after start time.');
+  return {start,end,duration:end-start,trimmed:start>0||end<duration};
+}

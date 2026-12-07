@@ -358,12 +358,12 @@ async function scanTab(tabId) {
   finally { if (tabScanInflight.get(tabId) === task) tabScanInflight.delete(tabId); }
 }
 
-async function openJob(prefix, job, page) {
+async function openJob(prefix, job, page, { active = false } = {}) {
   const key = `${prefix}:${job.id}`;
   const area = chrome.storage.session || chrome.storage.local;
   await area.set({ [key]: job });
   try {
-    return await chrome.tabs.create({ url: chrome.runtime.getURL(`${page}#${encodeURIComponent(job.id)}`), active: false });
+    return await chrome.tabs.create({ url: chrome.runtime.getURL(`${page}#${encodeURIComponent(job.id)}`), active });
   } catch (error) {
     // No worker tab can consume this job. Remove only this attempt's payload,
     // retaining the original failure even if storage cleanup also fails.
@@ -384,11 +384,12 @@ async function queueGif(rec, sender, options = {}) {
     fps: Math.min(30, Math.max(5, Number(options.fps ?? settings.gifFps) || 20)),
     maxWidth: Math.max(0, Number(options.maxWidth ?? settings.gifMaxWidth) || 0),
     quality: String(options.quality ?? settings.gifQuality ?? 'maximum'),
+    ...(options.reviewRange === true ? { reviewRange: true } : {}),
     saveAs: options.saveAs ?? Boolean(settings.saveAs),
     sourceTabId: sender?.tab?.id ?? options.sourceTabId ?? null,
     createdAt: Date.now()
   };
-  const tab = await openJob('gifJob', job, 'converter.html');
+  const tab = await openJob('gifJob', job, 'converter.html', { active: job.reviewRange === true });
   return { ok: true, queued: true, jobId: id, converterTabId: tab.id };
 }
 

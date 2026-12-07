@@ -1,6 +1,6 @@
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
-import { delayMillisecondsForFrame, sameFrameBytes, chooseGifQuality } from './src/gif-utils.mjs';
+import { delayMillisecondsForFrame, sameFrameBytes, chooseGifQuality, resolveGifRange } from './src/gif-utils.mjs';
 
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
 const video=document.getElementById('video'), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true,desynchronized:true});
@@ -73,9 +73,38 @@ function waitForDownload(downloadId){
   });
 }
 
+function chooseClip(duration){
+  const form=document.getElementById('clip-editor'), start=document.getElementById('clip-start'),end=document.getElementById('clip-end');
+  const error=document.getElementById('clip-error');
+  document.getElementById('clip-hint').textContent=`Video length: ${duration.toFixed(3)}s. Leave the end blank to use the end of the video.`;
+  form.hidden=false;video.controls=true;video.classList.add('clip-video');start.focus();
+  statusEl.textContent='Preview the video and choose what to export.';
+  return new Promise(resolve=>{
+    const listeners=new AbortController(),opts={signal:listeners.signal};
+    function resetError(){error.hidden=true;error.textContent='';start.removeAttribute('aria-invalid');end.removeAttribute('aria-invalid');}
+    function finish(range){
+      listeners.abort();video.pause();video.controls=false;video.classList.remove('clip-video');form.hidden=true;
+      statusEl.focus?.();resolve(range);
+    }
+    document.getElementById('clip-use-start').addEventListener('click',()=>{start.value=String(Math.min(duration,Math.round(video.currentTime*1000)/1000));resetError();},opts);
+    document.getElementById('clip-use-end').addEventListener('click',()=>{end.value=String(Math.min(duration,Math.round(video.currentTime*1000)/1000));resetError();},opts);
+    document.getElementById('clip-reset').addEventListener('click',()=>{start.value='0';end.value='';resetError();start.focus();},opts);
+    document.getElementById('clip-cancel').addEventListener('click',()=>finish(null),opts);
+    form.addEventListener('input',resetError,opts);
+    form.addEventListener('submit',event=>{
+      event.preventDefault();
+      try{finish(resolveGifRange(duration,start.value,end.value));}
+      catch(reason){error.hidden=false;error.textContent=reason.message;start.setAttribute('aria-invalid','true');end.setAttribute('aria-invalid','true');}
+    },opts);
+  });
+}
+
 async function run(){
   if(!jobId)throw new Error('Missing conversion job.');
-  const {job}=await loadJob();if(!job)throw new Error('Conversion job expired.');
+  const {job,area,key}=await loadJob();if(!job)throw new Error('Conversion job expired.');
+  // A visible, explicitly opened editor owns its unsaved draft in this tab;
+  // do not leave the input URL in job storage if the user closes the editor.
+  if(job.reviewRange===true)await area.remove(key);
   const quality=chooseGifQuality(job.quality);
   statusEl.textContent='Fetching the original video locally…';setProgress(1,'Fetching source');
   const response=await fetch(job.sourceUrl,{credentials:'include',cache:'no-store'});if(!response.ok)throw new Error(`Source fetch failed (${response.status})`);
@@ -85,8 +114,17 @@ async function run(){
   try{
   video.preload='auto';video.muted=true;video.playsInline=true;video.src=src;await once(video,'loadedmetadata');
   if(video.readyState<2){try{await once(video,'loadeddata',15000);}catch(_){}}
-  const duration=video.duration;if(!Number.isFinite(duration)||duration<=0)throw new Error('Could not determine video duration.');
-  const fps=Math.max(5,Math.min(30,Number(job.fps)||20));const frameCount=Math.max(1,Math.ceil(duration*fps));
+  const duration=video.duration;
+  const full=resolveGifRange(duration);
+  const clip=job.reviewRange===true?await chooseClip(duration):full;
+  if(!clip){
+    statusEl.textContent='GIF export canceled. Nothing was saved.';
+    chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:false,cancelled:true});
+    chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});
+    setTimeout(closeSelf,3500);return;
+  }
+  const filename=clip.trimmed?job.filename.replace(/\.gif$/i,'')+'-clip.gif':job.filename;
+  const fps=Math.max(5,Math.min(30,Number(job.fps)||20));const frameCount=Math.max(1,Math.ceil(clip.duration*fps));
   let width=video.videoWidth,height=video.videoHeight;if(!width||!height)throw new Error('Could not determine video dimensions.');
   const maxWidth=Math.max(0,Number(job.maxWidth)||0);if(maxWidth&&width>maxWidth){height=Math.max(1,Math.round(height*(maxWidth/width)));width=maxWidth;}
   if(width>65535||height>65535)throw new Error('Source dimensions exceed GIF format limits.');
@@ -97,10 +135,10 @@ async function run(){
   const started=performance.now();
 
   // The last sample may cover less than a full FPS interval. Preserve the
-  // source duration at GIF centisecond precision, with a minimum one tick.
-  let remainingDelayMs=Math.max(1,Math.round(duration*100))*10;
+  // clip duration at GIF centisecond precision, with a minimum one tick.
+  let remainingDelayMs=Math.max(1,Math.round(clip.duration*100))*10;
   for(let i=0;i<frameCount && remainingDelayMs>0;i++){
-    const t=Math.min(Math.max(0,duration-0.0005),i/fps);
+    const t=Math.min(Math.max(clip.start,clip.end-0.0005),clip.start+i/fps);
     await seekDecoded(t);
     ctx.drawImage(video,0,0,width,height);
     const rgba=ctx.getImageData(0,0,width,height).data;
@@ -139,13 +177,13 @@ async function run(){
   if(!gifBlob.size)throw new Error('GIF encoder returned an empty file.');
   const gifUrl=URL.createObjectURL(gifBlob);setProgress(98,'Starting download');
   try{
-  currentDownloadId=await chrome.downloads.download({url:gifUrl,filename:job.filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
+  currentDownloadId=await chrome.downloads.download({url:gifUrl,filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
   statusEl.textContent='Saving GIF…';setProgress(99,'Waiting for browser download completion');
   await waitForDownload(currentDownloadId);
   }finally{URL.revokeObjectURL(gifUrl);}
   setProgress(100,`${(gifBlob.size/1048576).toFixed(1)} MB · ${uniqueFrames.toLocaleString()} encoded frames · ${duplicateFrames.toLocaleString()} duplicates folded`);
   statusEl.textContent='GIF saved — frame-synchronized, long-video-safe, maximum palette quality.';
-  chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename:job.filename,uniqueFrames,duplicateFrames,quality:quality.name});
+  chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename,uniqueFrames,duplicateFrames,quality:quality.name,...(clip.trimmed?{startSeconds:clip.start,endSeconds:clip.end}:{})});
   chrome.runtime.sendMessage({type:'mfgx:gifComplete',jobId});
   setTimeout(closeSelf,5000);
   }finally{URL.revokeObjectURL(src);}

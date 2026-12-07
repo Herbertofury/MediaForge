@@ -24,3 +24,7 @@ The encoder now grows as fixed chunks and builds the final Blob from those chunk
 ## Timing accuracy
 
 GIF frame delays are integer centiseconds. Instead of rounding every 30 FPS frame to the same 30 ms, MediaForge GX distributes 30/40 ms frame delays so cumulative playback duration tracks the source. The regression suite checks a ten-minute 30 FPS schedule to within 10 ms.
+
+## Export a segment
+
+In the gallery, choose **Clip GIF** on a direct MP4 or WebM. Play or seek the video, then set start and end from the playhead. You can also type seconds directly. A blank end means the end of the source. **Use full video** resets the range; **Cancel** leaves the original unchanged and does not start a download. The current GIF width, FPS and quality settings carry over. A trimmed output gets a `-clip.gif` suffix; the ordinary **GIF** action is still one-click and exports the full video.

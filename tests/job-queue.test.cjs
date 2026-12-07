@@ -48,3 +48,15 @@ for (const [kind, start] of Object.entries(queue)) {
     assert(f.saved.has('unrelated'));
   });
 }
+
+test('only the explicit clip editor opens a visible tab; quick GIF stays background', async (t) => {
+  const f=fixture(t);
+  const requests=[];
+  const create=chrome.tabs.create;
+  chrome.tabs.create=async args=>{requests.push(args);return create(args);};
+  const quick=await B.queueGif(record,{}, {reviewRange:'true'});
+  const editor=await B.queueGif(record,{}, {reviewRange:true});
+  assert.deepEqual(requests.map(r=>r.active),[false,true]);
+  assert.equal(Object.hasOwn(f.saved.get('gifJob:'+quick.jobId),'reviewRange'),false);
+  assert.equal(f.saved.get('gifJob:'+editor.jobId).reviewRange,true);
+});
