@@ -60,3 +60,19 @@ test('only the explicit clip editor opens a visible tab; quick GIF stays backgro
   assert.equal(Object.hasOwn(f.saved.get('gifJob:'+quick.jobId),'reviewRange'),false);
   assert.equal(f.saved.get('gifJob:'+editor.jobId).reviewRange,true);
 });
+
+test('gallery tab can start its jobs, each worker can only complete the matching job', t => {
+  fixture(t);
+  chrome.runtime.id='fixture';
+  const sender=(page,tab=page,id='fixture')=>({id,url:'chrome-extension://'+id+'/'+page,tab:{url:'chrome-extension://'+id+'/'+tab}});
+  assert.equal(B.trustedSender(sender('sidepanel.html'),{type:'mfgx:convertGif'}),true);
+  assert.equal(B.trustedSender(sender('sidepanel.html'),{type:'mfgx:queueZip'}),true);
+  assert.equal(B.trustedSender(sender('sidepanel.html','sidepanel.html','outside'),{type:'mfgx:convertGif'}),false);
+  assert.equal(B.trustedSender(sender('settings.html','sidepanel.html'),{type:'mfgx:convertGif'}),false);
+  assert.equal(B.trustedSender(sender('converter.html#id-1'),{type:'mfgx:convertGif'}),false);
+  assert.equal(B.trustedSender(sender('converter.html#id-1'),{type:'mfgx:gifComplete',jobId:'id-1'}),true);
+  assert.equal(B.trustedSender(sender('converter.html#id-1'),{type:'mfgx:gifComplete',jobId:'id-2'}),false);
+  assert.equal(B.trustedSender(sender('sidepanel.html'),{type:'mfgx:zipComplete',jobId:'id-1'}),false);
+  assert.equal(B.trustedSender(sender('zipper.html#id-1'),{type:'mfgx:zipComplete',jobId:'id-1'}),true);
+  assert.equal(B.trustedSender(sender('zipper.html#id-1'),{type:'mfgx:gifComplete',jobId:'id-1'}),false);
+});

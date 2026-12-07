@@ -110,11 +110,26 @@ function isDownloadableUrl(raw) {
   }
 }
 
-function trustedSender(sender) {
+const PANEL_COMMANDS = new Set(['mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:queueZip','mfgx:openPanel']);
+function trustedSender(sender, message) {
   if (!sender?.tab?.url) return true;
   try {
-    const u = new URL(sender.tab.url);
-    return u.protocol === 'https:' || u.protocol === 'http:';
+    const tab = new URL(sender.tab.url);
+    if (tab.protocol === 'https:' || tab.protocol === 'http:') return true;
+    const runtime=globalThis.chrome?.runtime;
+    if (!runtime?.id || sender.id!==runtime.id || !sender.url) return false;
+    const frame = new URL(sender.url);
+    const isOwnPage = name => {
+      const href = runtime.getURL(name);
+      const onPage = u => u.href.split('#')[0]===href;
+      return onPage(tab) && onPage(frame);
+    };
+    // Extension UI opened as a tab is still our panel, not a web content script.
+    if (PANEL_COMMANDS.has(message?.type) && isOwnPage('sidepanel.html')) return true;
+    const worker = message?.type==='mfgx:gifComplete' ? 'converter.html' :
+      message?.type==='mfgx:zipComplete' ? 'zipper.html' : null;
+    return Boolean(worker && typeof message.jobId==='string' && message.jobId &&
+      isOwnPage(worker) && tab.hash.slice(1)===encodeURIComponent(message.jobId));
   } catch (_) {
     return false;
   }
@@ -458,7 +473,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       return true;
     }
 
-    if (!trustedSender(sender)) {
+    if (!trustedSender(sender,message)) {
       sendResponse({ ok: false, error: 'Untrusted sender.' });
       return false;
     }
@@ -512,6 +527,7 @@ if (typeof module === 'object' && module.exports) {
     filenameFromUrl,
     buildFilename,
     isDownloadableUrl,
+    trustedSender,
     dataUrlMeta,
     parseRemoteMeta,
     probeMedia,

@@ -90,13 +90,22 @@ try{
  assert.equal(gifBytes.subarray(0,6).toString(),'GIF89a');assert.equal(gifBytes.at(-1),0x3b);
  await fs.writeFile(path.join(out,'verified.gif'),gifBytes);await gifPage.screenshot({path:path.join(out,'gif-complete.png')});
  evidence.checks.gifSuccessRequiresCompletedBrowserDownload=true;
+ async function verifyJobCleared(key){
+   for(let i=0;i<100;i++){
+     if(!await worker.evaluate(async k=>Object.hasOwn(await chrome.storage.session.get(k),k),key))return;
+     await new Promise(resolve=>setTimeout(resolve,25));
+   }
+   throw new Error('Completed worker retained its job: '+key);
+ }
+ await verifyJobCleared('gifJob:'+gifJob);
+ await verifyJobCleared('zipJob:complete');
  const driver=await context.newPage();
  await driver.goto(`chrome-extension://${id}/sidepanel.html`);
  async function openClip(){
-   const editorEvent=context.waitForEvent('page');
+   const editorEvent=context.waitForEvent('page').then(editor=>({editor}),error=>({error}));
    const queue=await driver.evaluate(url=>chrome.runtime.sendMessage({type:'mfgx:convertGif',record:{url,type:'video',filename:'colors.webm'},options:{reviewRange:true,fps:5,saveAs:false}}),origin+'/clip-source.webm');
-   assert.equal(queue.ok,true);
-   const editor=await editorEvent; editor.on('pageerror',e=>evidence.errors.push(String(e)));
+   assert.equal(queue.ok,true,queue.error);
+   const {editor,error}=await editorEvent;if(error)throw error; editor.on('pageerror',e=>evidence.errors.push(String(e)));
    await editor.locator('#clip-editor').waitFor({state:'visible'});
    assert.equal(await editor.locator('#clip-start').evaluate(el=>document.activeElement===el),true);
    assert.equal(await editor.locator('#video').evaluate(el=>el.controls),true);
@@ -128,7 +137,7 @@ try{
  await edit.editor.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
  const clipReceipt=await receiptFor(edit.jobId);
  assert.equal(clipReceipt.ok,true);assert.equal(clipReceipt.startSeconds,0.8);assert.equal(clipReceipt.endSeconds,1.1);
- assert.match(clipReceipt.filename,/-clip.gif$/);
+ assert.ok(clipReceipt.filename.endsWith('-clip.gif'));
  const [clipDownload]=await worker.evaluate(downloadId=>chrome.downloads.search({id:downloadId}),clipReceipt.downloadId);
  assert.equal(clipDownload.state,'complete');
  const clipBytes=await fs.readFile(clipDownload.filename);
@@ -145,6 +154,6 @@ try{
 
  evidence.gifSha256=crypto.createHash('sha256').update(gifBytes).digest('hex');
  evidence.archiveSha256=crypto.createHash('sha256').update(bytes).digest('hex');assert.deepEqual(evidence.errors,[]);
-}catch(error){evidence.failure=String(error.stack||error);throw error;}
+}catch(error){evidence.failure=String(error.stack||error);console.error(evidence.failure);throw error;}
 finally{await fs.writeFile(path.join(out,'evidence.json'),JSON.stringify(evidence,null,2));await context?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));await fs.rm(temp,{recursive:true,force:true});}
 console.log(JSON.stringify(evidence));
