@@ -1,3 +1,4 @@
+import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import { compareUserscriptMetadata, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -137,7 +138,9 @@ document.getElementById('inspect-form').addEventListener('submit', event => {
     status.focus();
     return;
   }
+  const complete = measured('metadata');
   const report = inspectUserscriptMetadata(script.value);
+  complete(report.status === 'ok' ? 'complete' : 'refused');
   status.textContent = messages[report.status] || 'The metadata could not be inspected.';
   for (const [key, values] of Object.entries(report.fields || {})) {
     const dt = element('dt', '@' + key);
@@ -177,10 +180,12 @@ const ruleErrors = {
   'too-many':'Review up to 1,000 rules at a time.',
   'review-failed':'This browser could not complete the private review.'
 };
-let ruleWorker, ruleTimer, ruleVersion = 0, currentRuleReport, ruleOffset = 0;
+let ruleMeasurement, ruleWorker, ruleTimer, ruleVersion = 0, currentRuleReport, ruleOffset = 0;
 
 function resetRuleReview() {
   ruleVersion++;
+  ruleMeasurement?.('canceled');
+  ruleMeasurement=undefined;
   ruleWorker?.terminate();
   clearTimeout(ruleTimer);
   ruleWorker = currentRuleReport = undefined;
@@ -217,9 +222,12 @@ ruleForm.addEventListener('submit',async event => {
     ruleStatus.textContent = ruleErrors['too-large'];
     return;
   }
-  ruleStatus.textContent = 'Reviewing locally…';
-  function finish(report) {
-    if (version !== ruleVersion) return;
+  const complete = ruleMeasurement = measured('rules');
+  ruleStatus.textContent = 'Reviewing locally.';
+  function finish(report, workerMs) {
+    if (version !== ruleVersion || ruleMeasurement!==complete) return;
+    ruleMeasurement=undefined;
+    complete(report.status === 'reviewed' ? 'complete' : 'refused',workerMs);
     ruleWorker?.terminate();
     clearTimeout(ruleTimer);
     ruleWorker = undefined;
@@ -240,7 +248,7 @@ ruleForm.addEventListener('submit',async event => {
     try { input = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
     catch { finish({status:'invalid-json'}); return; }
     ruleWorker = new Worker(new URL('./src/workshop/pagetual-review-worker.mjs',import.meta.url),{type:'module'});
-    ruleWorker.addEventListener('message', ({data}) => finish(data), {once:true});
+    ruleWorker.addEventListener('message', ({data}) => finish(data.report,data.elapsedMs), {once:true});
     ruleWorker.addEventListener('error', () => finish({status:'review-failed'}), {once:true});
     ruleTimer = setTimeout(() => finish({status:'review-failed'}),5000);
     ruleWorker.postMessage(input);
@@ -269,7 +277,9 @@ compareForm.addEventListener('reset', clearComparison);
 compareForm.addEventListener('submit', event => {
   event.preventDefault();
   clearComparison();
+  const complete = measured('compare');
   const report = compareUserscriptMetadata(currentText.value, proposedText.value);
+  complete(report.status === 'compared' ? 'complete' : 'refused');
   if (report.status !== 'compared') {
     const input = report.side === 'current' ? currentText : proposedText;
     compareStatus.textContent = (report.side === 'current' ? 'Current header: ' : 'Proposed header: ') + messages[report.reason];
@@ -303,3 +313,28 @@ compareForm.addEventListener('submit', event => {
   }
   compareStatus.focus();
 });
+
+const timing=createOperationTiming();
+const timingPanel=document.getElementById('performance');
+const timingList=document.getElementById('operation-timing-rows');
+const timingState=document.getElementById('operation-timing-state');
+const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules'};
+const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
+const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
+function renderTiming() {
+  if(!timingPanel.open) return;
+  const entries=timing.recent();
+  timingList.replaceChildren(...entries.map(entry=>{
+    const row=element('li','');
+    row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
+    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+' in the rule worker'));
+    return row;
+  }));
+  timingState.textContent=entries.length ? entries.length+' recorded in this tab.' : 'No Workshop operations recorded in this tab.';
+}
+function measured(kind) {
+  const complete=timing.begin(kind);
+  return (result,workerMs)=>{complete(result,workerMs);renderTiming();};
+}
+timingPanel.addEventListener('toggle',renderTiming);
+document.getElementById('clear-operation-timing').addEventListener('click',()=>{timing.clear();renderTiming();});

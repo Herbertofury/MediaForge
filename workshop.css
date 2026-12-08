@@ -168,3 +168,7 @@ footer span { color: var(--accent); }
 .compare-result li { padding: 12px; border: 1px solid #5b443e; border-radius: 8px; min-width: 0; }
 .compare-result dd { white-space: pre-wrap; }
 @media (max-width: 620px) { .compare-inputs { grid-template-columns: minmax(0,1fr); } }
+
+.operation-timing-rows { display: grid; gap: 7px; list-style: none; padding: 0; }
+.operation-timing-rows li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding: 10px; border: 1px solid #5b443e; border-radius: 8px; }
+.operation-timing-rows li span { color: var(--muted); font: .8rem/1.4 var(--mono); }
