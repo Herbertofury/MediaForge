@@ -20,8 +20,17 @@ jobs:
       - name: Verify a Windows checkout preserves vendored digests
         shell: pwsh
         run: |
-          git -c core.autocrlf=true checkout-index --force -- vendor/dash-plan/DEPENDENCY-LICENSES.txt vendor/dash-plan/mediaforge_dash_browser_plan.mjs
+          $scratch = Join-Path $env:RUNNER_TEMP ("dash-vendor-" + [Guid]::NewGuid())
+          $prefix = $scratch.Replace('\', '/') + '/'
+          git -c core.autocrlf=true checkout-index "--prefix=$prefix" -- vendor/dash-plan/DEPENDENCY-LICENSES.txt vendor/dash-plan/mediaforge_dash_browser_plan.mjs vendor/dash-plan/mediaforge_dash_browser_plan_bg.wasm
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($row in Get-Content vendor/dash-plan/SHA256.txt) {
+            if (!$row.Trim()) { continue }
+            $expected, $name = $row -split '\s+', 2
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $scratch "vendor/dash-plan/$name")).Hash
+            if ($actual -ne $expected) { throw "Windows checkout changed a pinned DASH file: $name" }
+          }
+          Write-Output 'Windows checkout preserved all three pinned DASH digests.'
           npm run qa
   zip-export:
     runs-on: ubuntu-24.04
