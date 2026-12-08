@@ -29,4 +29,13 @@ must collect separate explicit user consent and request the site grant.
 Neither that caller nor this component is included in a MediaForge installable
 package yet.
 
+The fixture also opens the separate loopback-only rehearsal page. Selecting a
+file discloses its accepted paths and hash; it does not run the script.
+Registering is a separate button and is disabled until the browser's switch
+is on. The page reads back registered scopes and has explicit removal.
+Playwright exercises the actual buttons, browser registration, excluded path,
+narrow layout, reload and verified removal. The fixture's manifest holds the
+loopback test permission. Real-site optional browser grants and production
+Workshop integration are not part of this test or preview.
+
 Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).

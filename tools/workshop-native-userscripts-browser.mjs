@@ -18,6 +18,9 @@ await fs.writeFile(path.join(extension,'fixture.js'),"chrome.runtime.onInstalled
 await fs.copyFile(new URL('../src/workshop/native-script-runner.mjs',import.meta.url),path.join(extension,'runner.mjs'));
 await fs.copyFile(new URL('../src/workshop/script-metadata.js',import.meta.url),path.join(extension,'script-metadata.js'));
 await fs.writeFile(path.join(extension,'control.html'),'<!doctype html><meta charset="utf-8"><title>MediaForge fixture</title>');
+for (const [source,target] of [['control.html','preview.html'],['preview.css','preview.css'],['preview.mjs','preview.mjs']]) {
+ await fs.copyFile(new URL('./workshop-native-preview/'+source,import.meta.url),path.join(extension,target));
+}
 const server=http.createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end('<!doctype html><title>Local fixture</title>'));
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 let context;
@@ -88,6 +91,30 @@ try{
  await control.reload();
  assert.equal(await capability(),false);
  await negative(target);
+ const preview=await context.newPage();
+ await preview.setViewportSize({width:350,height:750});
+ await preview.goto('chrome-extension://'+id+'/preview.html');
+ const local=preview.getByLabel('Choose a local userscript',{exact:true});
+ await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:Buffer.from(code+'\n// reviewed in the visible UI')});
+ await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
+ const registerButton=preview.getByRole('button',{name:'Register reviewed script',exact:true});
+ assert.equal(await registerButton.isEnabled(),false);
+ assert.equal(await preview.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+ await toggle.click();
+ await preview.getByRole('button',{name:'Check browser access',exact:true}).click();
+ await preview.waitForFunction(()=>document.getElementById('consent-status').textContent.startsWith('Browser access is available')||
+   document.getElementById('consent-status').textContent.startsWith('One reviewed script'));
+ const remove=preview.getByRole('button',{name:'Remove registration',exact:true});
+ if(await remove.count())await remove.click();
+ await registerButton.click();
+ await preview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
+ await positive();
+ await negative(excluded);
+ await preview.reload();
+ await remove.click();
+ await preview.getByText('Registration removed. New page loads will not run it.',{exact:true}).waitFor();
+ await negative(target);
+ console.log('Workshop rehearsal UI: choose file, safe default, explicit registration, reload, and verified removal in Chromium.');
  console.log('Native browser userscript fixture: default-off, explicit browser enable, exact host/path, unregister, and browser revocation verified.');
 } finally{
  await context?.close();

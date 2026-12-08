@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MediaForge · Script rehearsal</title><link rel="stylesheet" href="preview.css">
+<script type="module" src="preview.mjs"></script></head>
+<body><main>
+  <header><p class="eyebrow">MEDIAFORGE / LOCAL REHEARSAL</p><h1>Script rehearsal</h1>
+  <p>This preview is limited to the test site at <code>127.0.0.1</code>. It never fetches scripts or runs anything you only preview.</p></header>
+  <section class="card" aria-labelledby="review-title"><h2 id="review-title">1. Review a local file</h2>
+     <label for="source">Choose a local userscript</label><input id="source" type="file" accept=".js,.txt,text/javascript,text/plain">
+     <dl id="receipt" hidden><dt>Script</dt><dd id="name"></dd><dt>Allowed paths</dt><dd id="matches"></dd>
+     <dt>Excluded paths</dt><dd id="excludes"></dd><dt>SHA-256</dt><dd id="digest"></dd></dl>
+     <p id="review-status" class="quiet" role="status">No source selected. Nothing is registered.</p>
+  </section>
+  <section class="card" aria-labelledby="run-title"><h2 id="run-title">2. Enable deliberately</h2>
+     <p id="consent-status" class="quiet" role="status">Checking browser availability.</p>
+     <div class="actions"><button id="activate" disabled>Register reviewed script</button>
+     <button id="refresh" class="secondary">Check browser access</button></div>
+     <p id="outcome" class="quiet" role="status"></p>
+  </section>
+  <section class="card" aria-labelledby="active-title"><h2 id="active-title">3. Remove when finished</h2>
+     <p class="quiet">Removal stops injection on new page loads. It does not undo changes already made to an open page.</p>
+     <ul id="registrations"></ul>
+  </section>
+</main></body></html>
