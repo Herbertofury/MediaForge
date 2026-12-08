@@ -12,6 +12,7 @@ const metadataFill = $('#metadataFill');
 const metadataLabel = $('#metadataLabel');
 const metadataNumbers = $('#metadataNumbers');
 const Classifier = globalThis.MediaForgeClassifier || null;
+const workshopLink = $('#openWorkshop');
 
 let activeTabId = null;
 let activeWindowId = null;
@@ -33,6 +34,10 @@ let layout = 'list';
 let renderGeneration = 0;
 let renderQueued = false;
 let renderCursor = 0;
+workshopLink?.addEventListener('click', () => {
+  workshopLink.href = Number.isInteger(activeTabId) && activeTabId >= 0
+    ? 'workshop.html?sourceTab='+activeTabId : 'workshop.html';
+});
 let renderSentinel = null;
 const RENDER_BATCH = 72;
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });

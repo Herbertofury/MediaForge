@@ -1639,6 +1639,43 @@
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
+    if (message.type==='mfgx:reviewedSearchSelection') {
+      if (_sender.id !== chrome.runtime.id || window !== window.top || !/^https?:$/.test(location.protocol)) {
+        sendResponse({ok:false,reason:'unavailable'});
+        return false;
+      }
+      const selection=window.getSelection();
+      const editable='input,textarea,[contenteditable],[role="textbox"]';
+      const insideEditor=node=>Boolean((node instanceof Element ? node : node?.parentElement)?.closest(editable));
+      if (insideEditor(document.activeElement) || insideEditor(selection?.anchorNode) || insideEditor(selection?.focusNode)) {
+        sendResponse({ok:false,reason:'editable'});
+        return false;
+      }
+      if (!selection || selection.isCollapsed || selection.rangeCount!==1) {
+        sendResponse({ok:false,reason:'empty'});
+        return false;
+      }
+      const range=selection.getRangeAt(0), root=range.commonAncestorContainer;
+      const walker=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
+      let length=0, inspected=0;
+      for (let node=root.nodeType===Node.TEXT_NODE ? root : walker.nextNode();node;node=walker.nextNode()) {
+        // Bound selection materialization before asking Chromium for its rendered
+        // text; a large selected document must not create an unbounded payload.
+        if (++inspected>192 || length>240) {
+          sendResponse({ok:false,reason:'too-long'});
+          return false;
+        }
+        if (!range.intersectsNode(node)) continue;
+        if (insideEditor(node)) { sendResponse({ok:false,reason:'editable'}); return false; }
+        const start=node===range.startContainer ? range.startOffset : 0;
+        const end=node===range.endContainer ? range.endOffset : node.length;
+        length+=Math.max(0,end-start);
+      }
+      const text=length<=240 ? selection.toString().replace(/\s+/gu,' ').trim() : '';
+      if (!text || text.length>240) sendResponse({ok:false,reason:length>240 || text?'too-long':'empty'});
+      else sendResponse({ok:true,text,hostname:location.hostname});
+      return false;
+    }
     if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.has(message.jobId)){
       if(message.retryable!==true)pendingGifJobs.delete(message.jobId);
       if(!message.cancelled)toast(message.ok?'GIF saved':message.error||'GIF export failed',message.ok?'ok':'error');
