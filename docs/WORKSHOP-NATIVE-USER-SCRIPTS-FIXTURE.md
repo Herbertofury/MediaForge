@@ -19,4 +19,14 @@ switch both stop fresh injection. A successful run qualifies the browser
 mechanism only. It does not qualify a MediaForge execution engine, storage,
 third-party scripts, GM APIs, or another browser.
 
+The fixture now uses Workshop's small registration component, verifies that
+changed bytes cannot reuse a prior approval digest, and exercises a declared
+exclusion through the real browser. The component supports one exact HTTPS
+host (or the loopback fixture), a bounded UTF-8 source, explicit no-grant
+scripts, and the native isolated world. It refuses other matching semantics
+and unsupported directives rather than approximating them. The trusted caller
+must collect separate explicit user consent and request the site grant.
+Neither that caller nor this component is included in a MediaForge installable
+package yet.
+
 Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
