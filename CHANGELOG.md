@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.38
+
+- Preserve supported clear in-band PQ and HLG HDR without changing the video, audio or color metadata. MediaForge labels HDR only when the original MP4 agrees with the playlist, and does not guess between same-size, same-frame-rate variants with different ranges. Protected content and HDR split tracks remain unsupported.
+
 ## 0.5.37
 
 - Preserve supported in-band H.265/HEVC MP4 streams at their original quality. Before saving, MediaForge verifies that the actual video track matches its declared format. Clear in-band streams only; no change to the separate-track muxer or extension permissions.

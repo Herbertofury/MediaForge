@@ -73,12 +73,16 @@
         entries.push({name:a.get('NAME'),url,preferred:a.get('DEFAULT') === 'YES'});
       } else if (row.startsWith('#EXT-X-STREAM-INF:') && !current) {
         const a = attrs(row.slice(18));
-        const allowed = ['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE',...(allowSplit ? ['AUDIO'] : [])];
+        const allowed = ['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE','VIDEO-RANGE','HDCP-LEVEL',...(allowSplit ? ['AUDIO'] : [])];
         if ([...a.keys()].some(k => !allowed.includes(k))) fail();
         const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
         const fps = a.get('FRAME-RATE');
         const bandwidth = a.get('BANDWIDTH') || '';
         const declared = a.get('CODECS');
+        const videoRange=a.get('VIDEO-RANGE')??null;
+        const hdcp=a.get('HDCP-LEVEL')??'NONE';
+        if(hdcp!=='NONE')fail('Protected streams are not supported.');
+        if(videoRange!==null&&!['SDR','PQ','HLG'].includes(videoRange))fail();
         const avc=/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(declared||'');
         const av1Token=/^av01\.[0-2]\.(?:0\d|1\d|2[0-3])[MH]\.(?:08|10|12)$/;
         const codecs=(declared||'').split(',');
@@ -91,12 +95,14 @@
         // The byte-copy route can verify in-band codec entries without asking
         // the H.264/AAC split-track muxer to handle another format.
         const trackProof=declared===undefined?'infer':video?.slice(0,4).toLowerCase()||null;
+        const wantsHdr=videoRange==='PQ'||videoRange==='HLG';
+        if(wantsHdr&&(!['hvc1','hev1','av01'].includes(trackProof)||a.has('AUDIO')))fail();
         if (!size || (fps!==undefined&&(!/^\d{1,3}(\.\d{1,3})?$/.test(fps)||+fps<1||+fps>480)) ||
             !/^[1-9]\d{0,9}$/.test(bandwidth) || (!avc&&(!trackProof||a.has('AUDIO')))) fail();
         const width = +size[1], height = +size[2];
         if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
         if (a.has('AUDIO') && !/^[a-z0-9_.-]{1,64}$/i.test(a.get('AUDIO'))) fail();
-        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth,trackProof};
+        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth,trackProof,videoRange};
         if (a.has('AUDIO')) current.audioGroup = a.get('AUDIO');
       } else if (!row.startsWith('#') && current) {
         const url = child(row, at);
@@ -115,6 +121,8 @@
       fail('The highest-resolution choices are tied and at least one has no reported frame rate. Nothing was saved.');
     const ranked=top.sort((a,b)=>b.fps-a.fps||b.bandwidth-a.bandwidth);
     const choice=ranked[0];
+    if(ranked.some(other=>other.fps===choice.fps&&other.videoRange!==choice.videoRange))
+      fail('The highest-resolution choices use different or unreported color ranges. Nothing was saved.');
     if(ranked.some(other=>other.fps===choice.fps && (other!==choice&&
       (other.trackProof!==choice.trackProof || other.trackProof==='infer'))))
       fail('The highest-resolution choices use different or unreported codecs. Nothing was saved.');
@@ -202,7 +210,7 @@
     return false;
   };
 
-  function checkPart(bytes, init, previousSequence = null, role = null, proof = null) {
+  function checkPart(bytes, init, previousSequence = null, role = null, proof = null, expectedRange = null) {
     const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     function boxes(start,end,visitor) {
       for (let i=start; i<end;) {
@@ -220,9 +228,9 @@
     let pending = false, done = false, sequence = previousSequence;
     const kinds = new Set();
     let trackCount=0;
-    const formats=new Map();
+    const formats=new Map(), color=new Map();
     function readTrack(start,end){
-      let kind, sample;
+      let kind, sample, nclx;
       boxes(start,end,(type,a,b)=>{
         if(type==='hdlr'&&b-a>=12){
           if(proof&&kind!==undefined) fail();
@@ -241,6 +249,11 @@
               if(!info||end-start<info[0])fail('The MP4 track format could not be verified. Nothing was saved.');
               let config=false;
               boxes(start+info[0],end,(name,x,y)=>{
+                if(expectedRange&&name==='colr'&&codec!=='mp4a'){
+                  if(nclx||y-x!==11||label(bytes,x)!=='nclx')
+                    fail('The HDR color metadata could not be verified. Nothing was saved.');
+                  nclx=[view.getUint16(x+4),view.getUint16(x+6),view.getUint16(x+8)];
+                }
                 if(name!==info[1])return;
                 if(config||y-x<info[2]||(name==='hvcC'&&bytes[x]!==1))fail();
                 config=true;
@@ -255,6 +268,7 @@
       if(proof){
         if(!kind||!sample||formats.has(kind))fail('The MP4 track format could not be verified. Nothing was saved.');
         formats.set(kind,sample);
+        if(nclx)color.set(kind,nclx);
       }
     }
     boxes(0,bytes.length,(type,start,end) => {
@@ -299,10 +313,15 @@
     if(init&&proof&&(trackCount!==2||formats.size!==2||formats.get('soun')!=='mp4a'||
         !(proof==='infer'?['av01','avc1','avc3','hvc1','hev1'].includes(formats.get('vide')):formats.get('vide')===proof)))
       fail('The MP4 track format does not match a supported clear stream. Nothing was saved.');
+    if(init&&expectedRange){
+      const [primaries,transfer,matrix]=color.get('vide')||[];
+      if(primaries!==9||matrix!==9||transfer!==(expectedRange==='PQ'?16:18))
+        fail('The HDR color metadata does not match the declared range. Nothing was saved.');
+    }
     return sequence;
   }
 
-  async function verifyWhole(reader, plan, write, progress, signal, proof) {
+  async function verifyWhole(reader, plan, write, progress, signal, proof, expectedRange) {
     const ends=[plan.initRange.end,...plan.ranges.map(span=>span.end)];
     let part=0, filled=0, sequence=null, bytes=new Uint8Array(ends[0]);
     try {
@@ -317,7 +336,7 @@
           offset+=n;
           filled+=n;
           if(filled===bytes.length){
-            sequence=checkPart(bytes,part===0,sequence,null,proof);
+            sequence=checkPart(bytes,part===0,sequence,null,proof,expectedRange);
             await write(bytes);
             signal.throwIfAborted();
             if(part)progress(part,plan.ranges.length);
@@ -500,11 +519,12 @@
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at,true);
       const representation=plan.initRange ? {length:plan.rangeLength,etag:null} : null;
       if(representation&&representation.length>cap) fail('The byte-range stream exceeds the save limit. Nothing was saved.');
-      const whole=representation ? reader=>verifyWhole(reader,plan,write,progress,controller.signal,choice?.trackProof) : undefined;
+      const hdr=choice?.videoRange==='PQ'||choice?.videoRange==='HLG'?choice.videoRange:null;
+      const whole=representation ? reader=>verifyWhole(reader,plan,write,progress,controller.signal,choice?.trackProof,hdr) : undefined;
       const init = await load(plan.init,META,plan.initRange,representation,whole);
-      const quality=choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null;
+      const quality=choice ? {width:choice.width,height:choice.height,fps:choice.fps,...(hdr?{videoRange:hdr}:{})} : null;
       if (!(init instanceof Uint8Array)) return {...init,quality};
-      checkPart(init,true,null,null,choice?.trackProof);
+      checkPart(init,true,null,null,choice?.trackProof,hdr);
       await write(init);
       let size = init.length, done = 0, sequence = null;
       for (const segment of plan.segments) {
