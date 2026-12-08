@@ -78,6 +78,7 @@ function ditherPaletteIndex(palette) {
   if(candidates.length<48)return null;
   const order=new Int16Array(candidates.length);
   const axisAt=new Uint8Array(candidates.length);
+  const boundsAt=new Uint8Array(candidates.length*6);
   const weights=[2,4,1];
   function build(points,start) {
     if(!points.length)return;
@@ -96,12 +97,24 @@ function ditherPaletteIndex(palette) {
     const mid=points.length>>1, pivot=start+mid;
     order[pivot]=points[mid];
     axisAt[pivot]=axis;
+    const j=pivot*6;
+    for(let c=0;c<3;c++){boundsAt[j+c]=lo[c];boundsAt[j+3+c]=hi[c];}
     build(points.slice(0,mid),start);
     build(points.slice(mid+1),pivot+1);
   }
   build(candidates,0);
 
   let r=0,g=0,b=0,best=0,dist=Infinity;
+  // This is a lower bound on every candidate in the farther subtree.
+  // Inclusive comparison preserves the earliest palette index on ties.
+  function mayContain(lo,hi) {
+    if(lo>=hi)return false;
+    const j=((lo+hi)>>1)*6, edges=boundsAt;
+    const a=r<edges[j]?edges[j]-r:r>edges[j+3]?r-edges[j+3]:0;
+    const c=g<edges[j+1]?edges[j+1]-g:g>edges[j+4]?g-edges[j+4]:0;
+    const e=b<edges[j+2]?edges[j+2]-b:b>edges[j+5]?b-edges[j+5]:0;
+    return 2*a*a+4*c*c+e*e<=dist;
+  }
   function visit(lo,hi) {
     if(lo>=hi)return;
     const mid=(lo+hi)>>1, i=order[mid], offset=i*3;
@@ -113,10 +126,10 @@ function ditherPaletteIndex(palette) {
     const axis=axisAt[mid],delta=axis===0?dr:axis===1?dg:db;
     if(delta<=0){
       visit(lo,mid);
-      if(dist!==0&&delta*delta*weights[axis]<=dist)visit(mid+1,hi);
+      if(dist!==0&&delta*delta*weights[axis]<=dist&&mayContain(mid+1,hi))visit(mid+1,hi);
     }else{
       visit(mid+1,hi);
-      if(dist!==0&&delta*delta*weights[axis]<=dist)visit(lo,mid);
+      if(dist!==0&&delta*delta*weights[axis]<=dist&&mayContain(lo,mid))visit(lo,mid);
     }
   }
   return (red,green,blue)=>{
@@ -126,6 +139,7 @@ function ditherPaletteIndex(palette) {
   };
 }
 
+// One amplitude table (16 KiB) preserves the old round-and-clip for each byte.
 let lastDitherAmplitude = NaN, lastDitherBytes = null;
 function ditherBytes(amplitude) {
   if(lastDitherAmplitude===amplitude)return lastDitherBytes;

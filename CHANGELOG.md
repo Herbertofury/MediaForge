@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.53
+
+- Speed up the GIF color-mapping stage with exact cached dither arithmetic and closer bounds on palette searches. Palette indices, frame delays, and output bytes stay the same.
+
 ## 0.5.52
 
 - Keep a linked responsive preview out of the default bulk selection when its larger image is available. All still shows the preview for manual selection, and an image used independently on the page is not hidden.
