@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.26
+- Prevent ZIP exports from silently leaving selected media behind. If a selection mixes regular downloads with streams, page-only blobs or unavailable players, show how many cannot be archived and require an explicit revised selection.
+- Stream MP4 and JSON manifest downloads now use the same Downloads-relative folder setting as direct files and ZIP archives. Save As for streams is unchanged.
+
 ## 0.5.25
 - Request original-quality X post photos only on known photo paths; keep separately selected avatars and video posters on their real URLs. An unavailable original is not silently replaced with a preview.
 
