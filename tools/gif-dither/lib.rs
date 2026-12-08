@@ -27,7 +27,7 @@ fn bounds(v: i32, low: i32, high: i32) -> (i32, i32) {
     (sq((-a).max(-b).max(0)), sq(a.abs().max(b.abs())))
 }
 #[inline]
-fn shortlist(out: &mut Vec<u8>, pal: &[[u8; 3]], r: i32, g: i32, b: i32) {
+fn shortlist<const GREEN: i32>(out: &mut Vec<u8>, pal: &[[u8; 3]], r: i32, g: i32, b: i32) {
     let r = r & !15;
     let g = g & !15;
     let b = b & !15;
@@ -37,8 +37,8 @@ fn shortlist(out: &mut Vec<u8>, pal: &[[u8; 3]], r: i32, g: i32, b: i32) {
         let (lr, ur) = bounds(*x as i32, r, r + 15);
         let (lg, ug) = bounds(*y as i32, g, g + 15);
         let (lb, ub) = bounds(*z as i32, b, b + 15);
-        lower[j] = 2 * lr + 4 * lg + lb;
-        upper = upper.min(2 * ur + 4 * ug + ub);
+        lower[j] = 2 * lr + GREEN * lg + lb;
+        upper = upper.min(2 * ur + GREEN * ug + ub);
     }
     out.extend(
         lower[..pal.len()]
@@ -48,7 +48,13 @@ fn shortlist(out: &mut Vec<u8>, pal: &[[u8; 3]], r: i32, g: i32, b: i32) {
     );
 }
 #[unsafe(no_mangle)]
-pub extern "C" fn map(pixels: usize, width: usize, colors: usize) -> i32 {
+pub extern "C" fn map(pixels: usize, width: usize, colors: usize, green_weight: i32) -> i32 {
+    match green_weight {
+        3 => map_frame::<3>(pixels, width, colors),
+        _ => 0,
+    }
+}
+fn map_frame<const GREEN: i32>(pixels: usize, width: usize, colors: usize) -> i32 {
     if pixels == 0
         || pixels > MAX_PIXELS
         || width == 0
@@ -83,22 +89,29 @@ pub extern "C" fn map(pixels: usize, width: usize, colors: usize) -> i32 {
             x = 0;
             y += 1;
         }
-        let r = lut[p + pix[0] as usize] as i32;
-        let g = lut[p + pix[1] as usize] as i32;
-        let b = lut[p + pix[2] as usize] as i32;
+        let rgb = |byte: u8| {
+            if GREEN == 4 {
+                lut[p + byte as usize] as i32
+            } else {
+                byte as i32
+            }
+        };
+        let r = rgb(pix[0]);
+        let g = rgb(pix[1]);
+        let b = rgb(pix[2]);
         let key = ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3) as usize;
         let exact = (r << 16 | g << 8 | b) as u32;
         if last[key] != exact {
             let cell = ((r >> 4) << 8 | (g >> 4) << 4 | b >> 4) as usize;
             let set = &mut cells[cell];
             if set.is_empty() {
-                shortlist(set, pal, r, g, b);
+                shortlist::<GREEN>(set, pal, r, g, b);
             }
             let mut best = 0;
             let mut score = i32::MAX;
             for &i in set.iter() {
                 let [pr, pg, pb] = pal[i as usize];
-                let d = 2 * sq(r - pr as i32) + 4 * sq(g - pg as i32) + sq(b - pb as i32);
+                let d = 2 * sq(r - pr as i32) + GREEN * sq(g - pg as i32) + sq(b - pb as i32);
                 if d < score {
                     score = d;
                     best = i;

@@ -57,12 +57,17 @@ for(const row of fs.readFileSync(path.join(dashRoot,'SHA256.txt'),'utf8').trim()
 check(dashExpected.size===0,'DASH planner manifest is incomplete');
 
 const gifWasm=fs.readFileSync(path.join(root,'src/gif-dither.wasm'));
+const cleanWasm=fs.readFileSync(path.join(root,'src/gif-clean-palette.wasm'));
 check(require('node:crypto').createHash('sha256').update(gifWasm).digest('hex')===
   '751fca91933afe33e560a940a8b7a3bf37ca15dce4e93962447815de8bc5ecdd','GIF WASM digest mismatch');
-const gifModule=new WebAssembly.Module(gifWasm);
+check(require('node:crypto').createHash('sha256').update(cleanWasm).digest('hex')===
+  '2c260e69a003c8eb98069a5943e00fb1fec8f0be42f598d4cefc99f059737e23','Clean GIF WASM digest mismatch');
+for (const image of [gifWasm,cleanWasm]) {
+const gifModule=new WebAssembly.Module(image);
 check(WebAssembly.Module.imports(gifModule).length===0,'GIF WASM must have no imports');
 check(WebAssembly.Module.exports(gifModule).filter(e=>e.kind==='function').map(e=>e.name).sort().join(',')==='map,release,reserve',
   'unexpected GIF WASM ABI');
+}
 
 const allowedPerms=new Set(['downloads','storage','tabs','sidePanel','scripting']);
 for(const p of manifest.permissions||[])check(allowedPerms.has(p),`unexpected permission: ${p}`);
