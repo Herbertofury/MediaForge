@@ -185,3 +185,15 @@ test('download receipt distinguishes a completed web page from verified media',(
  assert.equal(exported(row,{id:5,state:'complete',exists:false,mime:'text/html'}).state,'missing');
  assert.equal(exported({id:5,name:'original.html'},{id:5,state:'complete',mime:'text/html'}).state,'saved');
 });
+
+test('selected sources request an original post photo but preserve a separately selected avatar and poster',async()=>{
+ const f=fixture();
+ const base='https://pbs.twimg.com';
+ const photo=base+'/media/PHOTO.png?name=small';
+ const avatar=base+'/profile_images/12/avatar_normal.jpg';
+ const poster=base+'/ext_tw_video_thumb/123/pu/img/poster.jpg';
+ const records=[photo,avatar,poster].map(url=>({type:'image',url}));
+ const receipt=await freshWorker().trackSelectionBatch(records,0,0);
+ assert.equal(receipt.items.length,3);
+ assert.deepEqual(f.calls.map(row=>row.url),[base+'/media/PHOTO?name=orig&format=png',avatar,poster]);
+});

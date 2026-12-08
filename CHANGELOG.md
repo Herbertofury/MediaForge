@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.25
+- Request original-quality X post photos only on known photo paths; keep separately selected avatars and video posters on their real URLs. An unavailable original is not silently replaced with a preview.
+
 ## 0.5.24
 
 - The optional native Rust helper adds a clear split HLS preview: it selects the default audio for the best evidenced video and preserves both original tracks through a local stream copy. Unequal segment counts are allowed; missing, repeated, mismatched, or cross-origin material is rejected. See the source archive for build and usage. Browser support is unchanged.
