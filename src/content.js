@@ -239,6 +239,18 @@
   }
 
   function providerPageRecord() {
+    if(location.origin==='https://commons.wikimedia.org'&&location.pathname.startsWith('/wiki/File:')){
+      // File pages identify the uploaded original separately from the player
+      // transcodes. Never derive an original by rewriting a preview URL.
+      const original=document.querySelector('.fullMedia a.internal[href]');
+      const full=Source?.commonsOriginal(location.href,original?.href);
+      if(full){
+        const player=document.querySelector('#file video');
+        return {...full,title:full.filename,thumb:directMediaUrl(player?.poster)||'',
+          contentPriority:1350,visible:true,viewportDistance:0};
+      }
+    }
+
     if (pageProvider === 'youtube' && (/^\/(?:watch|shorts|live|embed)\b/i.test(location.pathname) || location.hostname==='youtu.be')) {
       const video = document.querySelector('video');
       const thumb = directMediaUrl(video?.poster || pageMeta('og:image') || pageMeta('twitter:image')) || '';
@@ -265,6 +277,15 @@
       });
     }
     return null;
+  }
+
+  function bindCommonsOriginal(input, provider){
+    const url=provider?.provider==='wikimedia-commons'?provider.url:null;
+    if(url&&(input.url===url||input.url.startsWith(url+'?')||input.url.startsWith(url+'#'))&&
+        Source?.commonsOriginal(location.href,input.url)?.url===url){
+      return {...input,...provider,sources:[...new Set([...(input.sources||[]),input.source,provider.source].filter(Boolean))]};
+    }
+    return input;
   }
 
   function jsonLdMediaRecords() {
@@ -815,9 +836,10 @@
   function collectPriorityMedia() {
     const map = new Map();
     let position = 0;
+    const providerRec = providerPageRecord();
     const add = (input, source, boost = 0) => {
       if (!input?.url) return;
-      const rec = decorateProviderRecord({ ...input });
+      const rec = decorateProviderRecord(bindCommonsOriginal(input,providerRec));
       rec.position = Number(rec.position) || ++position;
       rec.source = rec.source || source || 'priority';
       rec.sources = rec.sources || [rec.source];
@@ -843,7 +865,6 @@
 
     // Provider-page records are semantic and cheap to produce, so surface them
     // before the broad DOM/network/style sweep.
-    const providerRec = providerPageRecord();
     if (providerRec) add({ ...providerRec, contentPriority: 1100, visible: true, viewportDistance: 0 }, providerRec.source, 1100);
 
     if (isX) {
@@ -905,9 +926,10 @@
     }
     const map = new Map();
     let position = 0;
+    const providerRec = providerPageRecord();
     const add = (input, source) => {
       if (!input?.url) return;
-      const rec = decorateProviderRecord({ ...input });
+      const rec = decorateProviderRecord(bindCommonsOriginal(input,providerRec));
       rec.position = Number(rec.position) || ++position;
       if (!rec.source) rec.source = source || 'page';
       if (!rec.sources) rec.sources = [rec.source];
@@ -992,7 +1014,6 @@
       if (++metaCount % 80 === 0) await cooperativeYield();
     }
 
-    const providerRec = providerPageRecord();
     if (providerRec) add(providerRec, providerRec.source);
     for (const rec of jsonLdMediaRecords()) add(rec, rec.source || 'jsonld');
 
