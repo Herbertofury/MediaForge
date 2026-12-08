@@ -465,7 +465,7 @@ if(typeof IntersectionObserver==='function'){
   },{root:null,rootMargin:'900px 0px'});
 }
 
-async function downloadOne(rec, saveAs=false) {
+async function downloadOne(rec, saveAs=Boolean(settings.saveAs)) {
   if(rec?.nonDownloadable) return {ok:false,error:'This item is a streamed/provider page record, not a direct downloadable media file.'};
   if(/^blob:/i.test(rec.url||'')) return sendTab(activeTabId,{type:'mfgx:downloadLocal',record:rec,saveAs},rec.frameId);
   return sendRuntime({type:'mfgx:download',record:rec,saveAs});
@@ -484,7 +484,7 @@ function streamMessage(text,cancellable){
   streamStatus.textContent=text;
   stopStream.hidden=!cancellable;
 }
-function savedStream(id,expectedBytes){
+function verifyBrowserSave(id,{expectedBytes,signal}={}){
   if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
   return new Promise((resolve,reject)=>{
     let timer,settled=false;
@@ -493,15 +493,22 @@ function savedStream(id,expectedBytes){
       settled=true;
       clearTimeout(timer);
       chrome.downloads.onChanged.removeListener(change);
+      signal?.removeEventListener('abort',abandon);
       if(message)reject(new Error(message));else resolve();
     };
     const inspect=()=>chrome.downloads.search({id}).then(([item])=>{
       if(settled)return;
       if(!item||item.id!==id)finish('The browser did not retain the download. Check Downloads before retrying.');
-      else if(item.state==='complete')finish(item.exists!==false&&item.fileSize===expectedBytes?'':'The browser could not verify the complete MP4 file.');
-      else if(item.state==='interrupted')finish('The browser interrupted the download. No complete save was verified.');
+      else if(item.state==='complete')finish(item.exists!==false&&
+        (expectedBytes===undefined||item.fileSize===expectedBytes)?'':'The browser could not verify the complete file.');
+      else if(item.state==='interrupted')finish(item.error==='USER_CANCELED'?
+        'Download canceled. You can retry from the media card.':
+        'The browser interrupted the download. No complete save was verified.');
     },()=>finish('Check browser Downloads for the result before retrying.'));
     const change=event=>{if(event.id===id&&event.state?.current)inspect();};
+    const abandon=()=>finish('No longer watching this download.');
+    if(signal?.aborted){abandon();return;}
+    signal?.addEventListener('abort',abandon,{once:true});
     chrome.downloads.onChanged.addListener(change);
     // Do not retry an uncertain browser save; the original may still complete.
     timer=setTimeout(()=>finish('Check browser Downloads for the result before retrying.'),120000);
@@ -509,6 +516,43 @@ function savedStream(id,expectedBytes){
   });
 }
 stopStream?.addEventListener('click',()=>activeStream?.abort());
+
+const singleReceipt=$('#singleDownloadReceipt'), singleStatus=$('#singleDownloadStatus');
+let latestSingleSave=null;
+$('#dismissSingleDownload')?.addEventListener('click',()=>{
+  latestSingleSave?.abort();
+  latestSingleSave=null;
+  singleReceipt.hidden=true;
+});
+async function downloadAndReport(rec,saveAs){
+  latestSingleSave?.abort();
+  const watch=new AbortController();
+  latestSingleSave=watch;
+  const name=String(rec.filename||rec.title||'File').slice(0,120);
+  const show=text=>{
+    if(latestSingleSave!==watch)return;
+    singleReceipt.hidden=false;
+    singleStatus.textContent=name+': '+text;
+  };
+  show('Requesting download.');
+  let result;
+  try{
+    result=await downloadOne(rec,saveAs);
+    if(!result?.ok){show(result?.error||'The browser did not start the download.');return result||{ok:false};}
+    if(/^blob:/i.test(rec.url||'')&&!Number.isInteger(result.downloadId)){
+      show('Download requested by the page. Check browser Downloads for the result.');
+      return result;
+    }
+    if(watch.signal.aborted)return result;
+    show('Download started. Waiting for browser confirmation.');
+    await verifyBrowserSave(result.downloadId,{signal:watch.signal});
+    show('Saved.');
+  }catch(error){
+    if(!watch.signal.aborted)show(String(error?.message||error).slice(0,240));
+    return watch.signal.aborted?result||{ok:false}:{ok:false,error:String(error?.message||error)};
+  }
+  return result;
+}
 
 async function saveStream(rec,requestSaveAs=false){
   const page=pageState?.page?.url;
@@ -556,7 +600,7 @@ async function saveStream(rec,requestSaveAs=false){
         const id=await chrome.downloads.download({url:temporaryUrl,filename:globalThis.MediaForgeDownloadPath.downloadPath(folder, 'Stream-'+(stem||'video')+'.mp4'),
           saveAs,conflictAction:'uniquify'});
         handedOff=true;
-        await savedStream(id,result.blob.size);
+        await verifyBrowserSave(id,{expectedBytes:result.blob.size});
       }finally{URL.revokeObjectURL(temporaryUrl);temporaryUrl=null;}
       const q=result.quality;
       streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+
@@ -589,8 +633,8 @@ list.addEventListener('click',async(event)=>{
   const btn=event.target.closest('button');btn?.classList.add('busy');
   let r={ok:false};
   if((action==='stream'||action==='stream-save')&&event.isTrusted)r=await saveStream(rec,action==='stream-save');
-  if(action==='download')r=await downloadOne(rec,false);
-  if(action==='save')r=await downloadOne(rec,true);
+  if(action==='download')r=await downloadAndReport(rec);
+  if(action==='save')r=await downloadAndReport(rec,true);
   if(action==='gif'||action==='gif-clip')r=await sendRuntime({type:'mfgx:convertGif',record:rec,options:{fps:settings.gifFps,maxWidth:settings.gifMaxWidth,quality:settings.gifQuality,sourceTabId:activeTabId,reviewRange:action==='gif-clip'}});
   if(action==='view')r=await sendTab(activeTabId,{type:'mfgx:viewRecord',record:rec},rec.frameId);
   if(action==='copy'){try{await navigator.clipboard.writeText(rec.url);r={ok:true};}catch(e){r={ok:false,error:String(e)}}}

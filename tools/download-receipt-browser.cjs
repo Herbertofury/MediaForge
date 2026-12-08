@@ -9,12 +9,14 @@ const {chromium}=require('playwright');
  let context,server,held=null;
  try{
   server=http.createServer((req,res)=>{
-   if(req.url==='/never.mp4'){
+   if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
+    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video></main>');
+   if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'){
     held=res;
     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':2048}).write('incomplete transfer');
     return;
    }
-   if(req.url==='/saved.mp4')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);
+   if(req.url==='/saved.mp4'||req.url==='/single-ok.mp4')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);
    res.writeHead(404).end();
   });
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -66,7 +68,38 @@ const {chromium}=require('playwright');
   await panel.getByRole('button',{name:'Dismiss',exact:true}).click();
   await panel.reload();
   await panel.locator('#downloadReceipt').waitFor({state:'hidden',timeout:12000});
-  console.log(JSON.stringify({savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,recoveredInterruptedQueue:true,duplicatesSkipped:1,dismissed:true}));
+  const sourceTab=await context.newPage();
+  await sourceTab.goto(source+'/single');
+  await sourceTab.bringToFront();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
+  const single=panel.locator('#singleDownloadStatus');
+  const button=name=>panel.locator('.media-card')
+   .filter({has:panel.getByText(name,{exact:true})}).getByRole('button',{name:'Download',exact:true});
+  await button('single-fail.mp4').click({timeout:12000});
+  await panel.getByText(/single-fail\.mp4: Download started/).waitFor({timeout:12000});
+  const [failed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-fail.mp4');
+  assert.ok(failed?.id);
+  await panel.evaluate(id=>chrome.downloads.cancel(id),failed.id);
+  await panel.getByText(/single-fail\.mp4: Download canceled.*retry/).waitFor({timeout:12000});
+  await button('single-ok.mp4').click({timeout:12000});
+  await panel.getByText(/single-ok\.mp4: Saved\./).waitFor({timeout:12000});
+  const [completed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-ok.mp4');
+  assert.equal(completed.state,'complete');
+  assert.deepEqual(await fs.readFile(completed.filename),exact);
+  await panel.getByRole('button',{name:'Dismiss file status'}).click();
+  await single.waitFor({state:'hidden'});
+  await panel.evaluate(()=>chrome.storage.local.set({saveAs:true}));
+  await panel.reload();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
+  await worker.evaluate(id=>{
+   globalThis.chosenSavePrompt=[];
+   chrome.downloads.download=async options=>{globalThis.chosenSavePrompt.push(options.saveAs);return id;};
+  },completed.id);
+  await button('single-ok.mp4').click();
+  for(let i=0;i<75&&!await worker.evaluate(()=>globalThis.chosenSavePrompt.length);i++)
+   await new Promise(resolve=>setTimeout(resolve,40));
+  assert.deepEqual(await worker.evaluate(()=>globalThis.chosenSavePrompt),[true]);
+  console.log(JSON.stringify({singleSaved:true,singleCanceledVisible:true,normalDownloadHonorsSavePrompt:true,savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,recoveredInterruptedQueue:true,duplicatesSkipped:1,dismissed:true}));
  }finally{
   held?.destroy();
   await context?.close();
