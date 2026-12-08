@@ -55,8 +55,14 @@ the exact origin explicitly supplied. It sends no auth, cookies, browser data,
 or referrer, uses standard TLS validation, and follows no redirects. It checks
 the whole selected child before acquiring segments and accepts only HTTP 200
 identity bodies with one bounded exact Content-Length. Partial responses,
-403, 429, cross-origin resources, AES/DRM, unknown audio, and separate track
-layouts are reported without any fallback. Network time, request count, and
+403, 429, cross-origin resources, AES/DRM, unknown audio, and ambiguous audio
+layouts are reported without any fallback. The TS path requires in-band audio.
+The explicit MP4 path accepts only an unambiguous separate audio choice and
+simple MPEG-TS video/audio playlists with matching sequence and segment count
+and at most 50 ms cumulative drift at each advertised boundary. It uses the
+caller-selected FFmpeg executable for local stream copy only; it does not
+transcode, run a shell, accept remote inputs in FFmpeg, or rescue a failed track
+by silently saving video alone. Network time, request count, and
 size are bounded. Any failure before atomic publication leaves no final file.
 The feature still has no extension integration or verified live-site coverage;
 independently validate decoded tracks/timecodes before calling an output usable.
@@ -71,7 +77,7 @@ locally using FFmpeg and FFprobe. The reference sees only a temporary loopback
 server; the opt-in downloader is tested against that same private fixture. The harness rejects a packet-aligned partial transfer, a redirect, cross-origin children, and denied segments. It then remuxes its
 selected clear fixture after byte-for-byte Rust assembly and compares decoded video hashes, frame
 timestamps, and audio to the reference. It authenticates no service and touches
-no browser profile. Planner time and full download time cover different work
+no browser profile. The split fixture verifies the chosen default audio, all 240 video frames and exact frame timestamps, and rejects mismatched track schedules before acquiring media. Set `MEDIAFORGE_STREAMLINK_ORACLE=1` with Streamlink 8.6.3 installed in the fixture Python environment to compare a second reference. Planner time and full download time cover different work
 and must not be reported as a speedup.
 
 The parser is [m3u8-rs 6.0.1](https://crates.io/crates/m3u8-rs/6.0.1), MIT;

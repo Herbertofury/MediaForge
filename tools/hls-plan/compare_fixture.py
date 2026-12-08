@@ -1,4 +1,4 @@
-import hashlib, http.server, json, pathlib, subprocess, sys, tempfile, threading, time
+import hashlib, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
 exe = sys.argv[1]
 assert hashlib.sha256(pathlib.Path(exe).read_bytes()).hexdigest() == 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'
 def run(*cmd):
@@ -16,6 +16,20 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
     plan_seconds = time.perf_counter() - start
     assert choice == {"schema": 1, "kind": "hls_plan", "variant_index": 1, "width": 1280, "height": 720,
                       "fps": 120, "audio": "in_band", "audio_index": None}, choice
+    def split_fixture(name, only, source):
+        run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', source, *only, '-hls_time', '10',
+            '-hls_playlist_type', 'vod', '-hls_segment_filename', str(root/f'{name}-%02d.ts'), str(root/f'{name}.m3u8'))
+    split_fixture("split-video", ["-an","-c:v","libx264","-preset","ultrafast","-threads","2"],
+                  "testsrc2=size=1280x720:rate=120:duration=2")
+    split_fixture("preferred-audio", ["-vn","-c:a","aac","-b:a","96k"],
+                  "sine=frequency=440:sample_rate=48000:duration=2")
+    split_fixture("alternate-audio", ["-vn","-c:a","aac","-b:a","96k"],
+                  "sine=frequency=880:sample_rate=48000:duration=2")
+    split_master = '#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="Preferred",DEFAULT=YES,URI="preferred-audio.m3u8"\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="Alternative",DEFAULT=NO,URI="alternate-audio.m3u8"\n#EXT-X-STREAM-INF:BANDWIDTH=2100000,RESOLUTION=1280x720,FRAME-RATE=120,AUDIO="main",CODECS="avc1.42e01e,mp4a.40.2"\nsplit-video.m3u8\n'
+    (root/'split-master.m3u8').write_text(split_master, encoding='ascii')
+    (root/'misaligned-master.m3u8').write_text(split_master.replace("preferred-audio.m3u8","misaligned-audio.m3u8"), encoding='ascii')
+    (root/'misaligned-audio.m3u8').write_text(re.sub(r'(?<=#EXTINF:)[0-9.]+','2.200000',
+        (root/'preferred-audio.m3u8').read_text(encoding='ascii')),encoding='ascii')
     class Handler(http.server.SimpleHTTPRequestHandler):
         requested=[]
         def __init__(self,*a,**kw): super().__init__(*a,directory=root,**kw)
@@ -128,7 +142,50 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         assert encoded_timing(native)==encoded_timing(dst), 'video timestamps changed'
         pcm=lambda f: run('ffmpeg','-v','error','-i',str(f),'-map','0:a:0','-f','s16le','-')
         assert pcm(native)==pcm(dst), 'decoded audio changed'
+        ffmpeg = str(pathlib.Path(shutil.which('ffmpeg')).absolute())
+        second_reference = None
+        if os.environ.get("MEDIAFORGE_STREAMLINK_ORACLE") == "1":
+            streamlink = (sys.executable, "-m","streamlink","--no-config")
+            assert run(*streamlink,"--version").decode().strip()=="streamlink 8.6.3"
+            stream_out = root/'streamlink-output.ts'
+            before = len(Handler.requested)
+            run(*streamlink,"--loglevel","error","--output",str(stream_out),"hls://"+url,"best")
+            stream_trace = Handler.requested[before:]
+            stream_frames = run('ffmpeg','-v','error','-i',str(stream_out),'-map','0:v:0','-f','framemd5','-')
+            stream_probe = json.loads(run('ffprobe','-v','error','-count_frames','-show_streams','-print_format','json',str(stream_out)))
+            stream_video = next(t for t in stream_probe['streams'] if t['codec_type']=='video')
+            stream_audio = pcm(stream_out)
+            second_reference = {
+                "version":"8.6.3", "width":stream_video["width"], "height":stream_video["height"],
+                "frames":len(hashes(stream_frames)), "frameHashesMatch":hashes(stream_frames)==hashes(out),
+                "audioMatchesNativeTs":stream_audio==pcm(download), "audioMatchesReferenceMp4":stream_audio==pcm(dst),
+                "rawTsBytesMatch":stream_out.read_bytes()==download.read_bytes(),
+                "fetchedPreviewSegments":any(path.startswith('/preview-') for path in stream_trace),
+                "segmentPaths":[path for path in stream_trace if path.endswith('.ts')],
+            }
+        split_dest = root/'split-selected.mp4'
+        before = len(Handler.requested)
+        split_url = f'http://127.0.0.1:{srv.server_port}/split-master.m3u8'
+        split_result = json.loads(subprocess.check_output([helper, "--fetch-clear-mp4", ffmpeg, str(split_dest)], input=split_url.encode()))
+        split_trace = Handler.requested[before:]
+        assert split_trace == ["/split-master.m3u8","/split-video.m3u8","/preferred-audio.m3u8","/split-video-00.ts","/preferred-audio-00.ts"], split_trace
+        assert split_result["kind"] == "downloaded_mp4" and split_result["fps"] == 120 and split_result["segments"] == 2, split_result
+        baseline_split = root/'split-reference.mp4'
+        run('ffmpeg','-v','error','-i',str(root/'split-video-00.ts'),'-i',str(root/'preferred-audio-00.ts'),
+            '-map','0:v:0','-map','1:a:0','-c','copy', str(baseline_split))
+        assert hashlib.sha256(pcm(split_dest)).digest()==hashlib.sha256(pcm(baseline_split)).digest()
+        assert pcm(split_dest)!=pcm(root/'alternate-audio-00.ts')
+        assert encoded_timing(split_dest)==encoded_timing(baseline_split)
+        split_hashes = run('ffmpeg','-v','error','-i',str(split_dest),'-map','0:v:0','-f','framemd5','-')
+        split_control = run('ffmpeg','-v','error','-i',str(baseline_split),'-map','0:v:0','-f','framemd5','-')
+        assert hashes(split_hashes)==hashes(split_control) and len(hashes(split_hashes))==240
+        failed_sync = root/'misaligned-must-not-exist.mp4'
+        before = len(Handler.requested)
+        bad_sync_url = f'http://127.0.0.1:{srv.server_port}/misaligned-master.m3u8'
+        check = subprocess.run([helper,"--fetch-clear-mp4",ffmpeg,str(failed_sync)],input=bad_sync_url.encode(),capture_output=True)
+        assert check.returncode==1 and json.loads(check.stdout)["reason"]=="unaligned_audio_and_video_playlists", check
+        assert not any(p.endswith('.ts') for p in Handler.requested[before:]) and not failed_sync.exists()
         assert sorted(requests_reference) == ['/best-00.ts','/best-01.ts']
         assert not any(p.startswith('/preview-') for p in Handler.requested)
-        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'referenceSegments':requests_reference,'nativeHttpTrace':http_trace,'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True,'noPacketAlignedShortOutput':True,'redirectNotFollowed':True,'noCrossOriginSegments':True,'403Respected':True,'429Respected':True,'missingLengthRejected':True}))
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'referenceSegments':requests_reference,'nativeHttpTrace':http_trace,'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True,'noPacketAlignedShortOutput':True,'redirectNotFollowed':True,'noCrossOriginSegments':True,'403Respected':True,'429Respected':True,'missingLengthRejected':True,'splitTrackFrames':240,'splitTrackAudioMatches':True,'unalignedSplitRejected':True,'splitTrace':split_trace,'optionalStreamlinkReference':second_reference}))
         srv.shutdown()

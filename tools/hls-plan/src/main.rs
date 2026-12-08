@@ -12,7 +12,7 @@ use std::{
 
 const MAX_BYTES: usize = 512 * 1024;
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Audio {
     Unverified,
     InBand,
@@ -29,6 +29,8 @@ struct Plan {
     audio: Audio,
     #[cfg(feature = "fetch")]
     uri: String,
+    #[cfg(feature = "fetch")]
+    audio_uri: Option<String>,
 }
 
 fn visual_quality(a: &VariantStream, b: &VariantStream) -> Ordering {
@@ -72,6 +74,8 @@ struct MediaReceipt {
     sequence: u64,
     duration_ms: u64,
     segment_names: Vec<String>,
+    #[cfg(feature = "fetch")]
+    segment_durations_ms: Vec<u64>,
 }
 
 fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
@@ -123,6 +127,8 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         return Err("malformed_manifest");
     }
     let mut duration_ms = 0u64;
+    #[cfg(feature = "fetch")]
+    let mut segment_durations_ms = Vec::with_capacity(declared);
     for segment in &media.segments {
         let duration = f64::from(segment.duration) * 1000.0;
         if !duration.is_finite()
@@ -132,6 +138,8 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         {
             return Err("invalid_segment");
         }
+        #[cfg(feature = "fetch")]
+        segment_durations_ms.push(duration.round() as u64);
         duration_ms = duration_ms
             .checked_add(duration.round() as u64)
             .ok_or("invalid_segment")?;
@@ -140,6 +148,8 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         segments: declared,
         sequence: media.media_sequence,
         duration_ms,
+        #[cfg(feature = "fetch")]
+        segment_durations_ms,
         segment_names: media.segments.into_iter().map(|s| s.uri).collect(),
     })
 }
@@ -284,6 +294,11 @@ fn plan(bytes: &[u8]) -> Result<Plan, &'static str> {
         audio,
         #[cfg(feature = "fetch")]
         uri: winner.uri.clone(),
+        #[cfg(feature = "fetch")]
+        audio_uri: match audio {
+            Audio::Separate(index) => master.alternatives[index].uri.clone(),
+            _ => None,
+        },
     })
 }
 
@@ -303,9 +318,15 @@ fn main() -> ExitCode {
         Assemble(PathBuf, PathBuf),
         #[cfg(feature = "fetch")]
         Download(PathBuf),
+        #[cfg(feature = "fetch")]
+        Mux(PathBuf, PathBuf),
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
         (None, None, None, None) => Mode::Plan,
+        #[cfg(feature = "fetch")]
+        (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-mp4" => {
+            Mode::Mux(tool.into(), output.into())
+        }
         #[cfg(feature = "fetch")]
         (Some(flag), Some(output), None, None) if flag == "--fetch-clear-ts" => {
             Mode::Download(output.into())
@@ -330,22 +351,14 @@ fn main() -> ExitCode {
         return unavailable("unable_to_read_manifest");
     }
     #[cfg(feature = "fetch")]
-    if let Mode::Download(output) = mode {
-        return match fetch::download(&bytes, &output) {
-            Ok(saved) => {
-                let fps = if saved.fps == 0. {
-                    "null".to_owned()
-                } else {
-                    saved.fps.to_string()
-                };
-                println!(
-                    "{{\"schema\":1,\"kind\":\"downloaded_ts\",\"width\":{},\"height\":{},\"fps\":{},\"segments\":{},\"bytes\":{}}}",
-                    saved.width, saved.height, fps, saved.segments, saved.bytes
-                );
-                ExitCode::SUCCESS
-            }
-            Err(code) => unavailable(code),
-        };
+    match &mode {
+        Mode::Download(output) => {
+            return report_download(fetch::download(&bytes, output), "downloaded_ts");
+        }
+        Mode::Mux(tool, output) => {
+            return report_download(fetch::download_mp4(&bytes, tool, output), "downloaded_mp4");
+        }
+        _ => {}
     }
     if let Mode::Assemble(root, output) = mode {
         return match inspect_media(&bytes).and_then(|receipt| {
@@ -397,6 +410,25 @@ fn main() -> ExitCode {
     }
 }
 
+#[cfg(feature = "fetch")]
+fn report_download(result: Result<fetch::Saved, &'static str>, kind: &str) -> ExitCode {
+    match result {
+        Ok(saved) => {
+            let fps = if saved.fps == 0. {
+                "null".to_owned()
+            } else {
+                saved.fps.to_string()
+            };
+            println!(
+                "{{\"schema\":1,\"kind\":\"{kind}\",\"width\":{},\"height\":{},\"fps\":{},\"segments\":{},\"bytes\":{}}}",
+                saved.width, saved.height, fps, saved.segments, saved.bytes
+            );
+            ExitCode::SUCCESS
+        }
+        Err(code) => unavailable(code),
+    }
+}
+
 fn unavailable(code: &str) -> ExitCode {
     println!("{{\"schema\":1,\"kind\":\"unavailable\",\"reason\":\"{code}\"}}");
     ExitCode::from(1)
@@ -420,6 +452,8 @@ mod tests {
                 sequence: 5,
                 duration_ms: 3500,
                 segment_names: vec!["one.ts".to_owned(), "two.ts".to_owned()],
+                #[cfg(feature = "fetch")]
+                segment_durations_ms: vec![1500, 2000],
             })
         );
         assert_eq!(

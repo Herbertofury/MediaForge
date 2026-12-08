@@ -3,6 +3,8 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
+    thread,
     time::{Duration, Instant},
 };
 use url::{Host, Url};
@@ -104,6 +106,25 @@ pub(super) struct Saved {
 }
 
 pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str> {
+    download_track_job(raw, output, None)
+}
+
+pub(super) fn download_mp4(
+    raw: &[u8],
+    ffmpeg: &Path,
+    output: &Path,
+) -> Result<Saved, &'static str> {
+    if !ffmpeg.is_absolute() || !ffmpeg.is_file() {
+        return Err("explicit_ffmpeg_binary_required");
+    }
+    download_track_job(raw, output, Some(ffmpeg))
+}
+
+fn download_track_job(
+    raw: &[u8],
+    output: &Path,
+    mux: Option<&Path>,
+) -> Result<Saved, &'static str> {
     let input = std::str::from_utf8(raw)
         .map_err(|_| "invalid_or_unauthorized_url")?
         .trim();
@@ -112,12 +133,18 @@ pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str>
     }
     let url = Url::parse(input).map_err(|_| "invalid_or_unauthorized_url")?;
     validate_url(&url)?;
-    if output.extension().and_then(|s| s.to_str()) != Some("ts") {
-        return Err("output_must_be_ts");
+    let ext = if mux.is_some() { "mp4" } else { "ts" };
+    if output.extension().and_then(|s| s.to_str()) != Some(ext) {
+        return Err("wrong_output_container");
     }
     if fs::symlink_metadata(output).is_ok() {
         return Err("output_already_exists");
     }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = fs::canonicalize(parent).map_err(|_| "invalid_output_directory")?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .max_redirects(0)
         .http_status_as_error(false)
@@ -127,33 +154,36 @@ pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str>
     let timer = Instant::now();
     let top = manifest(&agent, &url)?;
     let selection = plan(&top)?;
-    if selection.audio != Audio::InBand {
-        return Err("in_band_audio_required");
-    }
     let selected = child(&url, &selection.uri)?;
-    let sub = manifest(&agent, &selected)?;
-    let receipt = inspect_media(&sub)?;
-    if receipt.segments > MAX_SEGMENTS {
+    let (video, mut sources) = segment_urls(&agent, &selected)?;
+    let video_count = sources.len();
+    match (mux, selection.audio) {
+        (None, Audio::InBand) => {}
+        (None, _) => return Err("in_band_audio_required"),
+        (Some(_), Audio::Separate(_)) => {
+            let audio = child(
+                &url,
+                selection
+                    .audio_uri
+                    .as_deref()
+                    .ok_or("audio_group_missing")?,
+            )?;
+            let (companion, audio_sources) = segment_urls(&agent, &audio)?;
+            if !aligned(&video, &companion) {
+                return Err("unaligned_audio_and_video_playlists");
+            }
+            sources.extend(audio_sources);
+        }
+        (Some(_), _) => return Err("unambiguous_separate_audio_required"),
+    }
+    if sources.len() > MAX_SEGMENTS {
         return Err("segment_limit_exceeded");
     }
-    // All links are validated before any segment request starts.
-    let sources = receipt
-        .segment_names
-        .iter()
-        .map(|name| child(&selected, name))
-        .collect::<Result<Vec<_>, _>>()?;
-
-    let parent = output
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    let root = fs::canonicalize(parent)
-        .map_err(|_| "invalid_output_directory")?
-        .join(format!(".mediaforge-http-{}", std::process::id()));
+    let root = parent.join(format!(".mediaforge-http-{}", std::process::id()));
     fs::create_dir(&root).map_err(|_| "unable_to_create_staging_directory")?;
     let mut stage = Staging {
         root,
-        names: Vec::with_capacity(sources.len()),
+        names: Vec::with_capacity(sources.len() + 3),
     };
     let mut total: u64 = 0;
     for (i, source) in sources.iter().enumerate() {
@@ -185,7 +215,42 @@ pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str>
     if timer.elapsed() >= JOB_LIMIT {
         return Err("job_deadline_exceeded");
     }
-    let bytes = transport::assemble(&stage.names, &stage.root, output)?;
+    let bytes = if let Some(ffmpeg) = mux {
+        let tracks = ["selected-video.ts", "selected-audio.ts", "selected.mp4"];
+        let video = stage.root.join(tracks[0]);
+        let audio = stage.root.join(tracks[1]);
+        let container = stage.root.join(tracks[2]);
+        transport::assemble(&stage.names[..video_count], &stage.root, &video)?;
+        stage.names.push(tracks[0].to_owned());
+        transport::assemble(
+            &stage.names[video_count..sources.len()],
+            &stage.root,
+            &audio,
+        )?;
+        stage.names.push(tracks[1].to_owned());
+        stage.names.push(tracks[2].to_owned());
+        mux_tracks(ffmpeg, &video, &audio, &container, timer)?;
+        let file = fs::OpenOptions::new()
+            .write(true)
+            .open(&container)
+            .map_err(|_| "mux_output_missing")?;
+        let bytes = file.metadata().map_err(|_| "mux_output_missing")?.len();
+        if bytes == 0 || bytes > MAX_TOTAL {
+            return Err("unverified_mux_size");
+        }
+        file.sync_all().map_err(|_| "output_write_failed")?;
+        drop(file);
+        fs::hard_link(&container, output).map_err(|error| {
+            if error.kind() == io::ErrorKind::AlreadyExists {
+                "output_already_exists"
+            } else {
+                "unable_to_publish_complete_output"
+            }
+        })?;
+        bytes
+    } else {
+        transport::assemble(&stage.names, &stage.root, output)?
+    };
     Ok(Saved {
         width: selection.width,
         height: selection.height,
@@ -193,6 +258,97 @@ pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str>
         bytes,
         segments: sources.len(),
     })
+}
+
+fn segment_urls(
+    agent: &ureq::Agent,
+    selected: &Url,
+) -> Result<(super::MediaReceipt, Vec<Url>), &'static str> {
+    let receipt = inspect_media(&manifest(agent, selected)?)?;
+    if receipt.segments > MAX_SEGMENTS {
+        return Err("segment_limit_exceeded");
+    }
+    let urls = receipt
+        .segment_names
+        .iter()
+        .map(|name| child(selected, name))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok((receipt, urls))
+}
+
+fn aligned(video: &super::MediaReceipt, audio: &super::MediaReceipt) -> bool {
+    if video.segments != audio.segments || video.sequence != audio.sequence {
+        return false;
+    }
+    let mut offset = 0i128;
+    video
+        .segment_durations_ms
+        .iter()
+        .zip(&audio.segment_durations_ms)
+        .all(|(&v, &a)| {
+            offset += i128::from(v) - i128::from(a);
+            offset.abs() <= 50
+        })
+}
+
+fn mux_tracks(
+    ffmpeg: &Path,
+    video: &Path,
+    audio: &Path,
+    dest: &Path,
+    timer: Instant,
+) -> Result<(), &'static str> {
+    let mut process = Command::new(ffmpeg)
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-n",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "mpegts",
+            "-i",
+        ])
+        .arg(video)
+        .args(["-protocol_whitelist", "file", "-f", "mpegts", "-i"])
+        .arg(audio)
+        .args([
+            "-map",
+            "0:v:0",
+            "-map",
+            "1:a:0",
+            "-c",
+            "copy",
+            "-movflags",
+            "+faststart",
+            "-f",
+            "mp4",
+        ])
+        .arg(dest)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "cannot_start_ffmpeg")?;
+    let limit = JOB_LIMIT
+        .checked_sub(timer.elapsed())
+        .unwrap_or_default()
+        .min(Duration::from_secs(30));
+    let start = Instant::now();
+    loop {
+        match process.try_wait() {
+            Ok(Some(status)) if status.success() => return Ok(()),
+            Ok(Some(_)) => return Err("stream_copy_failed"),
+            Ok(None) if start.elapsed() < limit => thread::sleep(Duration::from_millis(15)),
+            _ => {
+                let _ = process.kill();
+                let _ = process.wait();
+                return Err("stream_copy_stopped");
+            }
+        }
+    }
 }
 
 struct Staging {
@@ -237,6 +393,23 @@ mod tests {
         );
     }
 
+    #[test]
+    fn split_track_schedule_requires_bounded_alignment_at_every_boundary() {
+        fn receipt(sequence: u64, durations: Vec<u64>) -> super::super::MediaReceipt {
+            super::super::MediaReceipt {
+                segments: durations.len(),
+                sequence,
+                duration_ms: durations.iter().sum(),
+                segment_names: vec![],
+                segment_durations_ms: durations,
+            }
+        }
+        let video = receipt(1, vec![1000, 1000, 1000]);
+        assert!(aligned(&video, &receipt(1, vec![1000, 1010, 1000])));
+        assert!(!aligned(&video, &receipt(1, vec![1200, 800, 1000])));
+        assert!(!aligned(&video, &receipt(2, vec![1000, 1000, 1000])));
+        assert!(!aligned(&video, &receipt(1, vec![1000, 2000])));
+    }
     #[test]
     fn complete_http_job_is_byte_exact_and_packet_aligned_short_job_does_not_publish() {
         use std::{
