@@ -1,0 +1,2 @@
+# Preserve the checked upstream digest on Windows and Linux.
+vendor/zipjs/zip-core.min.js -text
