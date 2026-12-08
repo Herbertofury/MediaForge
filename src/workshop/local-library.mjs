@@ -64,19 +64,31 @@ export function listLocalCopies() {
   });
 }
 
-export function saveLocalCopy(snapshot) {
+export function saveLocalCopy(snapshot, {preserveId} = {}) {
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata);
-    const existing=entries.get(snapshot.entry.id);
-    existing.onsuccess=()=>{
-      if (existing.result) { done('duplicate'); return; }
-      const count=entries.count();
-      count.onsuccess=()=>{
-        if (count.result>=MAX_COPIES) { done('full'); return; }
-        entries.add(snapshot.entry);
-        tx.objectStore(originals).add(snapshot.bytes,snapshot.entry.id);
-        done('saved');
+    const files=tx.objectStore(originals);
+    function addNewCopy() {
+      const existing=entries.getKey(snapshot.entry.id);
+      existing.onsuccess=()=>{
+        if (existing.result) { done('duplicate'); return; }
+        const count=entries.count();
+        count.onsuccess=()=>{
+          if (count.result>=MAX_COPIES) { done('full'); return; }
+          entries.add(snapshot.entry);
+          files.add(snapshot.bytes,snapshot.entry.id);
+          done('saved');
+        };
       };
+    }
+    if (!preserveId) { addNewCopy(); return; }
+    // Check inside the same transaction so another tab cannot remove the
+    // saved baseline just before we promise to keep both versions.
+    const prior=entries.getKey(preserveId);
+    prior.onsuccess=()=>{
+      if (!prior.result) { done('baseline-missing'); return; }
+      const original=files.getKey(preserveId);
+      original.onsuccess=()=>original.result ? addNewCopy() : done('baseline-missing');
     };
   });
 }

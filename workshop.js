@@ -303,7 +303,7 @@ proposedFile.addEventListener('change', async () => {
     proposedText.value = header;
     // Textarea values normalize CRLF. Compare against the displayed value,
     // but hash the original bytes (including BOM and original newlines).
-    comparisonFiles.set(proposedText, {header:proposedText.value,...fingerprint});
+    comparisonFiles.set(proposedText, {header:proposedText.value,source:file,...fingerprint});
     compareStatus.textContent = 'Proposed header loaded. No script was saved or run.';
   } catch {
     if (generation === comparisonGeneration) {
@@ -350,6 +350,9 @@ compareForm.addEventListener('submit', event => {
     }
     details.append(fingerprints);
     evidence.append(details);
+    if (!same && !report.identityChanged && proposedCopy.source) {
+      evidence.append(keepReviewedCopyButton(currentFile,proposedCopy));
+    }
     compareResult.append(evidence);
   }
   if (report.identityChanged) compareResult.append(element('p','The name or namespace changed. Check that this is the intended script.'));
@@ -375,6 +378,45 @@ compareForm.addEventListener('submit', event => {
   }
   compareStatus.focus();
 });
+
+function keepReviewedCopyButton(currentFile, proposedCopy) {
+  const actions=element('div','');
+  actions.className='inspect-actions';
+  const keep=element('button','Keep proposed copy inactive');
+  keep.type='button';
+  keep.className='button button-quiet';
+  const result=element('p','');
+  result.setAttribute('role','status');
+  actions.append(keep,result);
+  keep.addEventListener('click',async()=>{
+    const generation=comparisonGeneration;
+    const isCurrent=()=>generation===comparisonGeneration && keep.isConnected &&
+      comparisonFiles.get(currentText)===currentFile && comparisonFiles.get(proposedText)===proposedCopy;
+    keep.disabled=true;
+    result.textContent='Checking the reviewed file again…';
+    try {
+      const snapshot=await previewLibraryFile(proposedCopy.source);
+      if (!isCurrent()) return;
+      if (snapshot.entry.id!==proposedCopy.id || snapshot.entry.size!==proposedCopy.size) {
+        result.textContent='This file changed after review. Choose it again before saving.';
+        return;
+      }
+      const outcome=await saveLocalCopy(snapshot,{preserveId:currentFile.id});
+      if (isCurrent()) result.textContent={
+        saved:'Both copies are saved separately. Nothing was installed or run.',
+        duplicate:'This exact copy is already saved. Nothing was changed.',
+        full:'Your inactive library is full. Download or remove a copy to make room.',
+        'baseline-missing':'The current saved copy is no longer available. Review again before saving.',
+      }[outcome];
+      if (outcome==='saved' && document.getElementById('local-library').open) void renderLocalCopies();
+    } catch {
+      if (isCurrent()) result.textContent='Could not keep this copy. The original file was not changed.';
+    } finally {
+      if (isCurrent()) keep.disabled=false;
+    }
+  });
+  return actions;
+}
 
 const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');

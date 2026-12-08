@@ -137,10 +137,49 @@ async function main() {
     await evidence.getByText('Show file fingerprints',{exact:true}).click();
     const digest = bytes => createHash('sha256').update(bytes).digest('hex');
     assert.deepEqual(await evidence.locator('code').allTextContents(),[digest(original),digest(changedBody)]);
+    const retained = page.locator('#local-library-rows li').filter({hasText:digest(changedBody)});
+    const keep = evidence.getByRole('button',{name:'Keep proposed copy inactive',exact:true});
+    assert.equal(await retained.count(),0,'reviewing cannot save the proposal');
+    await keep.click();
+    await evidence.getByText('Both copies are saved separately. Nothing was installed or run.',{exact:true}).waitFor();
+    await retained.waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),2);
+    const [retainedDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      retained.getByRole('button',{name:'Download copy of Stored example',exact:true}).click()
+    ]);
+    assert.deepEqual(await fs.readFile(await retainedDownload.path()),changedBody);
+    await keep.click();
+    await evidence.getByText('This exact copy is already saved. Nothing was changed.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),2);
+    await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
+    await retained.waitFor({state:'detached'});
+    const otherTab = await context.newPage();
+    await otherTab.goto(prefix+'/workshop.html');
+    await otherTab.getByRole('heading',{name:'Discover',exact:true}).waitFor();
+    await otherTab.evaluate(async id=>{
+      const library=await import('/src/workshop/local-library.mjs');
+      await library.removeLocalCopy(id);
+    },digest(original));
+    await keep.click();
+    await evidence.getByText('The current saved copy is no longer available. Review again before saving.',{exact:true}).waitFor();
+    const savedFiles = await otherTab.evaluate(async ()=>{
+      const library=await import('/src/workshop/local-library.mjs');
+      return library.listLocalCopies();
+    });
+    assert.equal(savedFiles.length,0,'stale comparison never saves an unpaired candidate');
+    await otherTab.evaluate(async bytes=>{
+      const library=await import('/src/workshop/local-library.mjs');
+      await library.saveLocalCopy(await library.previewLibraryFile(new Blob([new Uint8Array(bytes)])));
+    },[...original]);
+    await otherTab.close();
+    await page.bringToFront();
+    console.log('Workshop paired copy: explicit save, exact old and new bytes, deduplication, and refusal after baseline removal.');
     await selectProposed(original);
     await page.getByText('Proposed header loaded. No script was saved or run.',{exact:true}).waitFor();
     await compareDeclarations.click();
     await evidence.getByText('Files are byte-identical.',{exact:true}).waitFor();
+    assert.equal(await keep.count(),0,'no redundant save action for the exact same file');
     const editedHeader = await proposedHeader.inputValue();
     await proposedHeader.fill(editedHeader+'\n');
     await proposedHeader.fill(editedHeader);

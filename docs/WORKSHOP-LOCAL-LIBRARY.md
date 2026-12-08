@@ -21,6 +21,11 @@ counts and SHA-256 fingerprints match, even when the declarations did not
 change. Fingerprints describe the complete files; they do not say which code
 changed, whether a difference is meaningful, or whether the script is safe.
 Editing a header clears its file association rather than comparing stale bytes.
+For a changed file with the same declared identity, **Keep proposed copy
+inactive** adds a separate exact copy without overwriting the saved baseline or
+activating an update. Both versions remain independently downloadable. If the
+baseline was removed in another tab, the comparison cannot save the proposal
+as a paired copy. Ordinary standalone library save remains available.
 
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.
