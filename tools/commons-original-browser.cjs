@@ -32,8 +32,10 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
     });
     const descriptionLink=pageUrl+'#/maplink/0';
     const miniature='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const archived=original.replace('/commons/','/commons/archive/').replace('/'+name,'/20200925203543%21'+name);
+    const history=wikipedia?'<a href="'+archived+'"><img src="'+preview+'" alt="Older revision"></a>':'';
     if(!live)await context.route('https://'+site+'/**',req=>req.request().url()===pageUrl
-      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file">'+player+'</div><a href="'+descriptionLink+'"><img data-full="'+descriptionLink+'" src="'+miniature+'" alt="Map location"></a><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
+      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file">'+player+'</div>'+history+'<a href="'+descriptionLink+'"><img data-full="'+descriptionLink+'" src="'+miniature+'" alt="Map location"></a><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
       :req.abort());
     if(!live)await context.route('https://upload.wikimedia.org/**',req=>req.abort());
     const mediaForge=worker=>{
@@ -69,6 +71,12 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
       if(!live)assert.equal(result.records.some(rec=>rec.url===descriptionLink&&(rec.original||!rec.nonDownloadable)),false,
         'file description and map links cannot become downloadable originals');
 
+      if(wikipedia){
+        const revisions=result.records.filter(rec=>rec.url.startsWith('https://upload.wikimedia.org/wikipedia/commons/archive/'));
+        assert.ok(revisions.length>0,'file history remains discoverable');
+        assert.ok(revisions.every(rec=>rec.commonsRevision&&!rec.original&&!rec.nonDownloadable),
+          'older revisions are downloadable but never labeled current originals');
+      }
       if(kind==='mfgx:getPageState'&&!wikipedia)assert.ok(result.records.some(rec=>rec.url===preview),'individual transcodes must remain discoverable');
     }
     if(live){
@@ -76,7 +84,12 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
       const extensionOrigin=worker.url().split('/').slice(0,3).join('/');
       await panel.goto(extensionOrigin+'/sidepanel.html');
       await source.bringToFront();
-      if(wikipedia)await panel.locator('[data-quick=all]').click();
+      if(wikipedia){
+        await panel.locator('[data-quick=all]').click();
+        const historyCards=panel.locator('.media-card').filter({has:panel.locator('.meta-chip[title="OLDER REVISION"]')});
+        await historyCards.first().waitFor();
+        assert.equal(await historyCards.locator('input[data-select]:checked').count(),0,'older revisions are never automatically selected');
+      }
       const card=panel.locator('.media-card').filter({has:panel.locator('.meta-chip[title="ORIGINAL"]')})
         .filter({hasText:name});
       await card.getByRole('button',{name:'Download',exact:true}).click({timeout:15000});

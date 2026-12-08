@@ -2,6 +2,7 @@
 ## 0.5.47
 
 - Save the full uploaded file from English Wikipedia File pages that explicitly link to a shared Commons original. Local Wikipedia uploads and ordinary article pages are not treated as Commons originals.
+- Older Commons revisions are labeled in All results and excluded from automatic selection in Best content.
 - Save the uploaded MIDI file from Commons rather than the player's Ogg or MP3 rendering.
 
 ## 0.5.46

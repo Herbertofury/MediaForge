@@ -32,6 +32,12 @@
       url.pathname.startsWith('/wikipedia/commons/thumb/')&&!url.username&&!url.password);
   }
 
+  function commonsRevision(raw){
+    const url=safeUrl(raw);
+    return Boolean(url?.origin==='https://upload.wikimedia.org'&&!url.username&&!url.password&&
+      /^\/wikipedia\/commons\/archive\/[\da-f]\/[\da-f]{2}\/\d{14}(?:!|%21)[^/]+$/i.test(url.pathname));
+  }
+
   function commonsOriginal(page, link) {
     const document=safeUrl(page), bytes=safeUrl(link);
     if(!commonsFilePage(page)||
@@ -221,7 +227,7 @@
   function quickFilterPass(rec, mode) {
     const bucket = rec?._class?.bucket || 'content';
     switch (mode) {
-      case 'smart': return Boolean(rec?._class?.likelyContent);
+      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision;
       case 'photos': return rec?.type === 'photo' || rec?.type === 'gif' || rec?.type === 'svg';
       case 'video': return rec?.type === 'video' || rec?.type === 'gif';
       case 'audio': return rec?.type === 'audio';
@@ -238,5 +244,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsFilePage, commonsPreview, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

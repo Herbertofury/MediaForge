@@ -217,6 +217,7 @@
     if (!input) return input;
     const rec = { ...input, provider: input.provider || pageProvider };
     if(Source?.commonsFilePage(rec.url))return {...rec,nonDownloadable:true,streamingPage:true,original:false};
+    if(Source?.commonsRevision(rec.url))return {...rec,original:false,commonsRevision:true};
     const adaptiveKind = Source?.adaptiveSourceKind(rec);
     if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {

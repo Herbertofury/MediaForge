@@ -312,7 +312,7 @@ function describeCard(card,rec){
   const source=(rec.source||rec.sources?.[0]||'page').replace(/^network:/,'');
   const ext=(rec.ext||rec.mime||'').toUpperCase(),size=formatBytes(rec.sizeBytes),pixels=megapixels(rec),detail=quality(rec);
   const bucket=rec._class?.bucket||'',content=Boolean(rec._class?.likelyContent);
-  const values=[title,rec.title||rec._file,size,pixels,ext,source,Boolean(rec.original),rec.provider,bucket,content,detail];
+  const values=[title,rec.title||rec._file,size,pixels,ext,source,Boolean(rec.original),Boolean(rec.commonsRevision),rec.provider,bucket,content,detail];
   const state=cardStates.get(card),key=JSON.stringify(values);
   if(state.description===key)return;
   state.description=key;
@@ -327,6 +327,7 @@ function describeCard(card,rec){
   chips.replaceChildren();
   add(size,'size');add(pixels);add(ext);add(source,'source');
   if(rec.original)add('ORIGINAL');
+  if(rec.commonsRevision)add('OLDER REVISION');
   if(rec.provider&&rec.provider!=='web'&&rec.provider!=='local')add(rec.provider.toUpperCase(),'provider');
   if(bucket&&bucket!=='content')add(Classifier?.bucketLabel?.(bucket)||bucket.toUpperCase(),'class-'+bucket);
   else if(content)add('CONTENT','class-content');

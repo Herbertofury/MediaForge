@@ -110,3 +110,14 @@ test('An English Wikipedia file page can name the shared Commons original, not a
   assert.equal(commonsOriginal(page.replace('/wiki/File:','/wiki/'),upload),null);
   assert.match(directMediaIssue({url:page+'#/maplink/0',type:'photo'}),/description page/);
 });
+
+test('Archive revisions remain accessible in All but are not picked by Best content',()=>{
+  const {commonsRevision,quickFilterPass}=require('../src/media-classifier.js');
+  const archive='https://upload.wikimedia.org/wikipedia/commons/archive/9/97/20200925203543%21Earth.jpg';
+  assert.equal(commonsRevision(archive),true);
+  assert.equal(commonsRevision(archive.replace('upload.wikimedia.org','example.com')),false);
+  assert.equal(commonsRevision(archive.replace('20200925203543%21','')),false);
+  const rec={commonsRevision:true,_class:{likelyContent:true}};
+  assert.equal(quickFilterPass(rec,'smart'),false);
+  assert.equal(quickFilterPass(rec,'all'),true);
+});
