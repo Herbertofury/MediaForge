@@ -19,7 +19,7 @@ ADDON = 'mediaforge-workshop-fixture@example.invalid'
 IMAGE = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S0AAAAASUVORK5CYII=')
 
 
-def temporary_xpi(chromium_zip, xpi, receipt):
+def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None):
     if not re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Chromium\.zip', chromium_zip.name):
         raise ValueError('Expected the held, nonpublic Workshop Chromium test ZIP')
     with ZipFile(chromium_zip) as source:
@@ -27,6 +27,10 @@ def temporary_xpi(chromium_zip, xpi, receipt):
         assert manifest['manifest_version'] == 3
         assert manifest['background']['service_worker'] == 'src/background.js'
         assert 'userScripts' not in manifest['permissions']
+        if candidate_version:
+            if not re.fullmatch(r'\d+\.\d+\.\d+', candidate_version):
+                raise ValueError('Invalid test candidate version')
+            manifest['version'] = candidate_version
         manifest.pop('minimum_chrome_version', None)
         manifest.pop('side_panel', None)
         manifest['permissions'].remove('sidePanel')
@@ -41,7 +45,18 @@ def temporary_xpi(chromium_zip, xpi, receipt):
                 out.writestr(name, payload)
             # Open the real top-level sidebar document, not a different
             # privileged sender and not an exception to its origin checks.
-            out.writestr('firefox-smoke-launch.js', "chrome.runtime.onInstalled.addListener(()=>{void chrome.tabs.create({url:chrome.runtime.getURL('firefox-smoke.html')});void chrome.tabs.create({url:chrome.runtime.getURL('sidepanel.html')});});")
+            out.writestr('firefox-smoke-launch.js', '''
+browser.runtime.onInstalled.addListener(async event=>{
+  const key='mfgx:firefox-upgrade-control';
+  if(event.reason==='install') await browser.storage.local.set({[key]:'initial fixture data',folder:'Firefox proof output'});
+  const data=await browser.storage.local.get([key,'folder']);
+  await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},credentials:'omit',
+    body:JSON.stringify({verified:true,event:event.reason,previous:event.previousVersion??null,
+      version:browser.runtime.getManifest().version,retained:data[key]==='initial fixture data' && data.folder==='Firefox proof output'})});
+  await browser.tabs.create({url:browser.runtime.getURL('firefox-smoke.html')});
+  await browser.tabs.create({url:browser.runtime.getURL('sidepanel.html')});
+});
+'''.replace('RECEIPT',json.dumps(receipt)))
             out.writestr('firefox-smoke.html', '<!doctype html><html><body><script type="module" src="firefox-smoke-run.mjs"></script></body></html>')
             harness = Path(__file__).with_name('workshop-firefox-harness.mjs').read_text(encoding='utf-8')
             out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\n'+harness)
@@ -95,16 +110,23 @@ def qualify(args):
 
     with HTTPServer(('127.0.0.1', 0), Receipt) as receipt_server:
         temporary_xpi(args.chromium_zip, xpi, f'http://127.0.0.1:{receipt_server.server_port}'+token)
+        upgrade = None
+        with ZipFile(xpi) as initial:
+            version = json.loads(initial.read('manifest.json'))['version']
+        if args.verify_upgrade:
+            major,minor,patch=map(int,version.split('.'))
+            upgrade=(args.output/'MediaForge-Workshop-Firefox-Upgrade-Test.xpi',f'{major}.{minor}.{patch+1}')
+            temporary_xpi(args.chromium_zip,upgrade[0],f'http://127.0.0.1:{receipt_server.server_port}'+token,upgrade[1])
         serving = Thread(target=receipt_server.serve_forever, daemon=True)
         serving.start()
         try:
-            return browser_check(args, xpi, replies)
+            return browser_check(args, xpi, replies, version, upgrade)
         finally:
             receipt_server.shutdown()
             serving.join()
 
 
-def browser_check(args, xpi, replies):
+def browser_check(args, xpi, replies, initial_version, upgrade):
     with socket.socket() as reserve:
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
@@ -137,16 +159,28 @@ def browser_check(args, xpi, replies):
             profile = Path(launch['capabilities']['moz:profile']).resolve()
             if not profile.is_relative_to(args.output) or profile == args.output:
                 raise RuntimeError('Expected a new fixture-owned Firefox profile')
-            assert webdriver(base,'POST',session+'/moz/addon/install',{'path':str(xpi),'temporary':True}) == ADDON
-            for _ in range(120):
-                if len(replies)>=2 or any(not result['verified'] for result in replies):
-                    break
-                time.sleep(.1)
-            assert len(replies)==2 and {'verified':True,'settings':True,'catalog':7,'presetRows':3} in replies and {'verified':True,'saved':True,'rejected':True} in replies, replies
+            def install(candidate, version, reason, previous):
+                offset=len(replies)
+                assert webdriver(base,'POST',session+'/moz/addon/install',{'path':str(candidate),'temporary':True}) == ADDON
+                for _ in range(160):
+                    rows=replies[offset:]
+                    if len(rows)>=3 or any(not result['verified'] for result in rows):
+                        break
+                    time.sleep(.1)
+                assert len(rows)==3,rows
+                assert {'verified':True,'settings':True,'catalog':7,'presetRows':3} in rows,rows
+                assert {'verified':True,'saved':True,'rejected':True} in rows,rows
+                assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
+            install(xpi,initial_version,'install',None)
+            if upgrade:
+                install(upgrade[0],upgrade[1],'update',initial_version)
             completed = [item for item in downloads.rglob('*') if item.is_file()]
-            assert len(completed)==1 and completed[0].suffix=='.png' and completed[0].read_bytes()==IMAGE, 'Expected one byte-exact PNG'
+            assert len(completed)==(2 if upgrade else 1) and all(item.parent.name=='Firefox proof output' and item.suffix=='.png' and item.read_bytes()==IMAGE for item in completed), 'Expected byte-exact PNG per candidate'
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
-            print('Firefox direct download: one complete, byte-exact PNG in the chosen test folder; unusable input refused.')
+            print('Firefox direct download: one complete, byte-exact PNG per candidate; unusable input refused.')
+            if upgrade:
+                print(f'Firefox same-ID temporary package upgrade: browser-reported update {initial_version} -> {upgrade[1]}, saved settings retained, and media bytes identical.')
+
         finally:
             try:
                 if session:
@@ -165,6 +199,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('chromium_zip','output','geckodriver','firefox'):
         parser.add_argument(name,type=lambda value:Path(value).resolve())
+    parser.add_argument('--verify-upgrade',action='store_true')
     args = parser.parse_args()
     args.output.mkdir()
     qualify(args)

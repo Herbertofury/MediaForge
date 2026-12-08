@@ -45,5 +45,14 @@ class FirefoxWorkshopCandidate(unittest.TestCase):
                 self.assertIn('firefox-smoke-download.mjs',xpi.namelist())
                 self.assertNotIn('service_worker',candidate['background'])
                 self.assertEqual(candidate['background']['scripts'][-1],'firefox-smoke-launch.js')
+            successor=root/'successor.xpi'
+            temporary_xpi(source,successor,'http://127.0.0.1:1/fixture','0.5.72')
+            with ZipFile(successor) as archive:
+                upgraded=json.loads(archive.read('manifest.json'))
+                self.assertEqual(upgraded['version'],'0.5.72')
+                self.assertEqual(upgraded['browser_specific_settings']['gecko']['id'],ADDON)
+                self.assertEqual(archive.read('src/object.wasm'),opaque)
+            with self.assertRaises(ValueError):
+                temporary_xpi(source,root/'incorrect.xpi','http://127.0.0.1:1/fixture','not-a-version')
             with self.assertRaises(FileExistsError):
                 temporary_xpi(source,target,'http://127.0.0.1:1/fixture')

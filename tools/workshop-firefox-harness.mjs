@@ -8,7 +8,7 @@ async function verify() {
   await load(chrome.runtime.getURL('sidepanel.html'));
   const settings=await new Promise((resolve,reject)=>chrome.runtime.sendMessage({type:'mfgx:getSettings'}, answer=>{
     if(chrome.runtime.lastError){reject(Error(chrome.runtime.lastError.message));return;}
-    resolve(answer?.ok===true && !!answer.settings);
+    resolve(answer?.ok===true && answer.settings?.folder==='Firefox proof output');
   }));
   const link=frame.contentDocument.querySelector('a[href="workshop.html"]');
   if(!settings || !link) throw Error('Sidebar settings or Workshop entry missing');

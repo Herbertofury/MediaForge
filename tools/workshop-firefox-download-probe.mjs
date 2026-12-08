@@ -20,7 +20,7 @@ async function verifyDownload() {
 
 if (window.top===window.self && !window.frameElement) {
   await navigator.locks.request('mfgx-fixture-download-receipt',async()=>{
-    const key='mfgx:firefox-fixture-download-started';
+    const key='mfgx:firefox-fixture-download-started:'+chrome.runtime.getManifest().version;
     if ((await chrome.storage.session.get(key))[key]) return;
     await chrome.storage.session.set({[key]:true});
     const report=await verifyDownload().catch(error=>({verified:false,downloadReason:String(error).slice(0,200)}));
