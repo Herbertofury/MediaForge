@@ -30,6 +30,7 @@ class FirefoxWorkshopCandidate(unittest.TestCase):
             with ZipFile(source,'x') as archive:
                 archive.writestr('manifest.json',json.dumps(manifest))
                 archive.writestr('src/object.wasm',opaque)
+                archive.writestr('sidepanel.html','<!doctype html><body>original panel</body>')
             temporary_xpi(source,target,'http://127.0.0.1:1/fixture')
             with ZipFile(target) as xpi:
                 candidate = json.loads(xpi.read('manifest.json'))
@@ -38,6 +39,10 @@ class FirefoxWorkshopCandidate(unittest.TestCase):
                 self.assertEqual(candidate['browser_specific_settings']['gecko']['id'],ADDON)
                 self.assertEqual(candidate['host_permissions'],manifest['host_permissions'])
                 self.assertEqual(xpi.read('src/object.wasm'),opaque)
+                panel=xpi.read('sidepanel.html')
+                self.assertIn(b'original panel',panel)
+                self.assertIn(b'firefox-smoke-download.mjs',panel)
+                self.assertIn('firefox-smoke-download.mjs',xpi.namelist())
                 self.assertNotIn('service_worker',candidate['background'])
                 self.assertEqual(candidate['background']['scripts'][-1],'firefox-smoke-launch.js')
             with self.assertRaises(FileExistsError):
