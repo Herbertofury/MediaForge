@@ -1,0 +1,129 @@
+'use strict';
+
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const http=require('node:http');
+const {execFileSync}=require('node:child_process');
+const {chromium}=require('playwright');
+
+(async()=>{
+  const parent=path.resolve(process.env.MFGX_TEMP_ROOT||os.tmpdir());
+  const temp=await fs.mkdtemp(path.join(parent,'mfgx-clear-hls-'));
+  let context,server;
+  try {
+    const ff=process.env.MFGX_FFMPEG||'ffmpeg';
+    const probe=process.env.MFGX_FFPROBE||'ffprobe';
+    execFileSync(ff,['-v','error','-f','lavfi','-i','testsrc2=size=1280x720:rate=120:duration=2',
+      '-f','lavfi','-i','sine=frequency=587:sample_rate=48000:duration=2','-c:v','libx264','-preset','veryfast',
+      '-pix_fmt','yuv420p','-g','120','-sc_threshold','0','-threads','2','-c:a','aac','-b:a','96k',
+      '-hls_time','1','-hls_playlist_type','vod','-hls_segment_type','fmp4','-hls_fmp4_init_filename','init.mp4',
+      '-hls_segment_filename','part%d.m4s','selected.m3u8'],{cwd:temp,stdio:'pipe',timeout:30000});
+    const selected=await fs.readFile(path.join(temp,'selected.m3u8'),'utf8');
+    const init=await fs.readFile(path.join(temp,'init.mp4'));
+    const childAssets=new Map();
+    for(const name of (await fs.readdir(temp)).filter(name=>/^part\d+\.m4s$/.test(name)).sort())
+      childAssets.set('/'+name,await fs.readFile(path.join(temp,name)));
+    assert.equal(childAssets.size,2);
+    const original=Buffer.concat([init,...childAssets.values()]);
+    const codec='CODECS="avc1.64002a,mp4a.40.2"';
+    const master=Buffer.from('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=320x180,FRAME-RATE=30,'+codec+
+      '\npreview.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x720,FRAME-RATE=120,'+codec+'\nselected.m3u8\n');
+    const hits=[];
+    const data=new Map([
+      ['/good.m3u8',master], ['/selected.m3u8',Buffer.from(selected)], ['/init.mp4',init],...childAssets,
+      ['/locked.m3u8',Buffer.from(selected.replace('#EXTINF:','#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:'))],
+      ['/short.m3u8',Buffer.from(selected.replace('part0.m4s','short.m4s'))],
+      ['/offsite.m3u8',Buffer.from(selected.replace('part0.m4s','https://example.invalid/must-not-request.m4s'))],
+      ['/cancel.m3u8',Buffer.from(selected.replace('part0.m4s','hold.m4s'))],
+      ['/refused.m3u8',Buffer.from(selected.replace('part0.m4s','refused.m4s'))],
+    ]);
+    server=http.createServer((req,res)=>{
+      const name=new URL(req.url,'http://localhost').pathname;
+      if(name.startsWith('/page-')){
+        const key=name.slice(6);
+        return res.writeHead(200,{'Content-Type':'text/html'}).end(
+          '<!doctype html><title>Stream fixture: '+key+'</title><main><video width="300" height="150" preload="none" src="/'+key+'.m3u8"></video></main>');
+      }
+      if(name==='/favicon.ico')return res.writeHead(404).end();
+      hits.push([name,req.headers.cookie||'',req.headers.referer||'']);
+      if(name==='/refused.m4s')return res.writeHead(403,{'Content-Length':0}).end();
+      if(name==='/short.m4s')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':16,'Connection':'close'}).end('short');
+      if(name==='/hold.m4s')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':100}).write('waiting');
+      const b=data.get(name);
+      if(!b)return res.writeHead(404).end();
+      return res.writeHead(200,{'Content-Type':name.endsWith('.m3u8')?'application/vnd.apple.mpegurl':'video/mp4','Content-Length':b.length,'Cache-Control':'no-store'}).end(b);
+    });
+    await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+    const origin='http://127.0.0.1:'+server.address().port;
+    const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
+    context=await chromium.launchPersistentContext(path.join(temp,'profile'),{
+      channel:'chromium',headless:true,executablePath:process.env.CHROMIUM||undefined,
+      ignoreDefaultArgs:['--disable-extensions'],acceptDownloads:true,downloadsPath:path.join(temp,'downloads'),
+      args:['--disable-extensions-except='+extension,'--load-extension='+extension],
+    });
+    const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:18000});
+    const ext=worker.url().split('/').slice(0,3).join('/');
+    const source=await context.newPage();
+    const cdp=await context.newCDPSession(source);
+    await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.join(temp,'downloads')});
+    await context.addCookies([{name:'fixture_session',value:'must-not-be-sent',url:origin}]);
+    const panel=await context.newPage();
+    await panel.goto(ext+'/sidepanel.html');
+    const status=panel.locator('#streamStatus');
+    for(const [key,message,want] of [
+      ['good',/Stream MP4 saved.*1280x720 at 120 fps/,['/good.m3u8','/selected.m3u8','/init.mp4','/part0.m4s','/part1.m4s']],
+      ['locked',/outside the supported clear MP4/,['/locked.m3u8']],
+      ['short',/stream could not be read|response was incomplete|before its declared length/i,['/short.m3u8','/init.mp4','/short.m4s']],
+      ['offsite',/outside the original site/,['/offsite.m3u8']],
+      ['refused',/site refused or limited/,['/refused.m3u8','/init.mp4','/refused.m4s']],
+    ]){
+      await source.goto(origin+'/page-'+key);
+      await source.bringToFront();
+      const card=panel.locator('.media-card').filter({hasText:key+'.m3u8'});
+      const button=card.getByRole('button',{name:'Save stream MP4',exact:true});
+      await button.waitFor({timeout:10000});
+      hits.length=0;
+      await button.click();
+      await panel.waitForFunction(regex=>new RegExp(regex,'i').test(document.querySelector('#streamStatus')?.textContent),message.source,{timeout:18000});
+      assert.match(await status.textContent(),message,key);
+      assert.deepEqual(hits.map(x=>x[0]),want,key);
+      assert.ok(hits.every(([,cookie,referer])=>!cookie&&!referer),JSON.stringify(hits));
+      const list=await worker.evaluate(()=>chrome.downloads.search({}));
+      assert.equal(list.length,1,'only the verified positive stream may create a download');
+      if(key==='good'){
+        const saved=list[0];assert.equal(saved.state,'complete');assert.equal(saved.fileSize,original.length);
+        let contents;
+        for(let i=0;i<40;i++){
+          try{contents=await fs.readFile(saved.filename);break;}catch(e){if(e.code!=='ENOENT')throw e;}
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        assert.deepEqual(contents,original,'verify complete original bytes from disk');
+        const result=JSON.parse(execFileSync(probe,['-v','error','-count_frames','-show_streams','-of','json',saved.filename],{timeout:30000}));
+        const video=result.streams.find(s=>s.codec_type==='video');
+        assert.deepEqual([video?.width,video?.height,video?.avg_frame_rate,+video?.nb_read_frames],[1280,720,'120/1',240]);
+        assert.ok(result.streams.some(s=>s.codec_type==='audio'&&s.codec_name==='aac'&&+s.nb_read_frames>0));
+      }
+    }
+    await source.goto(origin+'/page-cancel');
+    await source.bringToFront();
+    const button=panel.locator('.media-card').filter({hasText:'cancel.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+    await button.waitFor({timeout:10000});
+    hits.length=0;
+    await button.click();
+    for(let tries=0;tries<100&&!hits.some(([name])=>name==='/hold.m4s');tries++)
+      await new Promise(resolve=>setTimeout(resolve,50));
+    assert.ok(hits.some(([name])=>name==='/hold.m4s'));
+    await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
+    await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
+    assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
+    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
+    console.log(JSON.stringify({oneClickVerified:true,originalBytes:original.length,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:4,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false}));
+  }finally{
+    await context?.close();
+    if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+    assert.equal(path.dirname(await fs.realpath(temp)),await fs.realpath(parent));
+    await fs.rm(temp,{recursive:true,force:true});
+  }
+})().catch(error=>{console.error(error);process.exitCode=1;});

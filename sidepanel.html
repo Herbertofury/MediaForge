@@ -141,6 +141,11 @@
       </button>
     </section>
 
+    <section id="streamReceipt" class="download-receipt" aria-label="Stream download" hidden>
+      <div id="streamStatus" role="status" aria-live="polite"></div>
+      <button id="stopStream" type="button" class="text-btn" hidden>Cancel stream</button>
+    </section>
+
     <section id="downloadReceipt" class="download-receipt" aria-label="Latest download batch" hidden>
       <div>
         <strong>Latest download batch</strong>
@@ -204,6 +209,7 @@
   </main>
   <script src="src/media-classifier.js"></script>
   <script src="src/x-media.js"></script>
+  <script src="src/clear-hls.js"></script>
   <script src="sidepanel.js"></script>
 </body>
 </html>

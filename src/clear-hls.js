@@ -1,0 +1,219 @@
+'use strict';
+
+(function init(root) {
+  const MAX = 64 * 1024 * 1024;
+  const META = 2 * 1024 * 1024;
+  const LIMIT = 384;
+  const UNSUPPORTED = 'This playlist is outside the supported clear MP4 format. Nothing was saved.';
+  const fail = reason => { throw new Error(reason || UNSUPPORTED); };
+
+  function source(raw, page) {
+    if (typeof raw !== 'string' || raw.length > 4096) fail();
+    const url = new URL(raw);
+    const approved = new URL(page);
+    if (url.origin !== approved.origin || url.username || url.password || url.hash ||
+        !(url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1','[::1]'].includes(url.hostname))) ||
+        !/\.m3u8$/i.test(url.pathname)) fail('Only a playlist from the open page’s own origin can be saved here.');
+    return url;
+  }
+
+  function child(raw, anchor) {
+    if (!raw || raw.length > 1024 || /[\x00-\x20\x7f\\]/.test(raw)) fail();
+    const url = new URL(raw, anchor);
+    if (url.origin !== anchor.origin || url.username || url.password || url.hash) fail('The playlist points outside the original site.');
+    return url;
+  }
+
+  function lines(text) {
+    if (text.length > 256 * 1024 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) fail();
+    const rows = text.split(/\r?\n/).filter(Boolean);
+    if (rows.shift() !== '#EXTM3U' || rows.length > 2 * LIMIT + 32) fail();
+    return rows;
+  }
+
+  function attrs(value) {
+    const result = new Map();
+    const re = /([A-Z0-9-]+)=("[^"\r\n]*"|[^",\s]+)(,|$)/gy;
+    let offset = 0;
+    for (let part; (part = re.exec(value));) {
+      const [, key, raw, delimiter] = part;
+      if (result.has(key) || (delimiter && re.lastIndex === value.length)) fail();
+      result.set(key, raw.startsWith('"') ? raw.slice(1,-1) : raw);
+      offset = re.lastIndex;
+    }
+    if (!result.size || offset !== value.length) fail();
+    return result;
+  }
+
+  function master(rows, at) {
+    const choices = [];
+    let current = null;
+    const seen = new Set();
+    for (const row of rows) {
+      if (row.startsWith('#EXT-X-STREAM-INF:') && !current) {
+        const a = attrs(row.slice(18));
+        if ([...a.keys()].some(k => !['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE'].includes(k))) fail();
+        const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
+        const fps = a.get('FRAME-RATE') || '';
+        const bandwidth = a.get('BANDWIDTH') || '';
+        const codecs = a.get('CODECS') || '';
+        if (!size || !/^\d{1,3}(\.\d{1,3})?$/.test(fps) || +fps < 1 || +fps > 480 ||
+            !/^[1-9]\d{0,9}$/.test(bandwidth) || !/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(codecs)) fail();
+        const width = +size[1], height = +size[2];
+        if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
+        current = {width,height,fps:+fps,bandwidth:+bandwidth};
+      } else if (!row.startsWith('#') && current) {
+        const url = child(row, at);
+        if (seen.has(url.href) || choices.length >= 20) fail();
+        seen.add(url.href);
+        choices.push({...current,url});
+        current = null;
+      } else if (current || !/^#EXT-X-(?:VERSION:[1-7]|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
+    }
+    if (current || !choices.length) fail();
+    return choices.sort((a,b) => b.width*b.height-a.width*a.height || b.fps-a.fps || b.bandwidth-a.bandwidth)[0];
+  }
+
+  function media(rows, at) {
+    let init, target, version, duration = false, total = 0;
+    const segments = [];
+    const known = new Set();
+    if (rows.pop() !== '#EXT-X-ENDLIST') fail('Only finished on-demand playlists are supported.');
+    for (const row of rows) {
+      // Stop on unsupported declarations rather than guessing at an alternate.
+      if (row.startsWith('#EXT-X-MAP:') && !init && !duration) {
+        const a = attrs(row.slice(11));
+        if (a.size !== 1 || !a.has('URI')) fail();
+        init = child(a.get('URI'), at);
+      } else if (row.startsWith('#EXTINF:') && init && !duration) {
+        const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,6})?),[^\r\n]{0,160}$/.exec(row);
+        if (!length || +length[1] <= 0 || +length[1] > 120) fail();
+        duration = true;
+        total += +length[1];
+      } else if (duration && !row.startsWith('#')) {
+        const url = child(row, at);
+        if (known.has(url.href) || init.href === url.href || segments.length >= LIMIT || total > 1800) fail();
+        known.add(url.href);
+        segments.push(url);
+        duration = false;
+      } else if (!duration && !init && /^#EXT-X-VERSION:[6-7]$/.test(row) && !version) {
+        version = true;
+      } else if (!duration && !init && /^#EXT-X-TARGETDURATION:[1-9]\d{0,2}$/.test(row) && !target) {
+        target = true;
+      } else if (duration || init || !/^#EXT-X-(?:MEDIA-SEQUENCE:\d{1,12}|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
+    }
+    if (duration || !init || !segments.length || !version || !target) fail();
+    return {init,segments};
+  }
+
+  const label = (buf, at) => String.fromCharCode(...buf.subarray(at,at+4));
+  const metadataHasProtection = (bytes, start, end, view) => {
+    const fourcc = new Set([0x70737368,0x73696e66,0x74656e63,0x656e6376,0x656e6361,0x73656e63,0x7361697a,0x7361696f]);
+    for (let i=start; i+4<=end; i++) if (fourcc.has(view.getUint32(i))) return true;
+    return false;
+  };
+
+  function checkPart(bytes, init) {
+    const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    function boxes(start,end,visitor) {
+      for (let i=start; i<end;) {
+        if (end-i<8) fail('An MP4 fragment ended before its box header.');
+        const size = view.getUint32(i);
+        const type = label(bytes,i+4);
+        const header = size===1 ? 16 : 8;
+        if (end-i<header) fail();
+        const span = size===1 ? Number(view.getBigUint64(i+8)) : size;
+        if (!Number.isSafeInteger(span) || span<header || span>end-i) fail('An MP4 fragment is incomplete.');
+        visitor(type,i+header,i+span);
+        i += span;
+      }
+    }
+    let pending = false, done = false;
+    const kinds = new Set();
+    boxes(0,bytes.length,(type,start,end) => {
+      if (type === 'pssh') fail('Protected streams are not supported.');
+      if (init) {
+        if (type==='ftyp' && !pending && !done && end-start>=8) pending = true;
+        else if (type==='moov' && pending && !done && end-start<=META) {
+          if (metadataHasProtection(bytes,start,end,view)) fail('Protected streams are not supported.');
+          boxes(start,end,(t,a,b) => {
+            if (t==='trak') boxes(a,b,(u,c,d) => {
+              if (u==='mdia') boxes(c,d,(v,e,f) => {
+                if (v==='hdlr' && f-e>=12) kinds.add(label(bytes,e+8));
+              });
+            });
+          });
+          done = true;
+        } else if (!['free','skip'].includes(type)) fail();
+      } else {
+        if (type==='moof' && !pending && end-start>0 && end-start<=META) {
+          if (metadataHasProtection(bytes,start,end,view)) fail('Protected streams are not supported.');
+          pending = true;
+        } else if (type==='mdat' && pending && end-start>0) {
+          pending = false; done = true;
+        } else if (pending || !['free','skip','styp','sidx','emsg','prft'].includes(type)) fail();
+      }
+    });
+    if (!done || (init ? !kinds.has('vide') || !kinds.has('soun') : pending)) fail();
+  }
+
+  async function exact(url, max, signal, request) {
+    const response = await request(url.href,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal});
+    const count = response.headers.get('Content-Length') || '';
+    const encoding = response.headers.get('Content-Encoding') || 'identity';
+    if (response.status !== 200 || !/^[1-9]\d{0,8}$/.test(count) || +count>max ||
+        encoding.toLowerCase()!=='identity' || response.headers.has('Content-Range') || !response.body) {
+      await response.body?.cancel().catch(()=>{});
+      if ([401,403,429].includes(response.status)) fail('The site refused or limited the download. Nothing was saved.');
+      fail('The stream response was incomplete or too large. Nothing was saved.');
+    }
+    const reader = response.body.getReader();
+    const out = new Uint8Array(+count);
+    let pos = 0;
+    try {
+      for (;;) {
+        const {value,done} = await reader.read();
+        if (done) break;
+        if (pos+value.byteLength>out.length) fail('The stream exceeded its declared length.');
+        out.set(value,pos);
+        pos += value.byteLength;
+      }
+      if (pos!==out.length) fail('The stream ended before its declared length.');
+      return out;
+    } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
+  }
+
+  async function assemble(raw, page, {signal, request=fetch, progress=()=>{}}={}) {
+    const controller = new AbortController();
+    const remove = () => controller.abort();
+    if (signal?.aborted) controller.abort();
+    signal?.addEventListener('abort',remove,{once:true});
+    const timeout = setTimeout(remove,120000);
+    const load = (url,max) => exact(url,max,controller.signal,request);
+    const decode = bytes => lines(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+    try {
+      const url = source(raw,page);
+      const top = decode(await load(url,256*1024));
+      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url) : null;
+      const at = choice?.url || url;
+      const plan = media(choice ? decode(await load(at,256*1024)) : top,at);
+      const init = await load(plan.init,META);
+      checkPart(init,true);
+      const parts = [init];
+      let size = init.length;
+      for (const segment of plan.segments) {
+        const bytes = await load(segment,Math.min(16*1024*1024,MAX-size));
+        checkPart(bytes,false);
+        parts.push(bytes);
+        size += bytes.length;
+        progress(parts.length-1,plan.segments.length);
+      }
+      controller.signal.throwIfAborted();
+      return {blob:new Blob(parts,{type:'video/mp4'}),segments:plan.segments.length,
+        quality:choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null};
+    } finally { clearTimeout(timeout); signal?.removeEventListener('abort',remove); }
+  }
+  const api = Object.freeze({source,assemble});
+  if (typeof module === 'object' && module.exports) module.exports = api;
+  root.MediaForgeClearHls = api;
+})(globalThis);

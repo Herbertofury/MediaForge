@@ -239,3 +239,14 @@ MediaForge GX is MIT-licensed. Third-party portions retain their original notice
 ## Competing apps and differentiation
 
 [Source-linked comparison and evaluation backlog](COMPETITORS.md) records comparable tools, opportunities to test, evidence requirements and dated review status. Planned differentiation is not a claim of measured superiority.
+
+### Save a clear HLS stream
+
+When a page exposes an explicit playlist on its own origin, **Save stream MP4**
+appears in the sidebar. The first supported shape is on-demand fragmented MP4
+with H.264 and in-band AAC, within 64 MiB. Keep the sidebar open until the browser
+confirms the save; cancel before saving to stop the transfer. No media is
+re-encoded, cookies are not forwarded, and the extension does not retry with a
+lower rendition. Protected, separate-audio, live, DASH, redirected, and incomplete
+inputs are not interchangeable with this path. For the supported playlist
+structure, see [HTTP Live Streaming (RFC 8216)](https://www.rfc-editor.org/rfc/rfc8216.html).
