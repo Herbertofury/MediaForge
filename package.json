@@ -1,6 +1,6 @@
 {
   "name": "mediaforge-gx",
-  "version": "0.5.37",
+  "version": "0.5.38",
   "private": true,
   "description": "Opera GX/Chromium media toolkit with cooperative deep scanning, virtualized bulk media UI, best-quality X downloads, smart content filtering, long-video-safe high-fidelity GIF export, streaming-provider awareness, ZIP export, and Picviewer-style viewing.",
   "scripts": {

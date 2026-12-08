@@ -529,3 +529,37 @@ test('accept bounded grouped constraints emitted by older FFmpeg HEVC masters',a
     assert.deepEqual(refused.hits,['/best.m3u8']);
   }
 });
+
+
+test('HEVC HDR needs matching container color metadata with no rendition downgrade',async()=>{
+  const hvc=Buffer.alloc(23);hvc[0]=1;
+  const sound=box('mp4a',Buffer.alloc(28),box('esds',Buffer.alloc(4)));
+  const track=(role,entry)=>box('trak',box('mdia',box('hdlr',Buffer.alloc(8),Buffer.from(role)),
+    box('minf',box('stbl',box('stsd',Buffer.from('0000000000000001','hex'),entry)))));
+  function start(transfer,primary=9){
+    const colr=Buffer.from('6e636c7800090010000900','hex');
+    colr.writeUInt16BE(primary,4);colr.writeUInt16BE(transfer,6);
+    return Buffer.concat([box('ftyp',Buffer.from('isomtest')),box('moov',
+      track('vide',box('hvc1',Buffer.alloc(78),box('hvcC',hvc),box('colr',colr))),track('soun',sound))]);
+  }
+  const codec='CODECS="hvc1.2.4.L60.90,mp4a.40.2"';
+  const top=(range,protect='NONE')=>'#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=380000,RESOLUTION=320x180,FRAME-RATE=24,VIDEO-RANGE='+range+',HDCP-LEVEL='+protect+','+codec+'\nselected.m3u8';
+  for(const [range,transfer] of [['PQ',16],['HLG',18]]){
+    const bytes=start(transfer);
+    const options=fixture({'/best.m3u8':top(range),'/selected.m3u8':media,'/init.mp4':bytes});
+    const accepted=await hls.assemble(main,root+'/watch',{request:options.request});
+    assert.deepEqual(accepted.quality,{width:320,height:180,fps:24,videoRange:range});
+    assert.deepEqual(Buffer.from(await accepted.blob.arrayBuffer()),Buffer.concat([bytes,sample]));
+    for(const invalid of [start(1),start(transfer,1),start(transfer===16?18:16)]){
+      const refused=fixture({'/best.m3u8':top(range),'/selected.m3u8':media,'/init.mp4':invalid});
+      await assert.rejects(hls.assemble(main,root+'/watch',{request:refused.request}),/color metadata/i);
+      assert.deepEqual(refused.hits,['/best.m3u8','/selected.m3u8','/init.mp4']);
+    }
+  }
+  const protectedMaster=fixture({'/best.m3u8':top('PQ','TYPE-1')});
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:protectedMaster.request}));
+  assert.deepEqual(protectedMaster.hits,['/best.m3u8']);
+  const tie=fixture({'/best.m3u8':top('PQ')+'\n'+top('SDR').split('\n').slice(2).join('\n').replace('selected.m3u8','other.m3u8')});
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:tie.request}),/color range|video ranges/i);
+  assert.deepEqual(tie.hits,['/best.m3u8']);
+});

@@ -72,27 +72,40 @@ const {chromium}=require('playwright');
     // Genuine clear AV1 and HEVC with in-band AAC. These do not use the
     // H.264/AAC split muxer. Keep the container bytes and decode the result.
     const inband=[];
-    for(const [codec,encoder] of [
+    const x265=['libx265','-preset','ultrafast','-x265-params',
+      'log-level=error:pools=2:keyint=24:min-keyint=24:scenecut=0','-tag:v','hvc1'];
+    for(const [name,encoder,range,trc,id] of [
       ['av1',['libaom-av1','-cpu-used','8','-g','24']],
-      ['hevc',['libx265','-preset','ultrafast','-x265-params','log-level=error:pools=2:keyint=24:min-keyint=24:scenecut=0','-tag:v','hvc1']],
+      ['hevc',x265],
+      ['hevc-pq',x265,'PQ','smpte2084',16],
+      ['hevc-hlg',x265,'HLG','arib-std-b67',18],
     ]){
-      execFileSync(ff,['-v','error','-f','lavfi','-i','testsrc2=size=320x180:rate=24:duration=2',
+      const colors=range?[ '-pix_fmt','yuv420p10le','-colorspace','bt2020nc','-color_primaries','bt2020','-color_trc',trc,
+        '-bsf:v','hevc_metadata=colour_primaries=9:transfer_characteristics='+id+':matrix_coefficients=9',
+        '-hls_segment_options','movflags=+write_colr']: [];
+      const input='testsrc2=size=320x180:rate=24:duration=2'+(range?
+        ',format=yuv420p10le,setparams=range=limited:color_primaries=bt2020:color_trc='+trc+':colorspace=bt2020nc':'');
+      execFileSync(ff,['-v','error','-f','lavfi','-i',input,
         '-f','lavfi','-i','sine=frequency=660:sample_rate=48000:duration=2','-c:v',...encoder,
         '-threads','2','-b:v','260k','-c:a','aac','-b:a','96k',
-        '-hls_time','1','-hls_playlist_type','vod','-hls_segment_type','fmp4','-hls_flags','single_file',
-        '-hls_segment_filename',codec+'-source.mp4','-master_pl_name',codec+'-top.m3u8',codec+'-child.m3u8'],
+        '-hls_time','1','-hls_playlist_type','vod','-hls_segment_type','fmp4','-hls_flags','single_file',...colors,
+        '-hls_segment_filename',name+'-source.mp4','-master_pl_name',name+'-top.m3u8',name+'-child.m3u8'],
         {cwd:temp,stdio:'pipe',timeout:30000});
-      const file=await fs.readFile(path.join(temp,codec+'-source.mp4'));
-      const child=await fs.readFile(path.join(temp,codec+'-child.m3u8'));
-      const top=codec==='hevc'?await fs.readFile(path.join(temp,codec+'-top.m3u8')):
+      const file=await fs.readFile(path.join(temp,name+'-source.mp4'));
+      const child=await fs.readFile(path.join(temp,name+'-child.m3u8'));
+      let top=name.startsWith('hevc')?await fs.readFile(path.join(temp,name+'-top.m3u8')):
         Buffer.from('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=380000,RESOLUTION=320x180\nav1-child.m3u8\n');
-      if(codec==='hevc')assert.match(top.toString(),/CODECS="hvc1\..+,mp4a\.40\.2"/);
-      inband.push({codec,file,child,top});
+      if(name.startsWith('hevc'))assert.match(top.toString(),/CODECS="hvc1\..+,mp4a\.40\.2"/);
+      if(range){
+        const text=top.toString().replace(/,VIDEO-RANGE=[^,\r\n]+/,'').replace('CODECS=','VIDEO-RANGE='+range+',CODECS=');
+        top=Buffer.from(text);
+      }
+      inband.push({name,codec:name.startsWith('hevc')?'hevc':name,file,child,top,range,trc});
     }
     const hits=[];
     const data=new Map([
-      ...inband.flatMap(({codec,file,child,top})=>[['/'+codec+'-source.mp4',file],
-        ['/'+codec+'-child.m3u8',child],['/'+codec+'-top.m3u8',top]]),
+      ...inband.flatMap(({name,file,child,top})=>[['/'+name+'-source.mp4',file],
+        ['/'+name+'-child.m3u8',child],['/'+name+'-top.m3u8',top]]),
       ['/ranged.m3u8',Buffer.from(rangeRows.join('\n'))],
       ['/master-no-fps.m3u8',Buffer.from(master.toString('utf8').replace('FRAME-RATE=120,','').replace('selected.m3u8','ranged.m3u8'))],
       ['/whole-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole.mp4'))],
@@ -312,31 +325,31 @@ const {chromium}=require('playwright');
       assert.deepEqual(left,[]);
     }
     const originalCodecProofs=[];
-    for(const {codec,file,top} of inband){
-      await source.goto(origin+'/page-'+codec+'-top');
+    for(const {name,codec,file,top,range,trc} of inband){
+      await source.goto(origin+'/page-'+name+'-top');
       await source.bringToFront();
-      const action=panel.locator('.media-card').filter({hasText:codec+'-top.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+      const action=panel.locator('.media-card').filter({hasText:name+'-top.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
       await action.waitFor({timeout:10000});
       const before=(await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id);
       hits.length=0;
       await action.click();
-      const topPath='/'+codec+'-top.m3u8';
+      const topPath='/'+name+'-top.m3u8';
       for(let tries=0;tries<150&&!hits.some(([name])=>name===topPath);tries++)
         await new Promise(resolve=>setTimeout(resolve,50));
       assert.ok(hits.some(([name])=>name===topPath),codec+' did not request its own playlist');
       const fps=/(?:^|,)FRAME-RATE=(\d+(?:\.\d+)?)(?:[\r\n,]|$)/m.exec(top.toString());
-      const expected='Stream MP4 saved  /  320x180'+(fps?' at '+Number(fps[1])+' fps.':' (frame rate not reported).');
+      const expected='Stream MP4 saved  /  320x180'+(fps?' at '+Number(fps[1])+' fps':' (frame rate not reported)')+(range?' / HDR '+range:'')+'.';
       try {
         await panel.waitForFunction(value=>document.querySelector('#streamStatus').textContent===value,
           expected,{timeout:18000});
       } catch(error) {
-        throw new Error(codec+' stream diagnostic: expected '+expected+'; status '+await status.textContent()+
+        throw new Error(name+' stream diagnostic: expected '+expected+'; status '+await status.textContent()+
           '; observed paths '+JSON.stringify(hits.map(([name])=>name))+'; authored manifest '+ JSON.stringify(top.toString()),
           {cause:error});
       }
       const saved=(await worker.evaluate(()=>chrome.downloads.search({state:'complete'}))).find(x=>!before.includes(x.id));
       assert.ok(saved?.filename);
-      assert.deepEqual(hits.map(x=>x[0]),['/'+codec+'-top.m3u8','/'+codec+'-child.m3u8','/'+codec+'-source.mp4']);
+      assert.deepEqual(hits.map(x=>x[0]),['/'+name+'-top.m3u8','/'+name+'-child.m3u8','/'+name+'-source.mp4']);
       assert.ok(hits.every(([,cookie,referer])=>!cookie&&!referer));
       for(let i=0;i<40;i++){
         try{await fs.stat(saved.filename);break;}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -347,7 +360,9 @@ const {chromium}=require('playwright');
       const video=streams.find(s=>s.codec_name===codec), audio=streams.find(s=>s.codec_name==='aac');
       assert.equal(+video.nb_read_frames,48);
       assert.ok(+audio.nb_read_frames>0);
-      originalCodecProofs.push({codec,bytes:file.length,frames:+video.nb_read_frames,audioFrames:+audio.nb_read_frames});
+      if(range)assert.deepEqual([video.pix_fmt,video.color_primaries,video.color_transfer,video.color_space],
+        ['yuv420p10le','bt2020',trc,'bt2020nc']);
+      originalCodecProofs.push({name,codec,bytes:file.length,frames:+video.nb_read_frames,audioFrames:+audio.nb_read_frames,range});
     }
     await source.goto(origin+'/page-cancel');
     await source.bringToFront();
@@ -361,7 +376,7 @@ const {chromium}=require('playwright');
     await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
     await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
     assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
-    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,6);
+    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,8);
     let largeBytes=null;
     if(large){
       const stage=async()=>panel.evaluate(async()=>{
@@ -386,7 +401,7 @@ const {chromium}=require('playwright');
       await button.click();
       await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent==='Stream MP4 saved.',null,{timeout:45000});
       const rows=await worker.evaluate(()=>chrome.downloads.search({state:'complete'}));
-      assert.equal(rows.length,7);
+      assert.equal(rows.length,9);
       const saved=rows.find(r=>r.fileSize>64*1024*1024);
       assert.equal(saved?.fileSize,largeExpected.total);
       assert.deepEqual(hits.map(x=>x[0]),['/large.m3u8','/large-init.mp4',...largeParts.keys()]);

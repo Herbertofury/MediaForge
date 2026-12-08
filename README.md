@@ -13,7 +13,8 @@ to choose the filename and destination just for that download. MediaForge
 retains the encoded video and audio without re-encoding. Separate H.264/AAC
 fragmented MP4 tracks are supported when the matching audio is unambiguous.
 The in-band path can also preserve supported AV1 and HEVC variants, and verifies the
-actual track descriptions when the playlist does not declare codecs.
+actual track descriptions when the playlist does not declare codecs. Supported
+clear in-band PQ and HLG are copied as-is after verifying MP4 color metadata.
 A uniquely highest-resolution stream can be saved without a declared frame rate;
 MediaForge reports that the frame rate is unknown and does not guess at an
 equal-resolution tie. The disk-backed split path accepts up to 128 MiB of input where browser
