@@ -141,7 +141,10 @@ function searchMatcher(raw) {
   if (!q) return () => true;
   const m=q.match(/^\/(.*)\/([gimsuy]*)$/);
   if (m) {
-    try { const re=new RegExp(m[1],m[2]); return (rec)=>re.test(recordHaystack(rec)); }
+    try {
+      const re=new RegExp(m[1],m[2]);
+      return (rec)=>{re.lastIndex=0;return re.test(recordHaystack(rec));};
+    }
     catch (_) {}
   }
   const tokens=q.toLowerCase().split(/\s+/).filter(Boolean);

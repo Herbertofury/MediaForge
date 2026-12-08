@@ -94,8 +94,19 @@ const tenth=n=>Math.round(n*10)/10;
     results.push({ms:performance.now()-t,length:visibleRecords.length,mounted:list.querySelectorAll('.media-card').length,
       first:visibleRecords[0]?.filename,last:visibleRecords.at(-1)?.filename,narrow,keptSelection:selected.has(chosen)});
    }
-   return {seed,results};
+   const global=/^sample-/g, sticky=/^sample-/y;
+   const terms=[global,sticky,global].map(re=>{
+    document.querySelector('#searchInput').value=re.toString();
+    render();
+    return visibleRecords.length;
+   });
+   const pair=[{url:'a',width:0},{url:'b',width:12},{url:'c',width:12},{url:'d',width:0}];
+   document.querySelector('#sortSelect').value='width-desc';
+   const tieOrder=sortRecords([...pair]).map(rec=>rec.url);
+   return {seed,results,terms,tieOrder};
   },{origin,count:COUNT,iterations:ITERATIONS});
+  assert.deepEqual(metrics.terms,[COUNT,COUNT,COUNT],'global and sticky search match each card independently');
+  assert.deepEqual(metrics.tieOrder,['b','c','a','d'],'sort ties stay stable and missing widths remain last');
   for(const row of metrics.results){
    assert.equal(row.length,row.narrow?COUNT/10:COUNT);
    assert.equal(row.keptSelection,true);
