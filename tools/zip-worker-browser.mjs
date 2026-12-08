@@ -46,27 +46,36 @@ try{
  const worker=context.serviceWorkers().find(isExtensionWorker)||
    await context.waitForEvent('serviceworker',{predicate:isExtensionWorker,timeout:18000});
  const id=new URL(worker.url()).host;evidence.extensionId=id;evidence.loadedExtensionPath=extension;
- await worker.evaluate(()=>{globalThis.zipReceipts=[];chrome.runtime.onMessage.addListener(message=>{if(['mfgx:zipDone','mfgx:gifDone'].includes(message.type))globalThis.zipReceipts.push(message);});});
- async function receiptFor(jobId){for(let i=0;i<100;i++){const result=await worker.evaluate(id=>globalThis.zipReceipts.find(m=>m.jobId===id),jobId);if(result)return result;await new Promise(r=>setTimeout(r,50));}throw new Error(`ZIP receipt missing: ${jobId}`);}
+ // Observe receipts and seed jobs from a fully loaded trusted extension page.
+ // A Playwright worker target may arrive before its extension bindings exist.
+ const control=await context.newPage();
+ await control.goto(`chrome-extension://${id}/manifest.json`);
+ await control.evaluate(()=>{
+   globalThis.zipReceipts=[];
+   chrome.runtime.onMessage.addListener(message=>{
+     if(['mfgx:zipDone','mfgx:gifDone'].includes(message.type))globalThis.zipReceipts.push(message);
+   });
+ });
+ async function receiptFor(jobId){for(let i=0;i<100;i++){const result=await control.evaluate(id=>globalThis.zipReceipts.find(m=>m.jobId===id),jobId);if(result)return result;await new Promise(r=>setTimeout(r,50));}throw new Error(`ZIP receipt missing: ${jobId}`);}
  const longName='a'.repeat(236)+'.txt',secondName='a'.repeat(232)+' (2).txt';
  const records=[{url:origin+'/one',filename:longName},{url:origin+'/two',filename:longName}];
- async function openJob(jobId){await worker.evaluate(async({jobId,records})=>chrome.storage.session.set({[`zipJob:${jobId}`]:{id:jobId,records,filename:`${jobId}.zip`,saveAs:false}}),{jobId,records});const page=await context.newPage();page.on('pageerror',e=>evidence.errors.push(String(e)));await page.goto(`chrome-extension://${id}/zipper.html#${jobId}`);return page;}
+ async function openJob(jobId){await control.evaluate(async({jobId,records})=>chrome.storage.session.set({[`zipJob:${jobId}`]:{id:jobId,records,filename:`${jobId}.zip`,saveAs:false}}),{jobId,records});const page=await context.newPage();page.on('pageerror',e=>evidence.errors.push(String(e)));await page.goto(`chrome-extension://${id}/zipper.html#${jobId}`);return page;}
  const failedPage=await openJob('incomplete');
  await failedPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('No archive was downloaded'));
  const failedReceipt=await receiptFor('incomplete');
  assert.equal(failedReceipt.ok,false);assert.match(failedReceipt.error,/selected file 2 of 2/);
- assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,0);
+ assert.equal((await control.evaluate(()=>chrome.downloads.search({}))).length,0);
  await failedPage.screenshot({path:path.join(out,'incomplete.png')});evidence.checks.incompleteSelectionCreatesNoDownload=true;
  unavailable=false;partial=true;const partialPage=await openJob('partial');
  await partialPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('No archive was downloaded'));
  const partialReceipt=await receiptFor('partial');assert.equal(partialReceipt.ok,false);assert.match(partialReceipt.error,/partial response/);
- assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,0);
+ assert.equal((await control.evaluate(()=>chrome.downloads.search({}))).length,0);
  await partialPage.screenshot({path:path.join(out,'partial.png')});evidence.checks.partialHttpResponseCreatesNoDownload=true;
  partial='full';const successPage=await openJob('complete');
  await successPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('ZIP saved'));
  const receipt=await receiptFor('complete');
  assert.equal(receipt.ok,true);assert.equal(receipt.count,2);assert.equal(receipt.failed,0);assert.equal(receipt.mode,'disk-stream');
- const [download]=await worker.evaluate(id=>chrome.downloads.search({id}),receipt.downloadId);
+ const [download]=await control.evaluate(id=>chrome.downloads.search({id}),receipt.downloadId);
  assert.equal(download?.state,'complete');const bytes=await fs.readFile(download.filename);
  execFileSync('unzip',['-tqq',download.filename]);
  const names=execFileSync('unzip',['-Z1',download.filename],{encoding:'utf8'}).trim().split('\n');
@@ -83,19 +92,19 @@ try{
  await successPage.screenshot({path:path.join(out,'complete.png')});
  evidence.checks.restoredAccessDownloadsCompleteSelection=true;evidence.checks.originalBytesAndCRCsMatch=true;evidence.checks.successReceiptRequiresCompletedDownload=true;evidence.checks.longDuplicateNamesRetainSelectionOrder=true;
  const gifJob='gif-complete';
- await worker.evaluate(async({gifJob,origin})=>chrome.storage.session.set({[`gifJob:${gifJob}`]:{sourceUrl:origin+'/gif-source',filename:'verified.gif',fps:5,saveAs:false}}),{gifJob,origin});
+ await control.evaluate(async({gifJob,origin})=>chrome.storage.session.set({[`gifJob:${gifJob}`]:{sourceUrl:origin+'/gif-source',filename:'verified.gif',fps:5,saveAs:false}}),{gifJob,origin});
  const gifPage=await context.newPage();gifPage.on('pageerror',e=>evidence.errors.push(String(e)));
  await gifPage.goto(`chrome-extension://${id}/converter.html#${gifJob}`);
  await gifPage.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:30000});
  const gifReceipt=await receiptFor(gifJob);assert.equal(gifReceipt.ok,true);
- const [gifDownload]=await worker.evaluate(id=>chrome.downloads.search({id}),gifReceipt.downloadId);
+ const [gifDownload]=await control.evaluate(id=>chrome.downloads.search({id}),gifReceipt.downloadId);
  assert.equal(gifDownload.state,'complete');const gifBytes=await fs.readFile(gifDownload.filename);
  assert.equal(gifBytes.subarray(0,6).toString(),'GIF89a');assert.equal(gifBytes.at(-1),0x3b);
  await fs.writeFile(path.join(out,'verified.gif'),gifBytes);await gifPage.screenshot({path:path.join(out,'gif-complete.png')});
  evidence.checks.gifSuccessRequiresCompletedBrowserDownload=true;
  async function verifyJobCleared(key){
    for(let i=0;i<100;i++){
-     if(!await worker.evaluate(async k=>Object.hasOwn(await chrome.storage.session.get(k),k),key))return;
+     if(!await control.evaluate(async k=>Object.hasOwn(await chrome.storage.session.get(k),k),key))return;
      await new Promise(resolve=>setTimeout(resolve,25));
    }
    throw new Error('Completed worker retained its job: '+key);
@@ -113,25 +122,25 @@ try{
    assert.equal(await editor.locator('#clip-start').evaluate(el=>document.activeElement===el),true);
    assert.equal(await editor.locator('#video').evaluate(el=>el.controls),true);
    // The editor keeps its resumable source until the worker acknowledges cancellation or save.
-   const resumable=await worker.evaluate(async job=>(await chrome.storage.session.get('gifJob:'+job))['gifJob:'+job],queue.jobId);
+   const resumable=await control.evaluate(async job=>(await chrome.storage.session.get('gifJob:'+job))['gifJob:'+job],queue.jobId);
    assert.equal(resumable?.reviewRange,true);
    assert.equal(resumable?.sourceUrl,origin+'/clip-source.webm');
    return {editor,jobId:queue.jobId};
  }
- const before=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
+ const before=await control.evaluate(async()=> (await chrome.downloads.search({})).length);
  const canceled=await openClip();
  await canceled.editor.getByRole('button',{name:'Cancel',exact:true}).click();
  const canceledReceipt=await receiptFor(canceled.jobId);
  assert.equal(canceledReceipt.cancelled,true);
  await verifyJobCleared('gifJob:'+canceled.jobId);
- assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
+ assert.equal((await control.evaluate(()=>chrome.downloads.search({}))).length,before);
  const edit=await openClip();
  await edit.editor.locator('#clip-start').fill('1.1');
  await edit.editor.locator('#clip-end').fill('0.7');
  await edit.editor.getByRole('button',{name:'Export GIF',exact:true}).click();
  await edit.editor.locator('#clip-error').waitFor({state:'visible'});
  assert.match(await edit.editor.locator('#clip-error').textContent(),/End time must be after start/);
- assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
+ assert.equal((await control.evaluate(()=>chrome.downloads.search({}))).length,before);
  await edit.editor.getByRole('button',{name:'Use full video'}).click();
  assert.equal(await edit.editor.locator('#clip-start').inputValue(),'0');
  assert.equal(await edit.editor.locator('#clip-end').inputValue(),'');
@@ -146,7 +155,7 @@ try{
  assert.equal(clipReceipt.ok,true);assert.equal(clipReceipt.startSeconds,0.8);assert.equal(clipReceipt.endSeconds,1.1);
  await verifyJobCleared('gifJob:'+edit.jobId);
  assert.ok(clipReceipt.filename.endsWith('-clip.gif'));
- const [clipDownload]=await worker.evaluate(downloadId=>chrome.downloads.search({id:downloadId}),clipReceipt.downloadId);
+ const [clipDownload]=await control.evaluate(downloadId=>chrome.downloads.search({id:downloadId}),clipReceipt.downloadId);
  assert.equal(clipDownload.state,'complete');
  const clipBytes=await fs.readFile(clipDownload.filename);
  assert.equal(gifDelayTotal(clipBytes),30);
@@ -221,9 +230,9 @@ try{
  await alternate.click();
  await xPage.waitForFunction(()=>document.querySelector('#mfgx-toast')?.textContent==='GIF saved',{},{timeout:35000});
  assert.deepEqual(attempts,[high,low]);
- const savedX=await worker.evaluate(id=>globalThis.zipReceipts.find(r=>r.type==='mfgx:gifDone'&&r.filename?.includes(id)),postId);
+ const savedX=await control.evaluate(id=>globalThis.zipReceipts.find(r=>r.type==='mfgx:gifDone'&&r.filename?.includes(id)),postId);
  assert.equal(savedX.ok,true);
- const [xGif]=await worker.evaluate(id=>chrome.downloads.search({id}),savedX.downloadId);
+ const [xGif]=await control.evaluate(id=>chrome.downloads.search({id}),savedX.downloadId);
  assert.equal(xGif.state,'complete');
  const xGifBytes=await fs.readFile(xGif.filename);
  assert.equal(xGifBytes.subarray(0,6).toString(),'GIF89a');
@@ -232,18 +241,18 @@ try{
  evidence.checks.lateOrdinaryXVideoUsesCurrentPostRenditionAndSavesFullGif=true;
  // An explicit refusal is not retried as if it were a short or stale file.
  denied=true;attempts=[];
- const downloadsBeforeRefusal=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
+ const downloadsBeforeRefusal=await control.evaluate(async()=> (await chrome.downloads.search({})).length);
  await inline.click();
  await xPage.waitForFunction(()=>document.querySelector('#mfgx-toast')?.textContent.includes('Video access was refused (403)'),{},{timeout:15000});
  assert.deepEqual(attempts,[high]);
- assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,downloadsBeforeRefusal);
+ assert.equal((await control.evaluate(()=>chrome.downloads.search({}))).length,downloadsBeforeRefusal);
  evidence.checks.xRefusalDoesNotTryAlternateOrCreateDownload=true;
  // Inject just one late media error while real Chromium decodes the fixture.
  // Nothing on the live X origin is contacted; only the same attachment can retry.
  const lateJob='x-late-decode';
  lateDecode=true;denied=false;attempts=[];
- const downloadsBeforeRetry=await worker.evaluate(async()=> (await chrome.downloads.search({})).length);
- await worker.evaluate(({jobId,high,low,unrelated})=>chrome.storage.session.set({[`gifJob:${jobId}`]:{
+ const downloadsBeforeRetry=await control.evaluate(async()=> (await chrome.downloads.search({})).length);
+ await control.evaluate(({jobId,high,low,unrelated})=>chrome.storage.session.set({[`gifJob:${jobId}`]:{
    sourceUrl:high,filename:'verified-late-decode.gif',fps:5,saveAs:false,
    record:{variants:[{url:low,width:640,height:360},{url:unrelated,width:1920,height:1080}]},
  }}),{jobId:lateJob,high,low,unrelated});
@@ -264,18 +273,18 @@ try{
  const lateAlternate=latePage.getByRole('button',{name:'Use alternate source'});
  await lateAlternate.waitFor({timeout:20000});
  assert.deepEqual(attempts,[high]);
- assert.equal((await worker.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry);
+ assert.equal((await control.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry);
  await lateAlternate.click();
  await latePage.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
  assert.deepEqual(attempts,[high,low]);
  const injected=await latePage.evaluate(()=>globalThis.injectedLateSeek);
  assert.deepEqual(injected.size,[16,16]);assert.ok(injected.from>=0.19&&injected.to>=0.39);
- const outcomes=await worker.evaluate(id=>globalThis.zipReceipts.filter(r=>r.jobId===id),lateJob);
+ const outcomes=await control.evaluate(id=>globalThis.zipReceipts.filter(r=>r.jobId===id),lateJob);
  assert.deepEqual(outcomes.map(r=>r.ok),[false,true]);
  const recovered=outcomes.at(-1);
- const [recoveredDownload]=await worker.evaluate(id=>chrome.downloads.search({id}),recovered.downloadId);
+ const [recoveredDownload]=await control.evaluate(id=>chrome.downloads.search({id}),recovered.downloadId);
  assert.equal(recoveredDownload.state,'complete');
- assert.equal((await worker.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry+1);
+ assert.equal((await control.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry+1);
  const recoveredBytes=await fs.readFile(recoveredDownload.filename);
  assert.equal(gifDelayTotal(recoveredBytes),120);
  const samples=await driver.evaluate(async encoded=>{
