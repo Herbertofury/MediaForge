@@ -107,3 +107,20 @@ flowchart LR
 `npm run perf:first` models the time-to-first-useful-X-media boundary. The release workload uses 24,000 generic page-media nodes, 18,000 stylesheet rules, 32,000 resource entries, and 72 semantic article-media candidates. On this release environment, median pre-first-content time measured **3.304 ms -> 0.006 ms** (**548.06x faster; 99.82% less work time**) while returning the same first post-media URL. It is a deterministic microbenchmark of the staged architecture, not a promise that every real page opens 548x faster.
 
 The deep scan also fixes a duplicated open-Shadow-DOM root registration and service-worker deep scans are single-flight per tab, eliminating two avoidable sources of duplicate work.
+
+
+## Exact GIF palette lookup
+
+Maximum-quality GIF export uses the same weighted color distance and Bayer
+pattern as before. For larger frames and palettes, a balanced color index
+skips branches only when their minimum error exceeds the best candidate.
+Equal errors keep the earliest original palette index, including duplicate
+palette entries. Small frames and low-color palettes retain the original
+linear path. Timing, palette construction and encoding are unchanged.
+
+Run `node tools/perf-dither.mjs v0.5.7` from a Git checkout with that release
+available locally. This times the color mapping stage using generated flat,
+gradient and noisy frames, compares every output byte, and prints interleaved
+medians. It does not claim the same speedup for video decoding, GIF encoding,
+download, or Discord playback. An independent scalar regression checks a
+complete animated GIF against the same palette and frame delays.
