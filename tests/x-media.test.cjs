@@ -165,3 +165,58 @@ test('enriched records change fingerprint even when the preferred URL stays the 
   assert.equal(X.mergeRecord(combined,base).variants.length,2);
   assert.equal(X.normalizeMediaEntity({type:'animated_gif',media_url_https:'https://pbs.twimg.com/tweet_video_thumb/onlyposter.jpg'},{tweetId:'12345678'},1),null);
 });
+
+
+test('X preserves direct post authors across sparse duplicate entities and new renditions', () => {
+  const media = (id, size='640x360') => ({type:'video', media_key:'7_wire', video_info:{variants:[
+    {content_type:'video/mp4',url:'https://video.twimg.com/ext_tw_video/'+id+'/pu/vid/'+size+'/test.mp4'}
+  ]}});
+  const known = {rest_id:'123456789',user:{screen_name:'ActualAuthor'},
+    legacy:{id_str:'123456789', extended_entities:{media:[media('7777777')]}}};
+  const sparse = {rest_id:'123456789',legacy:{id_str:'123456789',extended_entities:{media:[media('7777777','1280x720')]}}};
+  for(const input of [[known,sparse],[sparse,known]]){
+    const [record]=X.collectMedia(input);
+    assert.equal(record.handle,'ActualAuthor');
+    assert.equal(record.xAuthor,'ActualAuthor');
+    assert.equal(record.variants.length,2);
+    assert.match(record.url,/1280x720/);
+  }
+  const authorOnlyUpdate={...sparse,user:{screen_name:'ActualAuthor'}};
+  const [unknown]=X.collectMedia(sparse), [enriched]=X.collectMedia(authorOnlyUpdate);
+  assert.notEqual(X.mediaFingerprint(unknown),X.mediaFingerprint(enriched));
+  assert.equal(X.collectMedia({...known,user:{screen_name:'x'}})[0].xAuthor,'x');
+});
+
+test('X does not assign a reposted attachment or a nested other post to the enclosing author', () => {
+  const photo={type:'photo',media_key:'3_shared',media_url_https:'https://pbs.twimg.com/media/Test.jpg'};
+  const base={rest_id:'999991234',user:{screen_name:'Creator'},
+    legacy:{extended_entities:{media:[{...photo,source_status_id_str:'999999999'}]}}};
+  const inner={rest_id:'999999999',user:{screen_name:'Other'},
+    legacy:{extended_entities:{media:[photo]}}};
+  const records=X.collectMedia({...base,quoted_status_result:{result:inner}});
+  assert.equal(records.length,2);
+  const copy=records.find(r=>r.tweetId==='999991234');
+  assert.equal(copy.xForeignPostId,'999999999');
+  assert.equal(copy.xAuthor,null);
+  assert.equal(copy.handle,'x');
+  assert.equal(records.find(r=>r.tweetId==='999999999').xAuthor,'Other');
+  const [unknownInner]=X.collectMedia({rest_id:'999991234',user:{screen_name:'Creator'},
+    quoted_status_result:{result:{...inner,user:undefined}}});
+  assert.equal(unknownInner.xAuthor,null);
+});
+
+test('conflicting explicit authors are not promoted by an additional sparse observation', () => {
+  const media={type:'photo',media_key:'3_conflict',media_url_https:'https://pbs.twimg.com/media/Conflict.jpg'};
+  const post=handle=>({rest_id:'12345678',user:{screen_name:handle},legacy:{entities:{media:[media]}}});
+  const [rec]=X.collectMedia([post('First'),post('Second'),post(null)]);
+  assert.equal(rec.xAuthorAmbiguous,true);
+  assert.equal(rec.xAuthor,null);
+  assert.equal(rec.handle,'x');
+  assert.equal(X.mergeRecord(rec,X.collectMedia(post('First'))[0]).xAuthor,null);
+});
+
+test('the two shipped X parser worlds have identical behavior and bytes', () => {
+  const fs=require('node:fs');
+  assert.deepEqual(fs.readFileSync(require.resolve('../src/x-media-page.js')),
+    fs.readFileSync(require.resolve('../src/x-media.js')));
+});

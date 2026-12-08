@@ -107,7 +107,7 @@
   // Repeated API responses can enrich a selected rendition without changing
   // its URL. Include the usable variants in the observation fingerprint.
   function mediaFingerprint(rec){
-    return JSON.stringify([rec.tweetId,rec.key,rec.url,rec.type,rec.width,rec.height,rec.durationMs,rec.variants]);
+    return JSON.stringify([rec.tweetId,rec.key,rec.url,rec.type,rec.width,rec.height,rec.durationMs,rec.variants,rec.xAuthor,rec.xAuthorAmbiguous,rec.xForeignPostId]);
   }
 
   function photoPath(url) {
@@ -179,7 +179,10 @@
     const typeRaw = String(entity.type || entity?.media_info?.type || '').toLowerCase();
     const photoRaw = entity.media_url_https || entity.media_url || entity.preview_image_url || entity?.media_info?.preview_image_url || '';
     const tweetId = context?.tweetId || 'unknown';
-    const handle = context?.handle || 'x';
+    const sourcePostId = numericId(entity.source_status_id_str) || numericId(entity.source_status_id);
+    const xForeignPostId = sourcePostId && sourcePostId !== tweetId ? sourcePostId : null;
+    const xAuthor = xForeignPostId ? null : validHandle(context?.handle);
+    const handle = xAuthor || 'x';
 
     const looksPhoto = typeRaw === 'photo' || (!!photoRaw && !collectVariantLists(entity).length && !typeRaw.includes('video') && !typeRaw.includes('gif'));
     if (looksPhoto) {
@@ -194,6 +197,8 @@
         ext: fileExt(url, 'jpg'),
         tweetId,
         handle,
+        xAuthor,
+        xForeignPostId,
         index,
         thumb: photoRaw || url,
         width: Number(entity?.original_info?.width || entity?.sizes?.large?.w) || 0,
@@ -214,6 +219,8 @@
       ext: 'mp4',
       tweetId,
       handle,
+      xAuthor,
+      xForeignPostId,
       index,
       thumb: photoRaw || '',
       width: best.width || 0,
@@ -223,15 +230,18 @@
     };
   }
 
+  function validHandle(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(value) ? value : null;
+  }
+
   function handleFromNode(node) {
-    return (
-      node?.core?.user_results?.result?.legacy?.screen_name ||
-      node?.core?.user_results?.result?.core?.screen_name ||
-      node?.user?.screen_name ||
-      node?.legacy?.user?.screen_name ||
-      node?.author?.legacy?.screen_name ||
-      'x'
-    );
+    return [
+      node?.core?.user_results?.result?.legacy?.screen_name,
+      node?.core?.user_results?.result?.core?.screen_name,
+      node?.user?.screen_name,
+      node?.legacy?.user?.screen_name,
+      node?.author?.legacy?.screen_name
+    ].map(validHandle).find(Boolean) || null;
   }
 
   function tweetIdFromNode(node) {
@@ -265,15 +275,22 @@
 
   function mergeRecord(existing, incoming) {
     if (!existing) return incoming;
+    const earlier = validHandle(existing.xAuthor);
+    const later = validHandle(incoming.xAuthor);
+    const xForeignPostId = existing.xForeignPostId || incoming.xForeignPostId || null;
+    const xAuthorAmbiguous = Boolean(existing.xAuthorAmbiguous || incoming.xAuthorAmbiguous ||
+      (earlier && later && earlier.toLowerCase() !== later.toLowerCase()));
+    const xAuthor = xAuthorAmbiguous || xForeignPostId ? null : earlier || later;
+    const attribution = {xAuthor, xAuthorAmbiguous, xForeignPostId, handle:xAuthor || 'x'};
     if (existing.type === 'photo') {
       // Deduplication must still enrich a sparse record. Keep dimensions paired
       // and retain the best known original size regardless of traversal order.
       const area = (record) => Number.isFinite(record.width) && Number.isFinite(record.height)
         && record.width > 0 && record.height > 0 ? record.width * record.height : 0;
       if (incoming.type === 'photo' && area(incoming) > area(existing)) {
-        return { ...existing, width: incoming.width, height: incoming.height };
+        return { ...existing, ...attribution, width: incoming.width, height: incoming.height };
       }
-      return existing;
+      return { ...existing, ...attribution };
     }
     const all = [...(existing.variants || []), ...(incoming.variants || [])];
     const variants = normalizedVariants(all);
@@ -281,6 +298,7 @@
     return {
       ...existing,
       ...incoming,
+      ...attribution,
       variants,
       url: best.url || incoming.url || existing.url,
       width: best.width || incoming.width || existing.width || 0,
@@ -305,7 +323,9 @@
       seenObjects.add(value);
 
       const ownTweetId = tweetIdFromNode(value);
-      const ownContext = ownTweetId ? { tweetId: ownTweetId, handle: handleFromNode(value) } : context;
+      const ownContext = ownTweetId
+        ? { tweetId: ownTweetId, handle: handleFromNode(value) || (context?.tweetId === ownTweetId ? context.handle : null) }
+        : context;
       const arrays = mediaArrays(value);
       if (arrays.length && ownContext?.tweetId) {
         let index = 1;
