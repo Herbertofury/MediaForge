@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.21
+
+- Save larger supported HLS streams without keeping the full video in memory. Verified fragments move into temporary browser storage, with a 512 MiB cap when disk staging is available. The 64 MiB memory-only route is still available where the browser lacks disk staging.
+- Stop safely on cancellation, incomplete media, a busy save in another panel, or a storage error. The current save stages only its own file and retains the original stream bytes.
+
 ## 0.5.20
 
 - A browser-complete response explicitly identified as a web page is no longer counted as saved media. The receipt shows the issue and leaves the browser file untouched.

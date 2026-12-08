@@ -2,6 +2,9 @@
 
 (function init(root) {
   const MAX = 64 * 1024 * 1024;
+  const DISK_MAX = 512 * 1024 * 1024;
+  const STAGE_DIRECTORY = 'mediaforge-clear-hls-v1';
+  const STAGE_FILE = 'pending.mp4';
   const META = 2 * 1024 * 1024;
   const LIMIT = 384;
   const UNSUPPORTED = 'This playlist is outside the supported clear MP4 format. Nothing was saved.';
@@ -183,13 +186,28 @@
     } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
   }
 
-  async function assemble(raw, page, {signal, request=fetch, progress=()=>{}}={}) {
+  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}}={}) {
     const controller = new AbortController();
     const remove = () => controller.abort();
     if (signal?.aborted) controller.abort();
     signal?.addEventListener('abort',remove,{once:true});
-    const timeout = setTimeout(remove,120000);
-    const load = (url,max) => exact(url,max,controller.signal,request);
+    let deadline = false;
+    const timeout = setTimeout(()=>{deadline=true;remove();},cap===DISK_MAX?300000:120000);
+    const load = async(url,max) => {
+      controller.signal.throwIfAborted();
+      const receive = new AbortController();
+      const stop = () => receive.abort();
+      const pieceTimeout = setTimeout(stop,30000);
+      controller.signal.addEventListener('abort',stop,{once:true});
+      try{return await exact(url,max,receive.signal,request);}
+      catch(error){
+        if(receive.signal.aborted && !controller.signal.aborted)fail('A stream response timed out. Nothing was saved.');
+        throw error;
+      }finally{
+        clearTimeout(pieceTimeout);
+        controller.signal.removeEventListener('abort',stop);
+      }
+    };
     const decode = bytes => lines(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     try {
       const url = source(raw,page);
@@ -199,21 +217,69 @@
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at);
       const init = await load(plan.init,META);
       checkPart(init,true);
-      const parts = [init];
-      let size = init.length;
+      await write(init);
+      let size = init.length, done = 0;
       for (const segment of plan.segments) {
-        const bytes = await load(segment,Math.min(16*1024*1024,MAX-size));
+        const bytes = await load(segment,Math.min(16*1024*1024,cap-size));
         checkPart(bytes,false);
-        parts.push(bytes);
+        await write(bytes);
         size += bytes.length;
-        progress(parts.length-1,plan.segments.length);
+        progress(++done,plan.segments.length);
       }
       controller.signal.throwIfAborted();
-      return {blob:new Blob(parts,{type:'video/mp4'}),segments:plan.segments.length,
+      return {size,segments:plan.segments.length,
         quality:choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null};
+    } catch(error) {
+      if(deadline)fail('The stream exceeded the save time limit. Nothing was saved.');
+      throw error;
     } finally { clearTimeout(timeout); signal?.removeEventListener('abort',remove); }
   }
-  const api = Object.freeze({source,assemble});
+  async function assemble(raw,page,options){
+    const parts=[];
+    const result=await transfer(raw,page,bytes=>parts.push(bytes),MAX,options);
+    return {...result,blob:new Blob(parts,{type:'video/mp4'})};
+  }
+
+  async function withSave(raw,page,options,save,navigator=root.navigator){
+    const enabled=typeof navigator?.locks?.request==='function'&&typeof navigator?.storage?.getDirectory==='function';
+    if(!enabled)return save(await assemble(raw,page,options));
+    // Per-extension lock, not per tab: neither a second worker nor a reopened
+    // sidebar can remove a prior job's active browser-backed file.
+    return navigator.locks.request(STAGE_DIRECTORY,{ifAvailable:true},async lock=>{
+      if(!lock)fail('Another MediaForge panel is saving a stream.');
+      options?.signal?.throwIfAborted();
+      const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle(STAGE_DIRECTORY,{create:true});
+      async function purge(){
+        try{await directory.removeEntry(STAGE_FILE);}
+        catch(error){if(error?.name!=='NotFoundError')throw error;}
+      }
+      // Only erase the exclusively owned staging entry, never user files.
+      await purge();
+      let sink;
+      try{
+        const file=await directory.getFileHandle(STAGE_FILE,{create:true});
+        if(typeof file.createWritable!=='function'){
+          await purge();
+          return await save(await assemble(raw,page,options));
+        }
+        sink=await file.createWritable({keepExistingData:false});
+        const result=await transfer(raw,page,bytes=>sink.write(bytes),DISK_MAX,options);
+        options?.signal?.throwIfAborted();
+        await sink.close();
+        sink=null;
+        const blob=await file.getFile();
+        if(blob.size!==result.size)fail('The temporary stream copy was incomplete. Nothing was saved.');
+        options?.signal?.throwIfAborted();
+        return await save({...result,blob});
+      }finally{
+        await sink?.abort().catch(()=>{});
+        await purge().catch(()=>{});
+      }
+    });
+  }
+
+  const api = Object.freeze({source,assemble,withSave});
+
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaForgeClearHls = api;
 })(globalThis);
