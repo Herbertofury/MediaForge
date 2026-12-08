@@ -102,7 +102,7 @@ function encodePending(encoder, rgba, width, height, delayMs, quality, paletteDi
   encoder.writeFrame(index,width,height,{palette,delay:delayMs,repeat:0,dispose:1});
 }
 
-function waitForDownload(downloadId){
+function waitForDownload(downloadId,expectedBytes){
   return new Promise((resolve,reject)=>{
     let settled=false;
     function finish(error){
@@ -110,18 +110,31 @@ function waitForDownload(downloadId){
       clearTimeout(timer);chrome.downloads.onChanged.removeListener(onChanged);
       if(error)reject(error);else resolve();
     }
-    function check(state,error){
-      if(state==='complete'){saveUncertain=false;finish();}
-      else if(state==='interrupted'){saveUncertain=false;finish(new Error(`GIF download interrupted: ${error||'unknown reason'}. Retry saving.`));}
+    function inspect(){
+      chrome.downloads.search({id:downloadId}).then(items=>{
+        if(settled)return;
+        const item=items[0];
+        if(!item||item.id!==downloadId){
+          finish(new Error('GIF download is no longer available. Completion could not be verified.'));
+        }else if(item.state==='complete'){
+          if(item.exists===false||item.fileSize!==expectedBytes){
+            finish(new Error('The browser could not verify the full GIF file. Check Downloads before retrying.'));
+            return;
+          }
+          saveUncertain=false;
+          finish();
+        }else if(item.state==='interrupted'){
+          saveUncertain=false;
+          finish(new Error(`GIF download interrupted: ${item.error||'unknown reason'}. Retry saving.`));
+        }
+      },finish);
     }
-    function onChanged(delta){if(delta.id===downloadId)check(delta.state?.current,delta.error?.current);}
+    function onChanged(delta){if(delta.id===downloadId&&delta.state?.current)inspect();}
     const timer=setTimeout(()=>finish(new Error('The browser has not confirmed that the GIF finished saving.')),10*60*1000);
-    // Subscribe before searching so completion during the snapshot cannot be missed.
+    // Subscribe before the first read, then verify the same download and
+    // expected length even if completion is first seen in the event.
     chrome.downloads.onChanged.addListener(onChanged);
-    chrome.downloads.search({id:downloadId}).then(items=>{
-      if(!items.length)finish(new Error('GIF download is no longer available. Completion could not be verified.'));
-      else check(items[0].state,items[0].error);
-    },finish);
+    inspect();
   });
 }
 
@@ -319,7 +332,7 @@ async function saveOutput(job,result){
     currentDownloadId=await chrome.downloads.download({url:gifUrl,filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
     saveUncertain=true;
     statusEl.textContent='Saving GIF…';setProgress(99,'Waiting for browser download completion');
-    await waitForDownload(currentDownloadId);
+    await waitForDownload(currentDownloadId,gifBlob.size);
   }finally{URL.revokeObjectURL(gifUrl);}
   pendingOutput=null;
   setProgress(100,`${(gifBlob.size/1048576).toFixed(1)} MB · ${uniqueFrames.toLocaleString()} encoded frames · ${duplicateFrames.toLocaleString()} duplicates folded`);

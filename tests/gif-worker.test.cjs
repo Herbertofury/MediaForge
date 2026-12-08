@@ -35,7 +35,7 @@ async function worker(state='complete',duration=.1,captureFailure=false,changing
   return {ok:true,blob:async()=>new Blob(['source fixture'])};
  },
  URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:(fn,ms)=>{if(ms===500)queueMicrotask(fn);if(ms===5000||ms===7000)closeTimers.push(ms);return 0;},clearTimeout(){},scheduler:{yield:async()=>{}},
- chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else if(acceptAlternate&&!m.ok&&!elements['alternate-export'].hidden)setImmediate(()=>elements['alternate-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
+ chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else if(acceptAlternate&&!m.ok&&!elements['alternate-export'].hidden)setImmediate(()=>elements['alternate-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements,outputBytes:blobs.at(-1)?.size}):[{id:17,fileSize:blobs.at(-1)?.size,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
  vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import [^\r\n]+;\r?\n/gm,''),context);
  await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls,closeTimers,canceledFrameCallbacks};
 }
@@ -86,7 +86,8 @@ test('GIF reports exhausted truncated renditions without saving a partial result
 });
 test('GIF waits for disk completion before success and releases blobs afterward',async()=>{
  let checked=false;
- const result=await worker(({messages,revoked,listeners,elements})=>{
+ const result=await worker(({messages,revoked,listeners,elements,outputBytes})=>{
+  if(checked)return [{id:17,state:'complete',fileSize:outputBytes}];
   checked=true;assert.equal(messages.some(m=>m.type==='mfgx:gifDone'),false);
   assert.equal(revoked.length,0);assert.match(elements.status.textContent,/Saving GIF/);
   assert.equal(elements['stop-export'].hidden,true);
@@ -102,6 +103,16 @@ test('interrupted GIF never reports saved and releases resources',async()=>{
  assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').ok,false);
  assert.match(result.elements.status.textContent,/GIF download interrupted/);
  assert.deepEqual(result.revoked,['blob:2','blob:1']);assert.equal(result.listeners.size,0);
+});
+test('a completed browser receipt with the wrong GIF length remains unverified',async()=>{
+ const result=await worker(({outputBytes})=>[{id:17,state:'complete',fileSize:outputBytes-1}]);
+ const receipt=result.messages.find(m=>m.type==='mfgx:gifDone');
+ assert.equal(receipt.ok,false);
+ assert.equal(receipt.uncertain,true);
+ assert.match(receipt.error,/could not verify the full GIF file/);
+ assert.equal(result.elements['retry-export'].hidden,true);
+ assert.equal(result.downloadCalls,1);
+ assert.equal(result.listeners.size,0);
 });
 test('already completed GIF download is recognized by snapshot',async()=>{
  const result=await worker();assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').ok,true);

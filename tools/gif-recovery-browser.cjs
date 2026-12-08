@@ -2,14 +2,16 @@
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {chromium}=require('playwright');
 (async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-recovery-'));
+ const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
+ const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
  const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
- let browser,server,held=[],requests=0;
+ let browser,server,held=[],requests=0,verifyResponse;
  try{
   // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
   const input=await fs.readFile(path.join(__dirname,'../tests/fixtures/gif-recovery-motion.webm'));
   server=http.createServer((req,res)=>{
     if(req.url==='/hold.webm'){held.push(res);return;}
+    if(req.url==='/verify.webm'){verifyResponse=res;held.push(res);return;}
     if(req.url!=='/read.webm')return res.writeHead(404).end();
     if(++requests<=2)return res.writeHead(503).end();
     res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
@@ -102,11 +104,31 @@ const {chromium}=require('playwright');
   await panel.reload();
   await panel.getByText(expected,{exact:true}).waitFor();
   assert.equal(await panel.locator('#gif-result-open').isVisible(),false);
-  console.log(JSON.stringify({extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
+  const unverified=await start(root+'/verify.webm');
+  assert.equal(unverified.ok,true);
+  const verifying=await workerFor(unverified.jobId);
+  for(let i=0;i<300&&!verifyResponse;i++)await new Promise(r=>setTimeout(r,20));
+  assert.ok(verifyResponse,'second fixture fetch: '+await verifying.locator('#status').innerText());
+  await verifying.evaluate(()=>{
+   const realSearch=chrome.downloads.search.bind(chrome.downloads);
+   chrome.downloads.search=async query=>(await realSearch(query)).map(item=>item.state==='complete'?
+     {...item,fileSize:item.fileSize-1}:item);
+  });
+  verifyResponse.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
+  const verifiedError=verifying.getByText(/could not verify the full GIF file/);
+  await verifiedError.or(verifying.getByText('GIF saved.',{exact:true})).waitFor({timeout:30000});
+  assert.equal(await verifiedError.isVisible(),true,'a mismatched receipt must never show GIF saved');
+  await panel.getByText(/could not verify the full GIF file/).waitFor();
+  assert.equal(await verifying.locator('#retry-export').isVisible(),false);
+  assert.equal(await verifying.getByText('GIF saved.',{exact:true}).isVisible(),false);
+  const finalFiles=await panel.evaluate(()=>chrome.downloads.search({state:'complete'}));
+  assert.equal(finalFiles.length,3,'no additional save starts after the unverified receipt');
+  console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
    for(const h of held)h.destroy();
    await browser?.close();
-   if(server)await new Promise(r=>server.close(r));
+   if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
+   assert.equal(path.dirname(await fs.realpath(dir)),parent);
    await fs.rm(dir,{recursive:true,force:true});
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
