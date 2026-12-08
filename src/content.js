@@ -371,12 +371,13 @@
     return items;
   }
 
-  function bestSrcset(img) {
+  function bestSrcset(img, link = null) {
     if (!img?.getAttribute) return null;
     const base = img.baseURI || location.href;
     const current = directMediaUrl(img.currentSrc);
     const imageItems = parseSrcset(img.getAttribute('srcset'), base);
     let items = imageItems;
+    let linkIsRendition = Boolean(link && (link===directMediaUrl(img.src) || imageItems.some(item=>item.url===link)));
     const picture = img.parentElement?.localName === 'picture' ? img.parentElement : null;
     if (picture) {
       // An art-directed source can be a different image. Never borrow a
@@ -387,8 +388,11 @@
         if (source === img) break;
         if (source.localName !== 'source') continue;
         const media = source.getAttribute('media');
-        if (media && !matchMedia(media).matches) continue;
+        const activeMedia=!media||matchMedia(media).matches;
+        if(!activeMedia&&!link)continue;
         const group = parseSrcset(source.getAttribute('srcset'), base);
+        if(link&&group.some(item=>item.url===link))linkIsRendition=true;
+        if(!activeMedia)continue;
         if (!group.some((item) => item.url === current)) continue;
         if (activeSource) return null;
         items = group;
@@ -401,7 +405,8 @@
     if (items.some((item) => (item.width > 0) !== widths)) return null;
     const active = items.find((item) => item.url === current) ||
       (!widths && current === directMediaUrl(img.src) ? { url: current, width: 0, density: 1 } : null);
-    return items.reduce((best, item) => !best || (widths ? item.width > best.width : item.density > best.density) ? item : best, active);
+    const best=items.reduce((ranked,item)=>!ranked||(widths?item.width>ranked.width:item.density>ranked.density)?item:ranked,active);
+    return best?{...best,linkIsRendition}:null;
   }
 
   const MEDIA_EXT_RE = /\.(?:avif|bmp|gif|ico|jpe?g|jxl|png|svg|webp|apng|mp4|m4v|mov|webm|mkv|mp3|m4a|aac|ogg|oga|opus|wav|flac)(?:$|[?#])/i;
@@ -485,8 +490,12 @@
   }
 
   function imageCandidate(img) {
-    const original = linkedOriginal(img) || lazyOriginalCandidate(img, true);
-    const responsive = original ? null : bestSrcset(img);
+    const declaredOriginal=lazyOriginalCandidate(img,true);
+    const link=declaredOriginal?null:directMediaUrl(linkedOriginal(img));
+    const responsive=declaredOriginal?null:bestSrcset(img,link);
+    // A hyperlink to a URL already in srcset is a delivery rendition, not
+    // independent evidence of a full-size original or a different crop.
+    const original=declaredOriginal||(responsive?.linkIsRendition?null:link);
     let url = original || responsive?.url || lazyOriginalCandidate(img) || img.currentSrc || img.src;
     if (!url) return { url: null, original: false, declaredWidth: 0 };
     try {
