@@ -3,6 +3,7 @@
 (function init(root) {
   const MAX = 64 * 1024 * 1024;
   const DISK_MAX = 512 * 1024 * 1024;
+  const SPLIT_INPUT_MAX = 15 * 1024 * 1024;
   const STAGE_DIRECTORY = 'mediaforge-clear-hls-v1';
   const STAGE_FILE = 'pending.mp4';
   const META = 2 * 1024 * 1024;
@@ -48,14 +49,31 @@
     return result;
   }
 
-  function master(rows, at) {
+  function master(rows, at, allowSplit = false) {
     const choices = [];
+    const audioGroups = new Map();
     let current = null;
     const seen = new Set();
     for (const row of rows) {
-      if (row.startsWith('#EXT-X-STREAM-INF:') && !current) {
+      if (allowSplit && !current && row.startsWith('#EXT-X-MEDIA:')) {
+        const a = attrs(row.slice(13));
+        if ([...a.keys()].some(k => !['TYPE','GROUP-ID','NAME','DEFAULT','AUTOSELECT','URI','LANGUAGE','CHANNELS'].includes(k)) ||
+            a.get('TYPE') !== 'AUDIO' || !/^[a-z0-9_.-]{1,64}$/i.test(a.get('GROUP-ID') || '') ||
+            !a.get('NAME') || a.get('NAME').length > 128 || !/^(YES|NO)$/.test(a.get('DEFAULT') || 'NO') ||
+            !/^(YES|NO)$/.test(a.get('AUTOSELECT') || 'NO')) fail();
+        const group = a.get('GROUP-ID');
+        if (!audioGroups.has(group)) {
+          if (audioGroups.size >= 16) fail();
+          audioGroups.set(group, []);
+        }
+        const entries = audioGroups.get(group);
+        const url = child(a.get('URI'), at);
+        if (entries.length >= 16 || entries.some(x => x.name === a.get('NAME') || x.url.href === url.href)) fail();
+        entries.push({name:a.get('NAME'),url,preferred:a.get('DEFAULT') === 'YES'});
+      } else if (row.startsWith('#EXT-X-STREAM-INF:') && !current) {
         const a = attrs(row.slice(18));
-        if ([...a.keys()].some(k => !['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE'].includes(k))) fail();
+        const allowed = ['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE',...(allowSplit ? ['AUDIO'] : [])];
+        if ([...a.keys()].some(k => !allowed.includes(k))) fail();
         const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
         const fps = a.get('FRAME-RATE') || '';
         const bandwidth = a.get('BANDWIDTH') || '';
@@ -64,7 +82,9 @@
             !/^[1-9]\d{0,9}$/.test(bandwidth) || !/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(codecs)) fail();
         const width = +size[1], height = +size[2];
         if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
+        if (a.has('AUDIO') && !/^[a-z0-9_.-]{1,64}$/i.test(a.get('AUDIO'))) fail();
         current = {width,height,fps:+fps,bandwidth:+bandwidth};
+        if (a.has('AUDIO')) current.audioGroup = a.get('AUDIO');
       } else if (!row.startsWith('#') && current) {
         const url = child(row, at);
         if (seen.has(url.href) || choices.length >= 20) fail();
@@ -74,12 +94,28 @@
       } else if (current || !/^#EXT-X-(?:VERSION:[1-7]|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
     }
     if (current || !choices.length) fail();
-    return choices.sort((a,b) => b.width*b.height-a.width*a.height || b.fps-a.fps || b.bandwidth-a.bandwidth)[0];
+    const choice = choices.sort((a,b) => b.width*b.height-a.width*a.height || b.fps-a.fps || b.bandwidth-a.bandwidth)[0];
+    if (!choice.audioGroup) return choice;
+    const entries = audioGroups.get(choice.audioGroup) || [];
+    const defaults = entries.filter(x => x.preferred);
+    const selected = defaults.length === 1 ? defaults[0] : defaults.length === 0 && entries.length === 1 ? entries[0] : null;
+    if (!selected) fail('The highest-quality stream has no unambiguous audio track. Nothing was saved.');
+    if (selected.url.href === choice.url.href) fail();
+    return {...choice,audioUrl:selected.url};
+  }
+
+  // Pure planning only. The browser download path remains unchanged until the
+  // split muxer passes its independent packaging and fidelity checks.
+  function inspectSplitMaster(text,raw,page) {
+    const at=source(raw,page);
+    const choice=master(lines(text),at,true);
+    if (!choice.audioUrl) fail('The highest-quality stream does not declare separate audio.');
+    return {video:choice.url.href,audio:choice.audioUrl.href,width:choice.width,height:choice.height,fps:choice.fps};
   }
 
   function media(rows, at) {
     let init, target, version, duration = false, total = 0;
-    const segments = [];
+    const segments = [], durations=[];
     const known = new Set();
     if (rows.pop() !== '#EXT-X-ENDLIST') fail('Only finished on-demand playlists are supported.');
     for (const row of rows) {
@@ -89,9 +125,10 @@
         if (a.size !== 1 || !a.has('URI')) fail();
         init = child(a.get('URI'), at);
       } else if (row.startsWith('#EXTINF:') && init && !duration) {
-        const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,6})?),[^\r\n]{0,160}$/.exec(row);
+        const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,9})?),[^\r\n]{0,160}$/.exec(row);
         if (!length || +length[1] <= 0 || +length[1] > 120) fail();
         duration = true;
+        durations.push(length[1]);
         total += +length[1];
       } else if (duration && !row.startsWith('#')) {
         const url = child(row, at);
@@ -106,7 +143,7 @@
       } else if (duration || init || !/^#EXT-X-(?:MEDIA-SEQUENCE:\d{1,12}|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
     }
     if (duration || !init || !segments.length || !version || !target) fail();
-    return {init,segments};
+    return {init,segments,durations};
   }
 
   const label = (buf, at) => String.fromCharCode(...buf.subarray(at,at+4));
@@ -116,7 +153,7 @@
     return false;
   };
 
-  function checkPart(bytes, init, previousSequence = null) {
+  function checkPart(bytes, init, previousSequence = null, role = null) {
     const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     function boxes(start,end,visitor) {
       for (let i=start; i<end;) {
@@ -133,6 +170,7 @@
     }
     let pending = false, done = false, sequence = previousSequence;
     const kinds = new Set();
+    let trackCount=0;
     boxes(0,bytes.length,(type,start,end) => {
       if (type === 'pssh') fail('Protected streams are not supported.');
       if (init) {
@@ -140,11 +178,14 @@
         else if (type==='moov' && pending && !done && end-start<=META) {
           if (metadataHasProtection(bytes,start,end,view)) fail('Protected streams are not supported.');
           boxes(start,end,(t,a,b) => {
-            if (t==='trak') boxes(a,b,(u,c,d) => {
-              if (u==='mdia') boxes(c,d,(v,e,f) => {
-                if (v==='hdlr' && f-e>=12) kinds.add(label(bytes,e+8));
+            if (t==='trak') {
+              trackCount++;
+              boxes(a,b,(u,c,d) => {
+                if (u==='mdia') boxes(c,d,(v,e,f) => {
+                  if (v==='hdlr' && f-e>=12) kinds.add(label(bytes,e+8));
+                });
               });
-            });
+            }
           });
           done = true;
         } else if (!['free','skip'].includes(type)) fail();
@@ -169,7 +210,8 @@
         } else if (pending || !['free','skip','styp','sidx','emsg','prft'].includes(type)) fail();
       }
     });
-    if (!done || (init ? !kinds.has('vide') || !kinds.has('soun') : pending)) fail();
+    const validInit = role ? trackCount===1 && kinds.size===1 && kinds.has(role) : kinds.has('vide') && kinds.has('soun');
+    if (!done || (init ? !validInit : pending)) fail();
     return sequence;
   }
 
@@ -199,7 +241,54 @@
     } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
   }
 
-  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}}={}) {
+  async function acquireSplit(choice,load,decode,cap,progress,signal) {
+    if (!choice.audioUrl) fail('The highest-quality stream does not declare separate audio.');
+    const pairs = [
+      {kind:'video',role:'vide',url:choice.url},
+      {kind:'audio',role:'soun',url:choice.audioUrl}
+    ];
+    const seen=new Set();
+    for (const entry of pairs) {
+      entry.plan=media(decode(await load(entry.url,256*1024)),entry.url);
+      for(const url of [entry.plan.init,...entry.plan.segments]){
+        if(seen.has(url.href))fail('The selected tracks reuse a media resource. Nothing was saved.');
+        seen.add(url.href);
+      }
+    }
+    const total=pairs.reduce((n,v)=>n+v.plan.segments.length,0);
+    if(total>LIMIT)fail();
+    let size=0, done=0;
+    for(const entry of pairs){
+      const bytes=await load(entry.plan.init,Math.min(META,cap-size));
+      checkPart(bytes,true,null,entry.role);
+      size+=bytes.length;
+      entry.resources=[{name:'init-'+entry.kind+'.m4s',bytes}];
+    }
+    for(const entry of pairs){
+      let sequence=null;
+      const {segments,durations}=entry.plan;
+      const target=Math.ceil(Math.max(...durations.map(Number)));
+      const map=entry.resources[0].name;
+      const playlist=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-PLAYLIST-TYPE:VOD',
+        '#EXT-X-TARGETDURATION:'+target,'#EXT-X-MAP:URI="'+map+'"'];
+      for(let i=0;i<segments.length;i++){
+        const bytes=await load(segments[i],Math.min(16*1024*1024,cap-size));
+        sequence=checkPart(bytes,false,sequence);
+        size+=bytes.length;
+        const name='chunk-'+entry.kind+'-'+String(i+1).padStart(5,'0')+'.m4s';
+        entry.resources.push({name,bytes});
+        playlist.push('#EXTINF:'+durations[i]+',',name);
+        progress(++done,total);
+      }
+      entry.playlist=[...playlist,'#EXT-X-ENDLIST',''].join('\n');
+    }
+    signal.throwIfAborted();
+    return {size,segments:total,
+      quality:{width:choice.width,height:choice.height,fps:choice.fps},
+      tracks:pairs.map(({kind,resources,playlist})=>({kind,resources,playlist}))};
+  }
+
+  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit}={}, split=false) {
     const controller = new AbortController();
     const remove = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -225,7 +314,18 @@
     try {
       const url = source(raw,page);
       const top = decode(await load(url,256*1024));
-      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url) : null;
+      if (split) return await acquireSplit(master(top,url,true),load,decode,cap,progress,controller.signal);
+      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url,typeof muxSplit==='function') : null;
+      if (choice?.audioUrl) {
+        const prepared=await acquireSplit(choice,load,decode,Math.min(SPLIT_INPUT_MAX,cap),progress,controller.signal);
+        const merged=await muxSplit(prepared,controller.signal);
+        controller.signal.throwIfAborted();
+        if (!(merged instanceof Uint8Array) || !merged.length || merged.length > Math.min(16*1024*1024,cap))
+          fail('The selected tracks did not produce a complete MP4. Nothing was saved.');
+        await write(merged);
+        controller.signal.throwIfAborted();
+        return {size:merged.length,segments:prepared.segments,quality:prepared.quality};
+      }
       const at = choice?.url || url;
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at);
       const init = await load(plan.init,META);
@@ -291,7 +391,8 @@
     });
   }
 
-  const api = Object.freeze({source,assemble,withSave});
+  const prepareSplit=(raw,page,options)=>transfer(raw,page,null,SPLIT_INPUT_MAX,options,true);
+  const api = Object.freeze({source,assemble,withSave,inspectSplitMaster,prepareSplit});
 
   if (typeof module === 'object' && module.exports) module.exports = api;
   root.MediaForgeClearHls = api;

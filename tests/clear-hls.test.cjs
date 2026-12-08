@@ -114,3 +114,106 @@ test('origin-private storage failure never refetches or downgrades the source',a
  await assert.rejects(hls.withSave(main,root+'/watch',{request},()=>assert.fail('unavailable disk cannot save'),{locks,storage}),/Quota unavailable/);
  assert.deepEqual(hits,[]);
 });
+
+function multistream(groups) {
+  return ['#EXTM3U','#EXT-X-VERSION:7',...groups,
+    '#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=480x270,FRAME-RATE=30,CODECS="avc1.42001e,mp4a.40.2"',
+    'preview.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1280x720,FRAME-RATE=120,CODECS="avc1.42001e,mp4a.40.2",AUDIO="original"',
+    'highest.m3u8',
+  ].join('\n');
+}
+const planSplit = rows => hls.inspectSplitMaster(multistream(rows),main,root+'/view');
+
+test('split planner picks highest picture quality and the selected group audio',()=>{
+  const answer=planSplit([
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="alternate",NAME="other",DEFAULT=YES,URI="alternate.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="original",NAME="second",DEFAULT=NO,URI="second.m3u8"',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="original",NAME="main",DEFAULT=YES,URI="audio.m3u8"',
+  ]);
+  assert.deepEqual(answer,{video:root+'/highest.m3u8',audio:root+'/audio.m3u8',width:1280,height:720,fps:120});
+});
+
+test('split planning never silently chooses a preview or an ambiguous or foreign audio track',()=>{
+  const audio=(name,preferred,uri)=>'#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="original",NAME="'+name+'",DEFAULT='+preferred+',URI="'+uri+'"';
+  for(const rows of [[],[audio('one','NO','one.m3u8'),audio('two','NO','two.m3u8')],
+    [audio('one','YES','one.m3u8'),audio('two','YES','two.m3u8')],
+  ]) assert.throws(()=>planSplit(rows),/unambiguous/);
+  assert.throws(()=>planSplit([audio('one','YES','https://other.example/audio.m3u8')]),/outside the original site/);
+  assert.throws(()=>planSplit([audio('one','YES','highest.m3u8')]),/outside the supported/);
+});
+
+function splitFixture(extra={}){
+  const single=k=>Buffer.concat([box('ftyp',Buffer.from('isomtest')),box('moov',kind(k))]);
+  return fixture({
+    '/best.m3u8':multistream(['#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="original",NAME="Main",DEFAULT=YES,URI="audio.m3u8"']),
+    '/highest.m3u8':media.replace('init.mp4','video-init.mp4').replace('segment.m4s','video-segment.m4s'),
+    '/audio.m3u8':media.replace('init.mp4','audio-init.mp4').replace('segment.m4s','audio-segment.m4s'),
+    '/video-init.mp4':single('vide'),'/audio-init.mp4':single('soun'),
+    '/video-segment.m4s':fragment(5),'/audio-segment.m4s':fragment(1),...extra
+  });
+}
+test('split preflight verifies both initializations and keeps source URLs out of the mux input',async()=>{
+  const f=splitFixture();const progress=[];
+  const result=await hls.prepareSplit(main,root+'/watch',{request:f.request,progress:(done,total)=>progress.push([done,total])});
+  assert.deepEqual(f.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8','/video-init.mp4','/audio-init.mp4','/video-segment.m4s','/audio-segment.m4s']);
+  assert.deepEqual(result.quality,{width:1280,height:720,fps:120});
+  assert.deepEqual(progress,[[1,2],[2,2]]);
+  for(const {kind,playlist,resources} of result.tracks){
+    assert.match(playlist,new RegExp('init-'+kind+'.m4s'));
+    assert.doesNotMatch(playlist,/https:|segment\.m4s/);
+    assert.deepEqual(resources.map(x=>x.name),['init-'+kind+'.m4s','chunk-'+kind+'-00001.m4s']);
+  }
+});
+test('split preflight refuses a wrong audio role or a reused fragment before fetching media',async()=>{
+  const f=splitFixture({'/audio-init.mp4':init});
+  await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:f.request}));
+  assert.deepEqual(f.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8','/video-init.mp4','/audio-init.mp4']);
+  const shared=splitFixture({'/audio.m3u8':media.replace('init.mp4','audio-init.mp4').replace('segment.m4s','video-segment.m4s')});
+  await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:shared.request}),/reuse/);
+  assert.deepEqual(shared.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8']);
+});
+
+test('split preflight retains nine-digit stream durations without accepting unbounded precision',async()=>{
+  const audio = media.replace('init.mp4','audio-init.mp4').replace('segment.m4s','audio-segment.m4s');
+  const source = (audio.match(/^#EXTINF:.*$/m)||[])[0];
+  assert.ok(source);
+  const precise=splitFixture({'/audio.m3u8':audio.replace(source,'#EXTINF:1.024000001,')});
+  const result=await hls.prepareSplit(main,root+'/watch',{request:precise.request});
+  assert.match(result.tracks[1].playlist, /#EXTINF:1[.]024000001,/);
+  const invalid=splitFixture({'/audio.m3u8':audio.replace(source,'#EXTINF:1.0240000001,')});
+  await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:invalid.request}));
+  assert.deepEqual(invalid.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8']);
+});
+
+test('export routes the one selected split stream to the mux without reacquiring it',async()=>{
+  const f=splitFixture();
+  const expected=Uint8Array.of(0,0,0,12,102,116,121,112,1,2,3,4);
+  const result=await hls.assemble(main,root+'/watch',{request:f.request,muxSplit:async(prepared,signal)=>{
+    assert.equal(signal.aborted,false);
+    assert.deepEqual(prepared.quality,{width:1280,height:720,fps:120});
+    assert.deepEqual(prepared.tracks.map(x=>x.kind),['video','audio']);
+    return expected;
+  }});
+  assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()),expected);
+  assert.deepEqual(f.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8','/video-init.mp4','/audio-init.mp4','/video-segment.m4s','/audio-segment.m4s']);
+});
+test('a failed or canceled split mux produces no download or preview fallback',async()=>{
+  for(const cancel of [false,true]){
+    const f=splitFixture();
+    const controller=new AbortController();
+    const muxSplit=async()=>{
+      if(cancel){controller.abort();return Uint8Array.of(1);}
+      throw new Error('No supported mux output.');
+    };
+    await assert.rejects(hls.withSave(main,root+'/watch',{request:f.request,muxSplit,signal:controller.signal},()=>assert.fail('must not save'),{}),
+      cancel?{name:'AbortError'}:/No supported mux output/);
+    assert.equal(f.hits.filter(v=>v==='/best.m3u8').length,1);
+    assert.ok(!f.hits.includes('/preview.m3u8'));
+  }
+});
+test('a mux callback is not invoked for an in-band stream and original bytes stay intact',async()=>{
+  const f=fixture();
+  const result=await hls.assemble(main,root+'/watch',{request:f.request,muxSplit:async()=>assert.fail('must not remux in-band media')});
+  assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
+});

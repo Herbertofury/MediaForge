@@ -438,6 +438,10 @@ async function saveStream(rec){
     streamMessage('Checking the clear HLS playlist.',true);
     return await globalThis.MediaForgeClearHls.withSave(rec.url,page,{
       signal:controller.signal,
+      muxSplit:(plan,signal)=>{
+        streamMessage('Combining the original video and audio without re-encoding.',true);
+        return globalThis.MediaForgeStreamMux.mux(plan,signal);
+      },
       progress:(done,total)=>streamMessage('Verified '+done+' of '+total+' fragments.',true),
     },async result=>{
       controller.signal.throwIfAborted();
