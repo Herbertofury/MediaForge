@@ -217,6 +217,7 @@
     if (!input) return input;
     const rec = { ...input, provider: input.provider || pageProvider };
     if(Source?.commonsFilePage(rec.url))return {...rec,nonDownloadable:true,streamingPage:true,original:false};
+    if(Source?.commonsRevision(rec.url))return {...rec,original:false,commonsRevision:true};
     const adaptiveKind = Source?.adaptiveSourceKind(rec);
     if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {
@@ -240,7 +241,7 @@
   }
 
   function providerPageRecord() {
-    if(location.origin==='https://commons.wikimedia.org'&&location.pathname.startsWith('/wiki/File:')){
+    if(Source?.commonsFilePage(location.href)){
       // File pages identify the uploaded original separately from the player
       // transcodes. Never derive an original by rewriting a preview URL.
       const original=document.querySelector('.fullMedia a.internal[href]');

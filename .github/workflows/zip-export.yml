@@ -49,6 +49,8 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
+          MFGX_COMMONS_MIDI=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
+          MFGX_WIKIPEDIA_FILE=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
           MFGX_PANEL_FIXTURE=1 MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
