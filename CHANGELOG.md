@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.49
+
+- Read JPEG, PNG, GIF, and WebP dimensions from at most 32 KiB of encoded headers instead of loading the entire remote image to measure it. If a host ignores the range request, leave dimensions unknown rather than downloading it in the background.
+- Preserve the preview already found on the page when a later scan finds another link to the same original.
+
 ## 0.5.48
 
 - Save the original file exposed by a NASA Image and Video Library item without pulling original bytes just to show the gallery.

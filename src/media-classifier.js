@@ -110,6 +110,50 @@
       /^(jpe?g|png|webp|avif)$/.test(asset.ext));
   }
 
+  // Encoded raster dimensions, never a render of the full remote file.
+  function rasterDimensions(bytes){
+    if(!(bytes instanceof Uint8Array)||bytes.length<10)return null;
+    const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
+    const sig=(offset,s)=>bytes.length>=offset+s.length&&[...s].every((c,i)=>bytes[offset+i]===c.charCodeAt(0));
+    const pair=(width,height)=>Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=1000000&&height<=1000000?{width,height}:null;
+    const u24=i=>bytes[i]+bytes[i+1]*256+bytes[i+2]*65536;
+    if(bytes.length>=24&&sig(0,'\x89PNG\r\n\x1a\n')&&view.getUint32(8)===13&&sig(12,'IHDR'))return pair(view.getUint32(16),view.getUint32(20));
+    if(sig(0,'GIF87a')||sig(0,'GIF89a'))return pair(view.getUint16(6,true),view.getUint16(8,true));
+    if(bytes.length>=30&&sig(0,'RIFF')&&sig(8,'WEBP')){
+      if(sig(12,'VP8X')&&view.getUint32(16,true)===10)return pair(1+u24(24),1+u24(27));
+      if(sig(12,'VP8L')&&bytes[20]===47&&view.getUint32(16,true)>=5){
+        const bits=view.getUint32(21,true);
+        return pair(1+(bits&16383),1+((bits>>>14)&16383));
+      }
+      if(sig(12,'VP8 ')&&view.getUint32(16,true)>=10&&!(bytes[20]&1)&&sig(23,'\x9d\x01\x2a'))
+        return pair(view.getUint16(26,true)&16383,view.getUint16(28,true)&16383);
+      return null;
+    }
+    if(bytes[0]!==255||bytes[1]!==216)return null;
+    for(let i=2;i+3<bytes.length;){
+      if(bytes[i++]!==255)return null;
+      while(bytes[i]===255)i++;
+      const mark=bytes[i++];
+      if(i+2>bytes.length||mark===0xda||mark===0xd9||mark===0)return null;
+      if(mark===1||(mark>=0xd0&&mark<=0xd7))continue;
+      const length=view.getUint16(i);
+      if(length<2)return null;
+      // The encoded frame size needs only the first fields of a SOF segment.
+      if((mark>=0xc0&&mark<=0xcf)&&![0xc4,0xc8,0xcc].includes(mark))
+        return length>=8&&i+8<=bytes.length?pair(view.getUint16(i+5),view.getUint16(i+3)):null;
+      i+=length;
+    }
+    return null;
+  }
+
+  // A later plain link can repeat the original URL as its own thumbnail.
+  // Keep a separately observed preview rather than loading the original.
+  function preferThumbnail(url,first,second){
+    if(first&&first!==url)return first;
+    if(second&&second!==url)return second;
+    return first||second||'';
+  }
+
   function expectedMedia(record) {
     return record?.expectedMedia === true || ['photo','video','audio','gif','svg'].includes(record?.type) ||
       /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
@@ -289,5 +333,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

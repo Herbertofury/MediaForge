@@ -256,3 +256,27 @@ test('direct download and streamed output share one safe Downloads-relative fold
  assert.equal(P.downloadPath('','Stream-720p.mp4'),'Stream-720p.mp4');
  assert.equal(P.downloadPath('One/Two/Three/Four/Five/Six','result.zip'),'One/Two/Three/Four/Five/result.zip');
 });
+test('image metadata cancels any response that ignores or misstates the range', async t=>{
+  const bytes=Buffer.from('89504e470d0a1a0a0000000d494844520000078000000438','hex');
+  let cancels=0,calls=0;
+  const spec=[
+    [200,{},null],
+    [206,{'Content-Range':'bytes 1-24/1000'},null],
+    [206,{'Content-Range':'bytes 0-50000/100000'},null],
+    [206,{'Content-Range':'bytes 0-23/1000','Content-Encoding':'gzip'},null],
+    [206,{'Content-Range':'bytes 0-23/1000','Content-Length':'24'},{width:1920,height:1080}],
+  ];
+  t.mock.method(globalThis,'fetch',async(_url,options)=>{
+    assert.equal(options.headers.Range,'bytes=0-32767');
+    const [status,headers]=spec[calls++];
+    const stream=new ReadableStream({start(c){c.enqueue(bytes);},cancel(){cancels++;}});
+    return new Response(stream,{status,headers});
+  });
+  for(let i=0;i<spec.length;i++){
+    const url='https://example.test/raster-prefix-'+i;
+    assert.deepEqual(await B.probeRasterPrefix(url),spec[i][2]);
+    assert.deepEqual(await B.probeRasterPrefix(url),spec[i][2]);
+  }
+  assert.equal(calls,spec.length);
+  assert.equal(cancels,spec.length);
+});
