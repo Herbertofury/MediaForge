@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.13
+
+- Prevent short clips from hitching on their final GIF frame in Chromium. Animated frame holds stay at least 20 ms while preserving duration to the nearest centisecond. Retain the opening and closing samples when both fit; an extremely short clip can contain only one compatible frame.
+
 ## 0.5.12
 
 - If the highest-quality GIF source transfer ends before the promised length, retry that rendition once before checking another. Incomplete bytes never reach the encoder. If every source fails, the converter reports the error and offers Retry.

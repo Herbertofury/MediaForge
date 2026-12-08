@@ -30,6 +30,12 @@ jobs:
           cd artifacts/release
           sha256sum -c *-SHA256.txt
           for archive in *.zip; do unzip -tqq "$archive"; done
+      - name: Verify short loops from the packaged Chromium extension
+        run: |
+          runtime="$(mktemp -d)"
+          trap 'rm -rf -- "$runtime"' EXIT
+          unzip -q artifacts/release/*-Chromium.zip -d "$runtime"
+          MFGX_EXTENSION_DIR="$runtime" node tools/gif-tail-browser.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: MediaForge-GX-installable-candidate

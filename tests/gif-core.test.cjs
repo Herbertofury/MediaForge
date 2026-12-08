@@ -3,6 +3,31 @@ const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
+test('compatible GIF tail planning preserves safe samples and total duration',async()=>{
+  const {planGifTail,delayMillisecondsForFrame}=await import('../src/gif-utils.mjs');
+  for(const fps of [5,10,20,24,29.97,30,40,49.9,49.99,50]){
+    for(let ms=1;ms<=1300;ms++){
+      const d=ms/1000;
+      const total=10*Math.max(1,Math.round(d*100));
+      let left=total;
+      const baseline=[];
+      for(let i=0;i<Math.max(1,Math.ceil(d*fps))&&left;i++){
+        const hold=Math.min(left,delayMillisecondsForFrame(i,fps));
+        baseline.push(hold);left-=hold;
+      }
+      const plan=planGifTail(d,fps);
+      const holds=Array.from({length:plan.frameCount},(_,i)=>i===plan.frameCount-1?plan.tailMs:
+        delayMillisecondsForFrame(i,fps)-(i===plan.donor?10:0));
+      assert.equal(holds.reduce((a,b)=>a+b,0),total);
+      if(holds.length>1)assert.ok(holds.every(h=>h>=20));
+      if(baseline.length===1||baseline.at(-1)>=20){
+        assert.deepEqual(holds,baseline);
+        assert.equal(plan.tailIndex,baseline.length-1);
+      }else if(holds.length>1)assert.equal(plan.tailIndex,baseline.length-1);
+    }
+  }
+});
+
 test('quantizer and GIF encoder produce a valid GIF89a stream', async () => {
   const q = await import(pathToFileURL(path.resolve(__dirname,'../src/quantize.mjs')));
   const g = await import(pathToFileURL(path.resolve(__dirname,'../vendor/gifenc/gifenc.mjs')));
