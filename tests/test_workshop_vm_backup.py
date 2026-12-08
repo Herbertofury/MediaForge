@@ -1,0 +1,83 @@
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+import zipfile
+from tools.workshop_vm_backup import dry_run
+
+SCRIPTS = {
+    "Localized A": ("alpha", 0, 1),
+    "Localized B": ("beta", 1, 2),
+}
+VALUES = {"alpha-0aShared-20Title-0a": {"raw": 'o{"hidden":"fixture-secret"}'},
+          "beta-0aShared-20Title-0a": {}}
+
+
+def code(namespace):
+    return (f"// ==UserScript==\r\n// @name Shared Title\r\n// @namespace {namespace}\r\n"
+            "// ==/UserScript==\r\nthrow Error('script must never be executed');\r\n").encode()
+
+
+class TestBackupDryRun(unittest.TestCase):
+    def build(self, root, with_data=True, extra=None, aliased=False, manifest_text=None):
+        m = {"scripts": {title: {"position": order, "config": {"enabled": enabled},
+                                  "custom": {"exclude": ["https://example.invalid/private/*"]}}
+                         for title, (_, enabled, order) in SCRIPTS.items()},
+             "settings": {"sample": "ignored"}}
+        if with_data:
+            m["values"] = VALUES
+        target = root / "manager.zip"
+        with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+            for title, (namespace, _, _) in SCRIPTS.items():
+                archive.writestr(f"{title}.user.js", code("alpha" if aliased else namespace))
+            archive.writestr("violentmonkey", manifest_text or json.dumps(m))
+            if extra:
+                archive.writestr(*extra)
+        return target
+
+    def test_localized_filenames_and_same_declared_names_keep_distinct_storage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = self.build(root)
+            before = path.read_bytes()
+            report = dry_run(path)
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(list(root.iterdir()), [path])
+            self.assertEqual(report["archiveSha256"], hashlib.sha256(before).hexdigest())
+            self.assertEqual(report["writes"], 0)
+            self.assertEqual(report["unmatchedValueRecords"], 0)
+            self.assertNotIn("fixture-secret", json.dumps(report))
+            first, second = report["scripts"]
+            self.assertEqual([first["namespace"], second["namespace"]], ["alpha", "beta"])
+            self.assertEqual(first["sourceSha256"], hashlib.sha256(code("alpha")).hexdigest())
+            self.assertEqual((first["storage"], first["storedValueCount"]), ("included", 1))
+            self.assertEqual((second["storage"], second["storedValueCount"]), ("empty", 0))
+            self.assertFalse(first["sourceEnabled"])
+            self.assertTrue(second["sourceEnabled"])
+            self.assertFalse(second["active"])
+            self.assertIn("exclude", first["customFields"])
+            self.assertEqual(report["ignoredManifestSections"], ["settings"])
+
+    def test_omitted_storage_does_not_look_like_explicit_empty_storage(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            report = dry_run(self.build(Path(tmp), with_data=False))
+            self.assertEqual([(r["storage"], r["storedValueCount"]) for r in report["scripts"]],
+                             [("omitted", None), ("omitted", None)])
+
+    def test_ambiguous_and_oversized_archives_are_refused(self):
+        cases = [
+            ({"extra": ("../outside.txt", b"not read")}, "regular root"),
+            ({"extra": ("LOCALIZED A.USER.JS", b"other contents")}, "Duplicate"),
+            ({"extra": ("large.bin", b"x" * (256 * 1024 + 1))}, "expanded"),
+            ({"aliased": True}, "Duplicate script identity"),
+            ({"manifest_text": '{"scripts":{},"scripts":{} }'}, "Duplicate manifest key"),
+        ]
+        for options, expected in cases:
+            with self.subTest(options=list(options)), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(ValueError, expected):
+                    dry_run(self.build(Path(tmp), **options))
+
+
+if __name__ == "__main__":
+    unittest.main()
