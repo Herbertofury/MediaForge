@@ -15,6 +15,33 @@ export function totalScheduledMilliseconds(frameCount, fps) {
   return total;
 }
 
+/** Plan only the partial tail; ordinary GIF samples keep their original timing. */
+export function planGifTail(duration, fps) {
+  const ticks=Math.max(1,Math.round(duration*100));
+  const elapsed=i=>Math.round(i*100/fps);
+  let frameCount=Math.max(1,Math.ceil(duration*fps));
+  while(frameCount>1&&elapsed(frameCount-1)>=ticks)frameCount--;
+  const last=frameCount-1;
+  const delay=ticks-elapsed(last);
+  if(delay>=2||last===0)return {frameCount,tailIndex:last,tailMs:delay*10,donor:-1};
+  // Blink stretches a 10 ms hold to 100 ms. Find the latest prior hold
+  // with a spare centisecond by binary-searching the nondecreasing surplus.
+  const surplus=i=>elapsed(i)-2*i;
+  const spare=surplus(last);
+  if(spare>0){
+    let lo=1,hi=last;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(surplus(mid)<spare)lo=mid+1;else hi=mid;
+    }
+    return {frameCount,tailIndex:last,tailMs:20,donor:lo-1};
+  }
+  // All prior holds are exactly 20 ms, so the clip cannot fit every
+  // sample. Replace the penultimate sample with the final image instead.
+  // If two samples must collapse to one, retain the opening image.
+  return {frameCount:last,tailIndex:last===1?0:last,tailMs:30,donor:-1};
+}
+
 export function sameFrameBytes(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   // Compare wide words first. ImageData buffers are aligned and byte length is a multiple of four.

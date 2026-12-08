@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 
-async function worker(state='complete',duration=.1,captureFailure=false,changingFrames=false, fault='', retrySave=false, stage=null){
+async function worker(state='complete',duration=.1,captureFailure=false,changingFrames=false, fault='', retrySave=false, stage=null, fps=5){
  const {GIFEncoder}=await import('../vendor/gifenc/gifenc.mjs');
  const quantize=await import('../src/quantize.mjs'),utils=await import('../src/gif-utils.mjs');
  const messages=[],revoked=[],blobs=[],listeners=new Set(),events=new Map(),reads=[];
@@ -26,7 +26,7 @@ async function worker(state='complete',duration=.1,captureFailure=false,changing
   return {ok:true,blob:async()=>new Blob(['source fixture'])};
  },
  URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:(fn,ms)=>{if(ms===500)queueMicrotask(fn);if(ms===5000||ms===7000)closeTimers.push(ms);return 0;},clearTimeout(){},scheduler:{yield:async()=>{}},
- chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps:5,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
+ chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
  vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import .*;\n/gm,''),context);
  await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls,closeTimers};
 }
@@ -120,8 +120,16 @@ for(const duration of [.001,.1,.21,.401,1.23])test(`GIF preserves fractional sou
 test('changing-frame GIF keeps its final partial interval without stretching it',async()=>{
  const result=await worker('complete',.21,false,true);
  const delays=gifDelays(Buffer.from(await result.blobs[1].arrayBuffer()));
- assert.deepEqual(delays,[20,1]);
+ assert.deepEqual(delays,[19,2]);
  assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').uniqueFrames,2);
+});
+
+for(const [duration,fps,count] of [[.21,50,10],[.41,40,17],[1.01,30,31],[1,50,50]])test(`changing GIF keeps its ${duration}s loop at a ${fps} fps target`,async()=>{
+ const result=await worker('complete',duration,false,true,'',false,null,fps);
+ const bytes=Buffer.from(await result.blobs[1].arrayBuffer()), delays=gifDelays(bytes);
+ assert.equal(delays.reduce((a,b)=>a+b,0),Math.round(duration*100));
+ assert.equal(delays.length,count);
+ assert.ok(delays.every(delay=>delay>=2));
 });
 
 
@@ -132,7 +140,7 @@ test('a failed late seek discards its frame state and encodes a complete backup 
  assert.equal(result.downloadCalls,1);
  assert.equal(result.messages.filter(m=>m.type==='mfgx:gifDone').length,1);
  assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').ok,true);
- assert.deepEqual(gifDelays(Buffer.from(await result.blobs[2].arrayBuffer())),[20,20,20,1]);
+ assert.deepEqual(gifDelays(Buffer.from(await result.blobs[2].arrayBuffer())),[20,20,19,2]);
  assert.deepEqual(result.revoked,['blob:1','blob:3','blob:2']);
 });
 test('explicit refusal and non-media failures do not fetch a fallback rendition',async()=>{

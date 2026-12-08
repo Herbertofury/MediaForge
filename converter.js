@@ -1,6 +1,6 @@
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
-import { delayMillisecondsForFrame, sameFrameBytes, chooseGifQuality, resolveGifRange, completeGifVideoBlob } from './src/gif-utils.mjs';
+import { delayMillisecondsForFrame, planGifTail, sameFrameBytes, chooseGifQuality, resolveGifRange, completeGifVideoBlob } from './src/gif-utils.mjs';
 
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
 const video=document.getElementById('video'), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true,desynchronized:true});
@@ -133,7 +133,8 @@ async function renderGif(job,quality){
   if(!clip)return null;
   const filename=clip.trimmed?job.filename.replace(/\.gif$/i,'')+'-clip.gif':job.filename;
   // Keep scheduled samples at two or more centiseconds each for high-motion GIFs.
-  const fps=Math.max(5,Math.min(50,Number(job.fps)||20));const frameCount=Math.max(1,Math.ceil(clip.duration*fps));
+  const fps=Math.max(5,Math.min(50,Number(job.fps)||20));
+  const {frameCount,tailIndex,tailMs,donor}=planGifTail(clip.duration,fps);
   let width=video.videoWidth,height=video.videoHeight;if(!width||!height)throw new Error('Could not determine video dimensions.');
   const maxWidth=Math.max(0,Number(job.maxWidth)||0);if(maxWidth&&width>maxWidth){height=Math.max(1,Math.round(height*(maxWidth/width)));width=maxWidth;}
   if(width>65535||height>65535)throw new Error('Source dimensions exceed GIF format limits.');
@@ -143,11 +144,9 @@ async function renderGif(job,quality){
   statusEl.textContent=`${quality.name[0].toUpperCase()+quality.name.slice(1)} GIF · ${fps} fps target · ${frameCount.toLocaleString()} samples · ${width}×${height}`;
   const started=performance.now();
 
-  // The last sample may cover less than a full FPS interval. Preserve the
-  // clip duration at GIF centisecond precision, with a minimum one tick.
-  let remainingDelayMs=Math.max(1,Math.round(clip.duration*100))*10;
-  for(let i=0;i<frameCount && remainingDelayMs>0;i++){
-    const t=Math.min(Math.max(clip.start,clip.end-0.0005),clip.start+i/fps);
+  for(let i=0;i<frameCount;i++){
+    const final=i===frameCount-1;
+    const t=Math.min(Math.max(clip.start,clip.end-0.0005),clip.start+(final?tailIndex:i)/fps);
     await seekDecoded(t);
     try{ctx.drawImage(video,0,0,width,height);}
     catch(error){
@@ -155,8 +154,7 @@ async function renderGif(job,quality){
       throw error;
     }
     const rgba=ctx.getImageData(0,0,width,height).data;
-    const frameDelay=Math.min(delayMillisecondsForFrame(i,fps),remainingDelayMs);
-    remainingDelayMs-=frameDelay;
+    const frameDelay=final?tailMs:delayMillisecondsForFrame(i,fps)-(i===donor?10:0);
 
     // Flush an identical frame before its hold duration would wrap on disk.
     // This preserves long static scenes without changing their pixels/timing.
