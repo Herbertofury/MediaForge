@@ -1,5 +1,5 @@
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
-import {listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -265,9 +265,13 @@ const currentText = document.getElementById('current-script');
 const proposedText = document.getElementById('proposed-script');
 const proposedFile = document.getElementById('proposed-file');
 let comparisonGeneration = 0;
+const comparisonFiles = new Map();
 function clearComparison() { comparisonGeneration++; compareResult.replaceChildren(); compareStatus.textContent = ''; }
 for (const input of [currentText, proposedText]) {
-  input.addEventListener('input', clearComparison);
+  input.addEventListener('input', () => {
+    comparisonFiles.delete(input);
+    clearComparison();
+  });
   input.addEventListener('paste', event => {
     if (!event.clipboardData) return;
     if (input.value.length - (input.selectionEnd-input.selectionStart) + event.clipboardData.getData('text/plain').length <= MAX_USERSCRIPT_LENGTH) return;
@@ -276,7 +280,7 @@ for (const input of [currentText, proposedText]) {
     compareStatus.textContent = messages['too-large'];
   });
 }
-compareForm.addEventListener('reset', clearComparison);
+compareForm.addEventListener('reset', () => { comparisonFiles.clear(); clearComparison(); });
 proposedFile.addEventListener('change', async () => {
   const file = proposedFile.files[0];
   if (!file) return;
@@ -287,14 +291,19 @@ proposedFile.addEventListener('change', async () => {
     compareStatus.textContent = 'Choose a proposed userscript file between 1 byte and 256 KiB.';
     return;
   }
-  compareStatus.textContent = 'Reading the proposed header locally.';
+  compareStatus.textContent = 'Reading the proposed file locally.';
   try {
     const bytes = await file.arrayBuffer();
     if (generation !== comparisonGeneration) return;
     if (bytes.byteLength !== file.size) throw Error('Incomplete file');
     const header = extractUserscriptHeader(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
     if (!header) throw Error('Invalid header');
+    const fingerprint = await fingerprintLocalBytes(bytes);
+    if (generation !== comparisonGeneration) return;
     proposedText.value = header;
+    // Textarea values normalize CRLF. Compare against the displayed value,
+    // but hash the original bytes (including BOM and original newlines).
+    comparisonFiles.set(proposedText, {header:proposedText.value,...fingerprint});
     compareStatus.textContent = 'Proposed header loaded. No script was saved or run.';
   } catch {
     if (generation === comparisonGeneration) {
@@ -315,9 +324,34 @@ compareForm.addEventListener('submit', event => {
     return;
   }
   const sensitive = report.changes.filter(change => change.review).length;
+  const reviewedFiles = [currentText, proposedText].map(input => {
+    const file = comparisonFiles.get(input);
+    return file?.header === input.value ? file : null;
+  });
+  const [currentFile, proposedCopy] = reviewedFiles;
   compareStatus.textContent = report.changes.length ?
     report.changes.length + (report.changes.length === 1 ? ' changed directive. ' : ' changed directives. ') + sensitive + ' to review first.' :
     'No declaration changes found. Script code is not compared.';
+  if (currentFile && proposedCopy) {
+    const same = currentFile.id === proposedCopy.id && currentFile.size === proposedCopy.size;
+    const evidence = element('div','');
+    evidence.className = 'compare-file-evidence';
+    evidence.append(element('strong',same ? 'Files are byte-identical.' : 'File bytes changed.'));
+    evidence.append(element('p',same ?
+      'The selected files have the same size and SHA-256. This does not verify trust or grant permissions.' :
+      'The hashes or sizes differ. Code, comments, encoding, or line endings may have changed. Review the source before updating.'));
+    const details = element('details','');
+    details.append(element('summary','Show file fingerprints'));
+    const fingerprints = element('dl','');
+    for (const [label,file] of [['Current saved copy',currentFile],['Proposed file',proposedCopy]]) {
+      const value = element('dd','');
+      value.append(element('code',file.id),document.createTextNode(' · '+file.size.toLocaleString()+' bytes'));
+      fingerprints.append(element('dt',label+' (SHA-256)'),value);
+    }
+    details.append(fingerprints);
+    evidence.append(details);
+    compareResult.append(evidence);
+  }
   if (report.identityChanged) compareResult.append(element('p','The name or namespace changed. Check that this is the intended script.'));
   if (report.unknown.length) compareResult.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'. Review these even if unchanged.'));
   if (report.changes.length) {
@@ -401,8 +435,12 @@ async function renderLocalCopies() {
           if (!(bytes instanceof ArrayBuffer)) throw Error('Copy is missing');
           const header = extractUserscriptHeader(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
           if (!header) throw Error('Header is unavailable');
+          const fingerprint = await fingerprintLocalBytes(bytes);
+          if (generation !== comparisonGeneration || !compare.isConnected) return;
+          if (fingerprint.id !== entry.id || fingerprint.size !== entry.size) throw Error('Saved file no longer matches its receipt');
           clearComparison();
           currentText.value = header;
+          comparisonFiles.set(currentText, {header:currentText.value,...fingerprint});
           document.getElementById('compare').open = true;
           compareStatus.textContent = 'Current header loaded from your inactive library. Add proposed metadata to compare.';
           proposedText.focus();

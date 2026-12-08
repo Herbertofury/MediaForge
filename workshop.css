@@ -170,6 +170,10 @@ footer span { color: var(--accent); }
 .compare-result > ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); list-style: none; padding: 0; gap: 8px; }
 .compare-result li { padding: 12px; border: 1px solid #5b443e; border-radius: 8px; min-width: 0; }
 .compare-result dd { white-space: pre-wrap; }
+.compare-file-evidence { padding: 12px; margin-block: 8px; border: 1px solid #5b443e; border-radius: 8px; }
+.compare-file-evidence p { margin-block: 5px 10px; }
+.compare-file-evidence dl { display: grid; gap: 4px; }
+.compare-file-evidence dd { margin: 0 0 4px; overflow-wrap: anywhere; }
 @media (max-width: 620px) { .compare-inputs { grid-template-columns: minmax(0,1fr); } }
 
 .operation-timing-rows { display: grid; gap: 7px; list-style: none; padding: 0; }

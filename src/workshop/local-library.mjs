@@ -6,6 +6,15 @@ const DB = 'mediaforge-workshop-inactive-v1';
 const metadata = 'metadata';
 const originals = 'originals';
 
+export async function fingerprintLocalBytes(bytes) {
+  if (!(bytes instanceof ArrayBuffer) || !bytes.byteLength || bytes.byteLength > MAX_LIBRARY_BYTES) {
+    throw Error('Choose between 1 byte and 256 KiB.');
+  }
+  const size = bytes.byteLength;
+  const sha = await crypto.subtle.digest('SHA-256', bytes);
+  return {id:[...new Uint8Array(sha)].map(n=>n.toString(16).padStart(2,'0')).join(''),size};
+}
+
 export async function previewLibraryFile(file) {
   if (!file || !file.size || file.size > MAX_LIBRARY_BYTES) throw Error('Choose between 1 byte and 256 KiB.');
   const bytes = await file.arrayBuffer();
@@ -16,9 +25,9 @@ export async function previewLibraryFile(file) {
   const report = inspectUserscriptMetadata(text);
   if (report.status !== 'ok' || report.fields.name?.length !== 1) throw Error('Choose a complete userscript with one declared name.');
   const safeText = value => value.slice(0,160).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,'\ufffd');
-  const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
-  return {bytes, entry:{id,name:safeText(report.fields.name[0]),version:safeText(report.fields.version?.[0] || ''),
-    size:bytes.byteLength,addedAt:Date.now()}};
+  const fingerprint = await fingerprintLocalBytes(bytes);
+  return {bytes, entry:{...fingerprint,name:safeText(report.fields.name[0]),version:safeText(report.fields.version?.[0] || ''),
+    addedAt:Date.now()}};
 }
 
 function connect() {
