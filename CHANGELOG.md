@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.56
+
+- Accelerate maximum-quality GIF color mapping with bundled Rust WebAssembly. Keep the original palette, frame timing and exact GIF bytes, with the existing JavaScript path as a fallback.
+
 ## 0.5.55
 
 - Include higher-quality renditions declared by an X player when they match the same attachment. Keep unrelated media out of the creator selection and preserve each file's own resolution and bitrate.

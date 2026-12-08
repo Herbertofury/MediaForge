@@ -104,7 +104,13 @@ const {chromium}=require('playwright');
   const panel = await context.newPage();
   await panel.goto(worker.url().split('/').slice(0,3).join('/')+'/sidepanel.html');
   await page.bringToFront();
-  await panel.getByRole('button',{name:/@clipowner videos/}).click({timeout:10000});
+  const creatorButton = panel.getByRole('button',{name:/@clipowner videos/});
+  await creatorButton.click({timeout:10000});
+  // The best rendition can already be visible before the click. Wait for
+  // the sidebar's next render, not merely for that pre-existing card.
+  await panel.waitForFunction(() => /\b1 shown\b/.test(document.querySelector('#selectionStats')?.textContent||''),
+    null,{timeout:10000,polling:30});
+  assert.equal(await creatorButton.getAttribute('aria-pressed'), 'true');
   const card = panel.locator('.media-card').filter({has:panel.getByText('dom.mp4',{exact:true})});
   await card.waitFor({timeout:10000});
   assert.equal(await panel.locator('.media-card').count(), 1, 'creator scope exposes only the best observed owned attachment');

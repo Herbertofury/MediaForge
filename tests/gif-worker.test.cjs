@@ -5,7 +5,7 @@ const vm=require('node:vm');
 
 async function worker(state='complete',duration=.1,captureFailure=false,changingFrames=false, fault='', retrySave=false, stage=null, fps=5, acceptAlternate=false){
  const {GIFEncoder}=await import('../vendor/gifenc/gifenc.mjs');
- const quantize=await import('../src/quantize.mjs'),utils=await import('../src/gif-utils.mjs');
+ const quantize=await import('../src/quantize.mjs'),utils=await import('../src/gif-utils.mjs'),dither=await import('../src/gif-dither-wasm.mjs');
  const messages=[],revoked=[],blobs=[],listeners=new Set(),events=new Map(),reads=[];
  const primary='https://fixture.test/video',alternate='https://fixture.test/backup';
  const elements=Object.fromEntries(['status','fill','step','detail','retry-export','dismiss-export','stop-export','alternate-export'].map(id=>[id,{textContent:'',style:{},hidden:true,classList:{add(){}},addEventListener(name,fn){this[name]=fn;}}]));
@@ -18,7 +18,7 @@ async function worker(state='complete',duration=.1,captureFailure=false,changing
  }
  elements.video=video;elements.canvas={getContext:()=>({drawImage(){draws++;},getImageData:()=>{if(captureFailure)throw new Error('Frame capture failed');return {data:Uint8Array.of(changingFrames?Math.round(currentTime*100):255,0,0,255)};}})};
  let finish;const done=new Promise(resolve=>finish=resolve);let count=0;const closeTimers=[];
- const context={...quantize,...utils,GIFEncoder,AbortController,DOMException,document:{getElementById:id=>elements[id]},location:{hash:'#gif-fixture'},Blob,performance,Uint8Array,
+ const context={...quantize,...utils,...dither,GIFEncoder,AbortController,DOMException,document:{getElementById:id=>elements[id]},location:{hash:'#gif-fixture'},Blob,performance,Uint8Array,
  MediaForgeX:fault?{gifSourceCandidates:()=>[primary,alternate]}:undefined,
  fetch:async (url,{signal})=>{
   reads.push(url);

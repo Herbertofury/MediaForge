@@ -22,7 +22,7 @@ const {chromium}=require('playwright');
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const origin='http://127.0.0.1:'+server.address().port;
   browser=await chromium.launchPersistentContext(path.join(dir,'profile'),{
-   channel:'chromium',headless:true,ignoreDefaultArgs:['--disable-extensions'],
+   channel:'chromium',headless:true,executablePath:process.env.CHROMIUM||undefined,ignoreDefaultArgs:['--disable-extensions'],
    acceptDownloads:true,downloadsPath:path.join(dir,'downloads'),
    args:['--disable-extensions-except='+extension,'--load-extension='+extension]
   });
