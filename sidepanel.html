@@ -190,6 +190,9 @@
         <form method="dialog"><button type="submit" class="iconbtn" autofocus aria-label="Close settings" title="Close settings">×</button></form>
       </header>
       <div class="settings-body">
+        <p id="settingsLoadStatus" class="hint" role="status">Loading saved settings…</p>
+        <button id="retrySettingsLoad" type="button" class="iconbtn" hidden>Retry</button>
+        <fieldset id="settingsFields" disabled aria-label="Preferences">
         <label class="toggle-row"><span><b>Hover tools</b><small>Picviewer-style quick controls on media</small></span><input id="hoverTools" type="checkbox"><i></i></label>
         <label class="toggle-row"><span><b>X action buttons</b><small>Download directly from each post</small></span><input id="xButtons" type="checkbox"><i></i></label>
         <label class="toggle-row"><span><b>Picviewer CE+ bridge</b><small>Add GX download/GIF controls to Picviewer’s float bar</small></span><input id="integratePicviewer" type="checkbox"><i></i></label>
@@ -203,6 +206,7 @@
           <label class="field"><span>GIF width</span><select id="gifMaxWidth"><option value="0">Original</option><option value="1920">1920 px</option><option value="1280">1280 px</option><option value="960">960 px</option><option value="640">640 px</option></select></label>
           <label class="field"><span>GIF encoding quality</span><select id="gifQuality"><option value="maximum" selected>Maximum · 256 color + stable dither</option><option value="clean">Clean · 256 color, no dither</option><option value="fast">Fast · 192 color</option></select></label>
         </div>
+        </fieldset>
         <p class="hint">File-size probing uses HEAD first and a one-byte range fallback, then caches the result briefly. GIF exports and ZIP packaging stay local to the extension.</p>
       </div>
     </dialog>

@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.41
+
+- Keep Settings open and explain when saved preferences are still loading. Controls no longer accept an edit that startup could overwrite; failed reads offer Retry without writing defaults.
+
 ## 0.5.40
 
 - Save supported clear DASH streams that name segments using their original timestamps, as well as streams that number them. Each track keeps its own clock; the existing protection and completeness checks are unchanged.

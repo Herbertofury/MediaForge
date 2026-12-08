@@ -776,12 +776,42 @@ $('#sortSelect').addEventListener('change',async()=>{requestRender();await saveP
 $('#layoutToggle').addEventListener('click',async()=>{layout=layout==='compact'?'list':'compact';$('#layoutToggle').textContent=layout==='compact'?'☷':'▦';requestRender();await savePreferencePatch({defaultLayout:layout});});
 
 const settingsTrigger=$('#openSettings'),settingsDialog=$('#settingsDialog');
+const settingsFields=$('#settingsFields'),settingsLoadStatus=$('#settingsLoadStatus'),retrySettingsLoad=$('#retrySettingsLoad');
+let settingsRead=null;
 settingsTrigger?.addEventListener('click',()=>{if(!settingsDialog.open)settingsDialog.showModal();});
 settingsDialog?.addEventListener('close',()=>settingsTrigger.focus({preventScroll:true}));
 const settingIds=['hoverTools','xButtons','integratePicviewer','preferPicviewerBar','autoProbeSizes','saveAs','folder','gifFps','gifMaxWidth','gifQuality'];
-async function loadSettings(){const r=await sendRuntime({type:'mfgx:getSettings'});if(!r?.ok)return;settings=r.settings||{};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;if(el.type==='checkbox')el.checked=Boolean(settings[id]);else el.value=String(settings[id]??'');}$('#sortSelect').value=settings.defaultSort||'position';layout=settings.defaultLayout==='compact'?'compact':'list';$('#layoutToggle').textContent=layout==='compact'?'☷':'▦';}
+function loadSettings(){
+  if(settingsRead)return settingsRead;
+  settingsLoadStatus.hidden=false;
+  settingsLoadStatus.textContent='Loading saved settings…';
+  retrySettingsLoad.hidden=true;
+  settingsRead=(async()=>{
+    const r=await sendRuntime({type:'mfgx:getSettings'}).catch(()=>null);
+    if(!r?.ok){
+      settingsLoadStatus.textContent='Could not load saved settings.';
+      retrySettingsLoad.hidden=false;
+      return;
+    }
+    settings=r.settings||{};
+    for(const id of settingIds){
+      const el=$('#'+id);
+      if(el.type==='checkbox')el.checked=Boolean(settings[id]);else el.value=String(settings[id]??'');
+    }
+    $('#sortSelect').value=settings.defaultSort||'position';
+    layout=settings.defaultLayout==='compact'?'compact':'list';
+    $('#layoutToggle').textContent=layout==='compact'?'☷':'▦';
+    settingsFields.disabled=false;
+    settingsLoadStatus.hidden=true;
+  })().finally(()=>{settingsRead=null;});
+  return settingsRead;
+}
+retrySettingsLoad?.addEventListener('click',()=>{
+  $('#settingsDialog button[autofocus]')?.focus();
+  loadSettings();
+});
 async function savePreferencePatch(patch){const r=await sendRuntime({type:'mfgx:setSettings',settings:patch});if(r?.ok)settings=r.settings||settings;return r;}
-async function saveSettings(){const patch={};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;let value=el.type==='checkbox'?el.checked:el.value;if(id==='gifFps'||id==='gifMaxWidth')value=Number(value)||0;patch[id]=value;}const wasAuto=settings.autoProbeSizes;const r=await savePreferencePatch(patch);if(r?.ok&&activeTabId)sendTab(activeTabId,{type:'mfgx:rescan'});if(!wasAuto&&settings.autoProbeSizes){const pg=++probeGeneration;probeAllMetadata(records,pg).catch(()=>{});}}
+async function saveSettings(){if(settingsFields.disabled)return;const patch={};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;let value=el.type==='checkbox'?el.checked:el.value;if(id==='gifFps'||id==='gifMaxWidth')value=Number(value)||0;patch[id]=value;}const wasAuto=settings.autoProbeSizes;const r=await savePreferencePatch(patch);if(r?.ok&&activeTabId)sendTab(activeTabId,{type:'mfgx:rescan'});if(!wasAuto&&settings.autoProbeSizes){const pg=++probeGeneration;probeAllMetadata(records,pg).catch(()=>{});}}
 for(const id of settingIds){const el=$(`#${id}`);el?.addEventListener(id==='folder'?'change':'input',()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(saveSettings,140);});}
 
 chrome.tabs.onActivated?.addListener(()=>schedulePageLoad(0));
