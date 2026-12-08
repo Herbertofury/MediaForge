@@ -24,6 +24,12 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .shell { position:relative; max-width:680px; margin:0 auto; padding:16px 14px 24px; }
 .hero { display:grid; grid-template-columns:44px minmax(0,1fr) auto; align-items:center; gap:11px; margin:2px 2px 15px; }
 .hero-actions { display:flex; align-items:center; gap:6px; }
+.workshop-entrance { margin:0 0 10px; }
+.workshop-entrance a { display:flex; align-items:center; gap:8px; min-height:36px; padding:5px 10px; color:var(--text); text-decoration:none; font-weight:750; border:1px solid var(--line); border-radius:11px; background:rgba(255,255,255,.035); }
+.workshop-entrance a:hover { background:rgba(255,255,255,.09); }
+.workshop-entrance a:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
+.workshop-entrance svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.75; }
+.workshop-entrance small { margin-left:auto; color:var(--muted); font-weight:650; }
 .brandmark { width:42px; height:42px; display:grid; place-items:center; border-radius:13px; font-weight:950; font-size:20px; background:linear-gradient(145deg,rgba(255,43,214,.24),rgba(37,233,255,.16)),#11131b; border:1px solid rgba(255,255,255,.13); box-shadow:0 8px 24px rgba(0,0,0,.42),0 0 22px rgba(141,77,255,.16) inset; }
 .brandcopy h1 { margin:1px 0 0; font-size:19px; letter-spacing:-.04em; line-height:1; }
 .brandcopy h1 span { background:linear-gradient(90deg,var(--pink),var(--purple),var(--cyan)); -webkit-background-clip:text; background-clip:text; color:transparent; }

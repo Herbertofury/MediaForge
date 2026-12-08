@@ -1,0 +1,154 @@
+/**
+ * Passive inspection of a userscript's leading metadata comment, not JavaScript
+ * validation, compatibility evaluation, or a safety verdict. Values are literal
+ * disclosure text; consumers must not use them as HTML or actionable URLs.
+ *
+ * Grammar reference: https://violentmonkey.github.io/api/metadata-block/
+ */
+export const MAX_USERSCRIPT_LENGTH = 256 * 1024;
+const MAX_PREAMBLE_LINES = 64;
+const MAX_HEADER_LINES = 256;
+const MAX_HEADER_LENGTH = 64 * 1024;
+const MAX_LINE_LENGTH = 4096;
+
+const OPEN = /^[ \t]*\/\/[ \t]*==UserScript==[ \t]*$/;
+const CLOSE = /^[ \t]*\/\/[ \t]*==\/UserScript==[ \t]*$/;
+const DIRECTIVE = /^@([a-z][a-z0-9_-]{0,63}(?::[a-z0-9][a-z0-9_-]{0,31})?)(?:[ \t]+(.*))?$/i;
+const KNOWN = new Set([
+  'name', 'namespace', 'description', 'version', 'author', 'copyright', 'license',
+  'icon', 'icon64', 'homepage', 'homepageurl', 'website', 'source', 'supporturl',
+  'downloadurl', 'updateurl', 'match', 'include', 'exclude', 'exclude-match',
+  'grant', 'connect', 'require', 'resource', 'run-at', 'run-in', 'sandbox', 'world',
+  'inject-into', 'noframes', 'unwrap', 'top-level-await', 'tag', 'antifeature',
+]);
+const FLAGS = new Set(['noframes', 'unwrap', 'top-level-await']);
+const SINGLE = new Set([
+  'name', 'namespace', 'description', 'version', 'run-at', 'inject-into', 'sandbox',
+  'world', 'homepageurl', 'supporturl', 'downloadurl', 'updateurl', ...FLAGS,
+]);
+const LOCALIZED = new Set(['name', 'description', 'antifeature']);
+
+function empty(status, warning) {
+  return {status, fields: Object.create(null), warnings: [warning], unknown: []};
+}
+
+export function inspectUserscriptMetadata(source) {
+  if (typeof source !== 'string') return empty('malformed', 'Paste userscript text to inspect it.');
+  if (source.length > MAX_USERSCRIPT_LENGTH) {
+    return empty('too-large', 'Source exceeds the 256 Ki-code-unit inspection limit.');
+  }
+
+  let position = source.charCodeAt(0) === 0xfeff ? 1 : 0;
+  let lineNumber = 0;
+  let opening = -1;
+  let headerStart = 0;
+  let leadingBlockComment = false;
+  let malformed = false;
+  const fields = Object.create(null);
+  const unknown = new Set();
+  const warnings = [];
+
+  // Inspect only the prefix and metadata block. Do not split, tokenize or
+  // inspect the executable body. CRLF, LF, and CR are accepted line endings.
+  while (position < source.length) {
+    if (opening < 0 && lineNumber >= MAX_PREAMBLE_LINES) {
+      return empty('too-large', 'No metadata opener within the first 64 lines.');
+    }
+    if (opening >= 0 && (lineNumber - opening >= MAX_HEADER_LINES || position - headerStart > MAX_HEADER_LENGTH)) {
+      return empty('too-large', 'Metadata exceeds the 256-line or 64 Ki-code-unit inspection limit.');
+    }
+
+    const start = position;
+    while (position < source.length && source[position] !== '\n' && source[position] !== '\r') {
+      position += 1;
+      if (position - start > MAX_LINE_LENGTH) {
+        return empty('too-large', 'A metadata or preamble line exceeds 4,096 code units.');
+      }
+      if (opening >= 0 && position - headerStart > MAX_HEADER_LENGTH) {
+        return empty('too-large', 'Metadata exceeds the 64 Ki-code-unit inspection limit.');
+      }
+    }
+    const line = source.slice(start, position);
+    if (source[position] === '\r' && source[position + 1] === '\n') position += 1;
+    position += 1;
+    lineNumber += 1;
+
+    if (opening < 0) {
+      if (!leadingBlockComment && OPEN.test(line)) {
+        opening = lineNumber;
+        headerStart = position;
+        continue;
+      }
+      // Allow ordinary leading comments/licenses, but never find a block
+      // in body text, HTML/markup, templates, or inside a block comment.
+      const text = line.trim();
+      if (leadingBlockComment) {
+        const end = text.indexOf('*/');
+        if (end < 0) continue;
+        leadingBlockComment = false;
+        const rest = text.slice(end + 2).trim();
+        if (!rest || rest.startsWith('//')) continue;
+      } else {
+        if (!text || text.startsWith('//')) continue;
+        if (text.startsWith('/*')) {
+          const end = text.indexOf('*/', 2);
+          if (end < 0) {
+            leadingBlockComment = true;
+            continue;
+          }
+          const rest = text.slice(end + 2).trim();
+          if (!rest || rest.startsWith('//')) continue;
+        }
+      }
+      return empty('missing', 'No leading userscript metadata block before source content.');
+    }
+
+    if (CLOSE.test(line)) {
+      if (!Object.keys(fields).some(key => key === 'name' || key.startsWith('name:'))) {
+        warnings.push('No script name was declared.');
+      }
+      if ((fields.grant || []).some(grant => grant === 'none') &&
+          fields.grant.some(grant => grant !== 'none')) {
+        malformed = true;
+        warnings.push('The header declares both @grant none and other grants.');
+      }
+      return {status: malformed ? 'malformed' : 'ok', fields, warnings, unknown: [...unknown]};
+    }
+
+    const text = line.trim();
+    if (!text.startsWith('//') || OPEN.test(line)) {
+      // Once non-comment content appears, stop: any later markers may be
+      // inside code or strings. Already-disclosed values are not a verdict.
+      warnings.push(`Line ${lineNumber}: expected a metadata comment or closing marker.`);
+      return {status: 'malformed', fields, warnings, unknown: [...unknown]};
+    }
+    const comment = text.slice(2).trim();
+    if (!comment.startsWith('@')) continue; // free-form comment, not a continuation
+    const item = DIRECTIVE.exec(comment);
+    if (!item) {
+      malformed = true;
+      warnings.push(`Line ${lineNumber}: malformed metadata directive.`);
+      continue;
+    }
+    const key = item[1].toLowerCase();
+    const base = key.split(':', 1)[0];
+    const value = (item[2] || '').trim();
+    const recognized = KNOWN.has(key) || (key.includes(':') && LOCALIZED.has(base));
+    if (!recognized) unknown.add(key);
+
+    if ((FLAGS.has(key) && value) || (!FLAGS.has(key) && !value && recognized)) {
+      malformed = true;
+      warnings.push(`Line ${lineNumber}: unexpected value form for @${key}.`);
+    }
+    const values = fields[key] || (fields[key] = []);
+    if (values.length && SINGLE.has(base)) {
+      warnings.push(`Line ${lineNumber}: @${key} is declared more than once.`);
+      if (values[0] !== value) malformed = true;
+    }
+    values.push(value); // preserve order and even conflicting declarations
+  }
+
+  if (opening < 0) return empty('missing', 'No leading userscript metadata block was found.');
+  warnings.push('The metadata block is missing its closing marker.');
+  return {status: 'malformed', fields, warnings, unknown: [...unknown]};
+}

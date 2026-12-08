@@ -8,6 +8,8 @@ import sys
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from workshop_release_gate import evaluate
+
 ROOT = Path(__file__).resolve().parent.parent
 RUNTIME = (
     'sidepanel.html', 'sidepanel.css', 'sidepanel.js', 'converter.html', 'converter.js',
@@ -30,7 +32,7 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(ROOT), *args])
 
 
-def package(out, revision):
+def package(out, revision, *, public=False):
     sha = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
     def blob(name):
         return git('show', f'{sha}:{name}')
@@ -40,7 +42,15 @@ def package(out, revision):
     for data in [blob('manifest.json'), *manifests.values()]:
         if json.loads(data)['version'] != version:
             raise ValueError('Package and extension manifest versions disagree')
-    prefix = f'MediaForge-GX-v{version}'
+    # The checkout policy prevents a bump or a public packaging request
+    # from turning an incomplete Workshop into the next release.
+    policy = json.loads((ROOT / 'docs/workshop-release-gate.json').read_text(encoding='utf-8'))
+    evaluate(policy, version, public=public)
+    workshop = b'href="workshop.html"' in blob('sidepanel.html')
+    runtime = (*RUNTIME, 'workshop.html', 'workshop.css', 'workshop.js',
+               'src/workshop/script-metadata.js') if workshop else RUNTIME
+    suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
+    prefix = f'MediaForge-GX-v{version}{suffix}'
     out.mkdir(parents=True, exist_ok=True)
     creates = []
     with TemporaryDirectory(prefix='.mfgx-package-', dir=out) as directory:
@@ -51,7 +61,7 @@ def package(out, revision):
             archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
         for target, manifest in manifests.items():
             with ZipFile(stage / f'{prefix}-{target}.zip', 'w') as archive:
-                for name in sorted((*RUNTIME, 'manifest.json')):
+                for name in sorted((*runtime, 'manifest.json')):
                     zip_entry(archive, name, manifest if name == 'manifest.json' else blob(name))
         with (stage / f'{prefix}-Source.zip').open('xb') as dest:
             subprocess.run(['git', '-C', str(ROOT), 'archive', '--format=zip',
@@ -74,4 +84,9 @@ def package(out, revision):
 
 
 if __name__ == '__main__':
-    package(Path(sys.argv[1]).resolve(), sys.argv[2])
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != '--public'):
+        sys.exit('Usage: package.py OUTPUT REVISION [--public]')
+    try:
+        package(Path(sys.argv[1]).resolve(), sys.argv[2], public=len(sys.argv) == 4)
+    except ValueError as exc:
+        sys.exit(str(exc))
