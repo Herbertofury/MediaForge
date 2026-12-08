@@ -124,3 +124,14 @@ gradient and noisy frames, compares every output byte, and prints interleaved
 medians. It does not claim the same speedup for video decoding, GIF encoding,
 download, or Discord playback. An independent scalar regression checks a
 complete animated GIF against the same palette and frame delays.
+
+### Paired disk-backed split stream acquisition
+
+An isolated Windows Chromium loopback test added 55 ms of latency to each
+authored fragment response. On an unchanged 78,687,952-byte output, one-click
+elapsed times were 8,034 and 7,032 ms for serial acquisition and 7,046 and
+6,035 ms with paired requests. Both paths made the same 75 media requests and
+saved the identical SHA-256. Peak concurrent media requests rose from one
+to two. Each track stays ordered; at most one bounded fragment per track is
+outstanding, and the job switches to serial near its byte budget. These are
+two trials per mode under controlled latency, not a general throughput promise.
