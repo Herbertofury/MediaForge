@@ -135,6 +135,10 @@ details[open]>.chev,details[open]>summary .chev { transform:rotate(180deg); }
 .settings-heading h2 { margin:2px 0 0; font-size:17px; }
 .settings-heading .iconbtn { font-size:19px; }
 .settings-body { padding:0 14px 14px; overflow:auto; overscroll-behavior:contain; }
+#retrySettingsLoad[hidden] { display:none; }
+#settingsFields { margin:0; padding:0; border:0; min-inline-size:0; }
+#settingsFields:disabled { opacity:.65; }
+#settingsFields:disabled :is(input,select,.toggle-row) { cursor:wait; }
 .toggle-row { position:relative; min-height:47px; display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:12px; border-bottom:1px solid rgba(255,255,255,.055); cursor:pointer; }
 .toggle-row span { display:grid; gap:2px; }
 .toggle-row b { font-size:11px; font-weight:760; }
