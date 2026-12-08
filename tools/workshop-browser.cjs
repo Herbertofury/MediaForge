@@ -241,7 +241,7 @@ async function main() {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.setViewportSize({width:1120,height:840});
 
-    await page.getByText('Search selected text',{exact:true}).click();
+    await page.locator('#selection-search > summary').click();
     await page.getByText('Preview a SearchJumper collection',{exact:true}).click();
     const presetJSON=page.getByLabel('Search preset JSON');
     const sample=[{type:'Fixture',sites:[
@@ -271,7 +271,22 @@ async function main() {
     assert.equal(await presetScope.locator('#preset-results').isVisible(),false);
     await presetReview.click();
     await presetScope.getByText('This file is not valid UTF-8 JSON.').waitFor();
-    await page.getByText('Search selected text',{exact:true}).click();
+    if(process.env.MFGX_PRESET_FIXTURE_DIR){
+      for(const [name,wanted] of [
+        ['ai', 'Keyword shape: 6 · Bookmark shape: 76 · Advanced / unsupported: 5 · Invalid: 2'],
+        ['image','Keyword shape: 36 · Bookmark shape: 5 · Advanced / unsupported: 39 · Invalid: 5'],
+        ['misc','Keyword shape: 24 · Bookmark shape: 848 · Advanced / unsupported: 193 · Invalid: 2'],
+      ]){
+        await inputPresets(await fs.readFile(path.join(process.env.MFGX_PRESET_FIXTURE_DIR,name+'.json')));
+        await presetReview.click();
+        await presetScope.getByText(wanted,{exact:true}).waitFor();
+        assert.equal(await presetScope.locator('#preset-rows li').count(),24);
+        assert.equal(await presetScope.locator('a[href], img').count(),0);
+      }
+      assert.equal(attempts.length,previewStarted);
+      console.log('Workshop SearchJumper exact pinned source: parsed 1,241 entries across three English bundles without contacting any destination.');
+    }
+    await page.locator('#selection-search > summary').click();
     console.log('Workshop SearchJumper preview: local shape categories, paginated details, hidden headers, no links or requests.');
 
     await page.getByText('Review a Pagetual rule collection',{exact:true}).click();
