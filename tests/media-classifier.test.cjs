@@ -37,3 +37,14 @@ test('X smart view strongly prefers post media over site chrome, sports promos, 
   assert.equal(avatar.bucket,'avatar');
   assert.ok(post.score > sports.score + 100);
 });
+
+test('adaptive manifests and individual fragments are not complete files',()=>{
+  assert.equal(C.adaptiveSourceKind({url:'https://x.test/movie%2Empd?signature=a.b'}),'DASH');
+  assert.equal(C.adaptiveSourceKind({url:'https://x.test/video.M3U8'}),'HLS');
+  assert.equal(C.adaptiveSourceKind({url:'https://x.test/chunk.m4s'}),'stream segment');
+  assert.equal(C.adaptiveSourceKind({url:'https://x.test/source',mime:'Application/DASH+XML; charset=UTF-8'}),'DASH');
+  assert.equal(C.directMediaIssue({url:'https://x.test/movie.webm?name=x.mpd'}),'');
+  assert.equal(C.directMediaIssue({url:'https://x.test/standalone.ts'}),'');
+  assert.equal(C.directMediaIssue({url:'blob:https://x.test/00'}),'');
+  assert.match(C.directMediaIssue({url:'https://x.test/stream.mpd'}),/not a complete media file/);
+});
