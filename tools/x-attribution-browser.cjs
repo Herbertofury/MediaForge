@@ -17,6 +17,10 @@ const {chromium}=require('playwright');
    better:post([makeVideo('120001','1280x720')]),
    measured:post([makeVideo('120001','1280x720',{},'measured',2200000)])
  };
+ // Deliberately stale attachment dimensions must not let a 640x360 MP4
+ // outrank a larger rendition of the very same media object.
+ Object.assign(feed.first.legacy.extended_entities.media[0].video_info.variants[0],
+   {width:3840,height:2160});
  let context;
  try{
   context=await chromium.launchPersistentContext(path.join(temp,'profile'),{
@@ -115,7 +119,15 @@ const {chromium}=require('playwright');
   await card.waitFor({timeout:10000});
   assert.equal(await panel.locator('.media-card').count(), 1, 'creator scope exposes only the best observed owned attachment');
   assert.ok((await card.innerText()).includes('1920x1080'));
-  console.log(JSON.stringify({knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
+  await worker.evaluate(()=>{
+   globalThis.selectedDownloadUrls=[];
+   chrome.downloads.download=async options=>{globalThis.selectedDownloadUrls.push(options.url);return 42;};
+  });
+  await card.getByRole('button',{name:'Download',exact:true}).click();
+  for(let i=0;i<75&&!await worker.evaluate(()=>globalThis.selectedDownloadUrls.length);i++)
+   await new Promise(resolve=>setTimeout(resolve,40));
+  assert.deepEqual(await worker.evaluate(()=>globalThis.selectedDownloadUrls),[betterDom]);
+  console.log(JSON.stringify({bestRenditionRequested:true,knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});

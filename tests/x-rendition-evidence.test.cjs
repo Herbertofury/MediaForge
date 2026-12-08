@@ -31,3 +31,18 @@ test('invalid dimensions or bitrate cannot outrank real renditions',()=>{
  const parsed=X.normalizeVideoVariant(fake);
  assert.deepEqual([parsed.width,parsed.height,parsed.bitrate],[640,360,0]);
 });
+
+test('CDN rendition path wins over contradictory preview dimensions',()=>{
+ const mislabeled={...lower,width:3840,height:2160};
+ const vertical={url:prefix+'avc1/720x1280/portrait.mp4',width:1280,height:720,bitrate:3000000};
+ for(const parser of [X, require('../src/x-media-page.js')]){
+  const normalized=parser.normalizeVideoVariant(mislabeled);
+  assert.deepEqual([normalized.width,normalized.height],[640,360]);
+  assert.equal(parser.chooseBestVariant([mislabeled,measured]).url,measured.url);
+  const portrait=parser.normalizeVideoVariant(vertical);
+  assert.deepEqual([portrait.width,portrait.height],[720,1280]);
+  assert.equal(parser.chooseBestVariant([vertical,mislabeled]).url,vertical.url);
+  const legacy=parser.normalizeVideoVariant({url:'https://video.twimg.com/tweet_video/Asset.mp4',width:712,height:400});
+  assert.deepEqual([legacy.width,legacy.height],[712,400]);
+ }
+});

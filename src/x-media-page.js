@@ -49,7 +49,14 @@
     const type = String(v.content_type || v.mime_type || v.contentType || v.type || '').toLowerCase();
     const mp4 = !/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname) && (type.includes('video/mp4') || /\.mp4$/i.test(u.pathname));
     if (!mp4) return null;
-    let width = videoDimension(v.width), height = videoDimension(v.height);
+    // Some observations carry player or attachment dimensions rather than
+    // the encoded rendition's. The bounded first-party CDN path is tied to
+    // this exact URL and must win over those conflicting dimensions.
+    const rendition = /^\/(?:ext_tw_video|amplify_video|tweet_video)\/\d+\/(?:pu\/)?vid\/(?:[a-z0-9]+\/)?(\d{2,5})x(\d{2,5})\/[a-z0-9_.-]+$/i.exec(u.pathname);
+    const encodedWidth = videoDimension(rendition?.[1]);
+    const encodedHeight = videoDimension(rendition?.[2]);
+    let width = encodedWidth && encodedHeight ? encodedWidth : videoDimension(v.width);
+    let height = encodedWidth && encodedHeight ? encodedHeight : videoDimension(v.height);
     if (!width || !height) {
       const path = dimensionsFromUrl(u.pathname);
       width = videoDimension(path.width);
