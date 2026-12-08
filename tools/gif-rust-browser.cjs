@@ -22,7 +22,7 @@ const {chromium}=require('playwright');
  try{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url='http://127.0.0.1:'+server.address().port+'/motion.webm';
-  async function save(extension,name,useRust){
+  async function save(extension,name,useRust,forcePresentation=false){
    const context=await chromium.launchPersistentContext(path.join(temp,name),{
     channel:'chromium',headless:true,executablePath:process.env.CHROMIUM||undefined,
     ignoreDefaultArgs:['--disable-extensions'],acceptDownloads:true,downloadsPath:path.join(temp,name,'downloads'),
@@ -31,9 +31,15 @@ const {chromium}=require('playwright');
    try{
     // Observe the native mapper, not just a .wasm request. The blocked leg
     // rejects only the local module fetch in this disposable browser.
-    await context.addInitScript(({useRust})=>{
+    await context.addInitScript(({useRust,forcePresentation})=>{
      if(!location.pathname.endsWith('/converter.html'))return;
      globalThis.gifRustFixtureFrames=0;
+     globalThis.gifPresentationCalls=0;
+     const presentation=HTMLVideoElement.prototype.requestVideoFrameCallback;
+     if(presentation)HTMLVideoElement.prototype.requestVideoFrameCallback=function(callback){
+      globalThis.gifPresentationCalls++;return presentation.call(this,callback);
+     };
+     if(forcePresentation)Object.defineProperty(HTMLMediaElement.prototype,'paused',{get:()=>false});
      const instantiate=WebAssembly.instantiate.bind(WebAssembly);
      WebAssembly.instantiate=async(...args)=>{
       const actual=await instantiate(...args), exports=actual.instance?.exports;
@@ -47,7 +53,7 @@ const {chromium}=require('playwright');
       globalThis.fetch=(target,...args)=>String(target).endsWith('/src/gif-dither.wasm')
        ? Promise.reject(new TypeError('WASM unavailable in this fixture')):original(target,...args);
      }
-    },{useRust});
+    },{useRust,forcePresentation});
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:16000});
     const prefix=worker.url().split('/').slice(0,3).join('/');
     const panel=await context.newPage();await panel.goto(prefix+'/sidepanel.html');
@@ -61,6 +67,11 @@ const {chromium}=require('playwright');
     assert.ok(converter,'converter tab not found');
     await converter.getByText('GIF saved.',{exact:true}).waitFor({timeout:45000});
     const mapped=await converter.evaluate(()=>globalThis.gifRustFixtureFrames);
+    if(process.env.MFGX_TEST_SEEK==='1'&&useRust){
+     const presented=await converter.evaluate(()=>globalThis.gifPresentationCalls);
+     if(forcePresentation)assert.ok(presented>0,'fallback must still request presentation');
+     else assert.equal(presented,0,'paused, ready seeks should not wait for the compositor');
+    }
     assert.equal(mapped,useRust?50:0,'exact expected mapping backend and frame count');
     const saved=await panel.evaluate(()=>chrome.downloads.search({state:'complete'}));
     assert.equal(saved.length,1);
@@ -82,9 +93,12 @@ const {chromium}=require('playwright');
    }finally{await context.close();}
   }
   const bytes=await save(candidate,'candidate',true);
+  if(process.env.MFGX_TEST_SEEK==='1'){
+   assert.deepEqual(bytes,await save(candidate,'presentation',true,true),'ready-seek and presentation paths must write identical GIFs');
+  }
   assert.deepEqual(bytes,await save(candidate,'blocked',false),'unavailable module changed the GIF output');
   if(baseline)assert.deepEqual(bytes,await save(baseline,'prior',false),'published baseline emitted different bytes');
-  console.log(JSON.stringify({packedRustFrames:50,blockedModuleByteExact:true,priorReleaseCompared:Boolean(baseline),bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
+  console.log(JSON.stringify({packedRustFrames:50,readySeekCompared:process.env.MFGX_TEST_SEEK==='1',blockedModuleByteExact:true,priorReleaseCompared:Boolean(baseline),bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
  }finally{
   await new Promise(resolve=>server.close(resolve));
   await fs.rm(temp,{recursive:true,force:true});

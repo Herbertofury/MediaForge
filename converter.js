@@ -91,7 +91,13 @@ async function seekDecoded(t,signal){
     video.currentTime=target;
     await p;
   }
-  await waitForDecodedFrame(target,signal);
+  // The paused video already has a frame at the completed seek position.
+  // Canvas can draw it without waiting for an offscreen compositor callback.
+  // Keep presentation waiting for all other playback states.
+  signal.throwIfAborted();
+  if(video.paused!==true || video.seeking || video.readyState<2 || Math.abs(video.currentTime-target)>.001){
+    await waitForDecodedFrame(target,signal);
+  }
   if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be decoded');
 }
 
