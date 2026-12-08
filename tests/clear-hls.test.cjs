@@ -173,3 +173,15 @@ test('split preflight refuses a wrong audio role or a reused fragment before fet
   await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:shared.request}),/reuse/);
   assert.deepEqual(shared.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8']);
 });
+
+test('split preflight retains nine-digit stream durations without accepting unbounded precision',async()=>{
+  const audio = media.replace('init.mp4','audio-init.mp4').replace('segment.m4s','audio-segment.m4s');
+  const source = (audio.match(/^#EXTINF:.*$/m)||[])[0];
+  assert.ok(source);
+  const precise=splitFixture({'/audio.m3u8':audio.replace(source,'#EXTINF:1.024000001,')});
+  const result=await hls.prepareSplit(main,root+'/watch',{request:precise.request});
+  assert.match(result.tracks[1].playlist, /#EXTINF:1[.]024000001,/);
+  const invalid=splitFixture({'/audio.m3u8':audio.replace(source,'#EXTINF:1.0240000001,')});
+  await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:invalid.request}));
+  assert.deepEqual(invalid.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8']);
+});

@@ -125,7 +125,7 @@
         if (a.size !== 1 || !a.has('URI')) fail();
         init = child(a.get('URI'), at);
       } else if (row.startsWith('#EXTINF:') && init && !duration) {
-        const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,6})?),[^\r\n]{0,160}$/.exec(row);
+        const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,9})?),[^\r\n]{0,160}$/.exec(row);
         if (!length || +length[1] <= 0 || +length[1] > 120) fail();
         duration = true;
         durations.push(length[1]);
