@@ -8,7 +8,8 @@ function fixture() {
   const origin='chrome-extension://localtest/';
   let writesRefused=false;
   const session={
-    get:async key=>({[key]:structuredClone(storage[key])}),
+    get:async key=>Object.fromEntries([key].flat().map(k=>[k,structuredClone(storage[k])])),
+    remove:async keys=>{for(const key of [keys].flat())delete storage[key];},
     set:async data=>{
       if(writesRefused)throw new Error('storage unavailable');
       Object.assign(storage,structuredClone(data));
@@ -37,6 +38,15 @@ function fixture() {
 }
 const media=url=>({url:'https://video.example/'+url,type:'video'});
 const last=f=>f.storage.mfgxDownloadBatchLast;
+function freshWorker(){
+  const path=require.resolve('../src/background.js');
+  const {runtime}=chrome;
+  try {
+    delete chrome.runtime; // Extension listeners are not needed in the Node fixture.
+    delete require.cache[path];
+    return require(path);
+  } finally { chrome.runtime=runtime; }
+}
 
 test('only browser-confirmed downloads count as saved, including fast completions',async()=>{
   const f=fixture();
@@ -88,4 +98,54 @@ test('failed intent storage and over-limit selection do not start a single downl
   f.refuse();
   await assert.rejects(trackSelectionBatch([media('v.mp4')],0,0),/storage unavailable/);
   assert.equal(f.calls.length,0);
+});
+
+
+test('a stopped worker recovers settled IDs, one unknown start, and the untouched tail',async()=>{
+  const f=fixture();
+  const api=chrome.downloads;
+  const start=api.download;
+  let markAttempt;
+  const entered=new Promise(resolve=>{markAttempt=resolve;});
+  api.download=async input=>{
+    if(input.url.endsWith('lost.mp4')){
+      await start(input);
+      markAttempt();
+      return new Promise(()=>{});
+    }
+    return start(input);
+  };
+  void trackSelectionBatch([
+    ...Array.from({length:16},(_,i)=>media(i+'-quick.mp4')),
+    media('start-error.mp4'),media('lost.mp4'),media('tail.mp4')
+  ],0,0);
+  await entered;
+  const rebuilt=freshWorker();
+  const result=await rebuilt.refreshDownloadReceipt();
+  assert.equal(result.phase,'tracking');
+  assert.equal(result.items.length,16);
+  assert.ok(result.items.every(row=>row.state==='saved'));
+  assert.equal(result.failedToStart,1);
+  assert.equal(result.unconfirmedStarts,1);
+  assert.equal(result.notAttempted,1);
+  assert.equal(f.calls.length,18);
+  assert.equal(f.queries.length,16);
+  assert.ok(f.queries.every(query=>query.id<=16));
+  assert.deepEqual(Object.keys(f.storage),['mfgxDownloadBatchLast']);
+  assert.deepEqual(await rebuilt.refreshDownloadReceipt(),result);
+  assert.equal(f.calls.length,18);
+});
+
+test('loss of the progress journal never starts the remaining downloads',async()=>{
+  const f=fixture();
+  const start=chrome.downloads.download;
+  chrome.downloads.download=async input=>{
+    const id=await start(input);
+    if(id===1)f.refuse();
+    return id;
+  };
+  await assert.rejects(freshWorker().trackSelectionBatch([media('quick.mp4'),media('tail.mp4')],0,0),/storage unavailable/);
+  assert.equal(f.calls.length,1);
+  assert.equal(last(f).attempting,true);
+  assert.equal(last(f).settled,0);
 });

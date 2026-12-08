@@ -178,6 +178,9 @@ async function startBatch(items, options = {}) {
 
 const DOWNLOAD_BATCH_LAST = 'mfgxDownloadBatchLast';
 const TRACK_BATCH_LIMIT = 1000;
+const JOURNAL_CHUNK_SIZE = 16;
+const JOURNAL_KEYS = Array.from({length: Math.ceil(TRACK_BATCH_LIMIT / JOURNAL_CHUNK_SIZE)},
+  (_, i) => DOWNLOAD_BATCH_LAST + 'Chunk' + i);
 let downloadReceiptQueue = Promise.resolve();
 let activeBatch = false;
 
@@ -208,6 +211,36 @@ async function readDownloadReceipt() {
   if (!area) return null;
   return (await area.get(DOWNLOAD_BATCH_LAST))[DOWNLOAD_BATCH_LAST] || null;
 }
+async function reconcileDownloadItems(receipt) {
+  for (let i=0;i<receipt.items.length;i+=12) {
+    const outcomes=await Promise.all(receipt.items.slice(i,i+12).map(lookupDownload));
+    receipt.items.splice(i,outcomes.length,...outcomes);
+  }
+}
+async function storeFinishedReceipt(receipt) {
+  const area=chrome.storage.session;
+  await area.set({[DOWNLOAD_BATCH_LAST]:receipt});
+  // The finished receipt is already authoritative if cleanup is interrupted.
+  await area.remove(JOURNAL_KEYS).catch(()=>{});
+  return receipt;
+}
+async function recoverQueueingReceipt(previous) {
+  // Legacy queueing receipts did not preserve any acknowledgements. Keep the
+  // uncertainty rather than assigning these downloads to the wrong browser rows.
+  if (previous.journal !== 1) return previous;
+  const {journal, settled, attempting, ...receipt}=previous;
+  const keys=JOURNAL_KEYS.slice(0,Math.ceil(settled/JOURNAL_CHUNK_SIZE));
+  const stored=keys.length ? await chrome.storage.session.get(keys) : {};
+  const missingRows=keys.some((key,i)=>!Array.isArray(stored[key]) ||
+    stored[key].length!==Math.min(JOURNAL_CHUNK_SIZE,settled-i*JOURNAL_CHUNK_SIZE));
+  if (missingRows) return previous;
+  receipt.items=keys.flatMap(key=>stored[key]).filter(Boolean);
+  receipt.phase='tracking';
+  receipt.unconfirmedStarts=attempting ? 1 : 0;
+  receipt.notAttempted=receipt.planned-settled-receipt.unconfirmedStarts;
+  await reconcileDownloadItems(receipt);
+  return storeFinishedReceipt(receipt);
+}
 async function trackSelectionBatch(records, skipped, pageLocal) {
   if (!Array.isArray(records) || records.length + (Number.isSafeInteger(pageLocal) && pageLocal>0 ? pageLocal : 0) > TRACK_BATCH_LIMIT) {
     throw new Error('Choose up to 1,000 files per batch.');
@@ -229,35 +262,43 @@ async function trackSelectionBatch(records, skipped, pageLocal) {
         phase:'queueing', items:[], planned:unique.size,
         skipped:count(skipped)+rejected, pageLocal:count(pageLocal), duplicate, failedToStart:0
       };
-      // Persist the intent before invoking Chrome. After a worker stop, do
-      // not rerun unconfirmed side effects or imply nothing was started.
-      await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
+      const area=chrome.storage.session;
+      let settled=0, chunk=[];
+      const writeProgress=(attempting, changed={})=>area.set({
+        [DOWNLOAD_BATCH_LAST]:{...receipt,items:[],journal:1,settled,attempting}, ...changed
+      });
+      await writeProgress(false);
+      await area.remove(JOURNAL_KEYS);
       const settings=await getSettings();
+      if (unique.size) await writeProgress(true);
       for (const rec of unique.values()) {
+        let row=null;
         try {
           const result=await startDownload(rec,{saveAs:false, settings});
-          const name=result.filename.split('/').at(-1);
-          receipt.items.push({id:result.downloadId,name,state:'pending'});
+          row={id:result.downloadId,name:result.filename.split('/').at(-1),state:'pending'};
         } catch { receipt.failedToStart++; }
+        if (row) receipt.items.push(row);
+        const key=JOURNAL_KEYS[Math.floor(settled/JOURNAL_CHUNK_SIZE)];
+        chunk.push(row);
+        settled++;
+        // Commit this outcome and mark the next potential side effect together.
+        // A stopped worker never replays a download whose ID it did not retain.
+        await writeProgress(settled<unique.size,{[key]:chunk});
+        if (settled%JOURNAL_CHUNK_SIZE===0) chunk=[];
       }
       receipt.phase='tracking';
-      for(let i=0;i<receipt.items.length;i+=12) {
-        const outcomes=await Promise.all(receipt.items.slice(i,i+12).map(lookupDownload));
-        receipt.items.splice(i,outcomes.length,...outcomes);
-      }
-      await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
-      return receipt;
+      await reconcileDownloadItems(receipt);
+      return storeFinishedReceipt(receipt);
     });
   } finally { activeBatch=false; }
 }
 async function refreshDownloadReceipt() {
   return serializeDownloadReceipt(async()=>{
     const receipt=await readDownloadReceipt();
-    if(!receipt||receipt.phase!=='tracking')return receipt;
-    for(let i=0;i<receipt.items.length;i+=12){
-      const results=await Promise.all(receipt.items.slice(i,i+12).map(lookupDownload));
-      receipt.items.splice(i,results.length,...results);
-    }
+    if(!receipt)return receipt;
+    if(receipt.phase==='queueing')return recoverQueueingReceipt(receipt);
+    if(receipt.phase!=='tracking')return receipt;
+    await reconcileDownloadItems(receipt);
     await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
     return receipt;
   });
@@ -673,7 +714,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       const action=message.type==='mfgx:trackSelectionBatch'
         ? trackSelectionBatch(message.records,message.skipped,message.pageLocal)
         : message.type==='mfgx:downloadReceipt' ? refreshDownloadReceipt()
-        : serializeDownloadReceipt(async()=>{await chrome.storage.session?.remove(DOWNLOAD_BATCH_LAST);return null;});
+        : serializeDownloadReceipt(async()=>{await chrome.storage.session?.remove([DOWNLOAD_BATCH_LAST,...JOURNAL_KEYS]);return null;});
       action.then(receipt=>sendResponse({ok:true,receipt}),
         error=>sendResponse({ok:false,error:String(error?.message||error).slice(0,180)}));
       return true;

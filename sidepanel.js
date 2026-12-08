@@ -385,6 +385,8 @@ function showDownloadReceipt(receipt) {
   const parts=[`${counts.saved} saved`];
   if(receipt.phase==='queueing')parts.push(startingDownloadBatch
     ? `queueing ${receipt.planned}` : `${receipt.planned} start(s) unconfirmed; check browser Downloads`);
+  if(receipt.unconfirmedStarts)parts.push(`${receipt.unconfirmedStarts} start unconfirmed; check browser Downloads`);
+  if(receipt.notAttempted)parts.push(`${receipt.notAttempted} not attempted`);
   for(const [num,label] of [[counts.pending,'in progress'],[(receipt.failedToStart||0)+counts.failed,'failed'],
     [counts.missing,'missing'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
     [receipt.skipped,'skipped'],[receipt.duplicate,'duplicate(s) skipped']]) {

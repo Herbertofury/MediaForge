@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.9
+
+- Recover acknowledged batch downloads if the extension worker stops while queueing. The sidebar distinguishes known downloads, one uncertain start, and files not attempted. No downloads are automatically started again.
+
 ## 0.5.8
 
 - Faster maximum-quality GIF color mapping on larger, richly colored frames. Palette, tie-breaking, dithering and frame timing are unchanged.
