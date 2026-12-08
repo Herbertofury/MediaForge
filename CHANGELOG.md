@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.14
+
+- Stop a GIF before it starts saving. MediaForge cancels the pending download or frame read, reports that nothing was saved, and does not fall back to another rendition after you stop it.
+
 ## 0.5.13
 
 - Prevent short clips from hitching on their final GIF frame in Chromium. Animated frame holds stay at least 20 ms while preserving duration to the nearest centisecond. Retain the opening and closing samples when both fit; an extremely short clip can contain only one compatible frame.

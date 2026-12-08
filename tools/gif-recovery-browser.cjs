@@ -66,6 +66,14 @@ const {chromium}=require('playwright');
   await panel.locator('#gif-result').waitFor({state:'visible'});
   assert.match(await panel.locator('#gif-result-message').innerText(),/closed before a GIF was saved/);
   assert.equal(await panel.locator('#gif-result-open').isVisible(),false);
+  const cancel=await start(root+'/hold.webm');
+  const pending=await workerFor(cancel.jobId);
+  const stop=pending.getByRole('button',{name:'Stop conversion'});
+  await stop.click();
+  await pending.getByText('GIF export canceled. Nothing was saved.',{exact:true}).waitFor({timeout:5000});
+  assert.equal(await stop.isVisible(),false);
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,1);
+  await panel.locator('#gif-result').waitFor({state:'hidden'});
   console.log(JSON.stringify({extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true}));
  }finally{
    for(const h of held)h.destroy();

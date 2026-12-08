@@ -14,6 +14,8 @@ const DECODED_PRESENTATION_GRACE_MS = 50;
 function setProgress(p,msg){p=Math.max(0,Math.min(100,p||0));fill.style.width=`${p}%`;step.textContent=`${Math.round(p)}%`;if(msg)detail.textContent=msg;try{chrome.runtime.sendMessage({type:'mfgx:gifProgress',jobId,progress:p,detail:msg})?.catch?.(()=>{});}catch{}}
 const retryButton=document.getElementById('retry-export');
 const closeButton=document.getElementById('dismiss-export');
+const stopButton=document.getElementById('stop-export');
+let stopController=null;
 let activeRun=false, recoveryJob=null, pendingOutput=null, retryClip=null, saveUncertain=false;
 async function terminal(result) {
   try { return (await chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,...result}))?.ok===true; }
@@ -29,17 +31,33 @@ async function fail(error){
   await terminal({ok:false,error:msg,uncertain:saveUncertain});
 }
 class MediaReadError extends Error {}
-function once(el,name,timeout=15000){return new Promise((resolve,reject)=>{let timer=0;const ok=()=>{clean();resolve();},bad=()=>{clean();reject(new MediaReadError(`Media ${name} failed`));},clean=()=>{clearTimeout(timer);el.removeEventListener(name,ok);el.removeEventListener('error',bad)};el.addEventListener(name,ok,{once:true});el.addEventListener('error',bad,{once:true});timer=setTimeout(()=>{clean();reject(new MediaReadError(`Timed out waiting for media ${name}`));},timeout);});}
+function once(el,name,timeout=15000,signal){
+  signal?.throwIfAborted();
+  return new Promise((resolve,reject)=>{
+    let timer=0;
+    const ok=()=>{clean();resolve();};
+    const bad=()=>{clean();reject(new MediaReadError(`Media ${name} failed`));};
+    const abort=()=>{clean();reject(signal.reason);};
+    const clean=()=>{
+      clearTimeout(timer);el.removeEventListener(name,ok);el.removeEventListener('error',bad);
+      signal?.removeEventListener('abort',abort);
+    };
+    el.addEventListener(name,ok,{once:true});el.addEventListener('error',bad,{once:true});
+    signal?.addEventListener('abort',abort,{once:true});
+    timer=setTimeout(()=>{clean();reject(new MediaReadError(`Timed out waiting for media ${name}`));},timeout);
+  });
+}
 async function loadJob(){const key=`gifJob:${jobId}`;let area=chrome.storage.session||chrome.storage.local;let data=await area.get(key);if(!data[key]&&area!==chrome.storage.local){area=chrome.storage.local;data=await area.get(key);}return{job:data[key],area,key};}
 function closeSelf(){chrome.tabs.getCurrent((tab)=>{if(tab?.id)chrome.tabs.remove(tab.id).catch(()=>{});});}
 function yieldBackground(){if(globalThis.scheduler?.postTask)return globalThis.scheduler.postTask(()=>{}, {priority:'background'});if(globalThis.scheduler?.yield)return globalThis.scheduler.yield();return new Promise((resolve)=>setTimeout(resolve,0));}
-async function waitForDecodedFrame(target){
+async function waitForDecodedFrame(target,signal){
+  signal.throwIfAborted();
   await new Promise((resolve,reject)=>{
     let frameId,finished=false;
     function finish(error){
       if(finished)return;
       finished=true;
-      clearTimeout(timer);video.removeEventListener('error',onError);
+      clearTimeout(timer);video.removeEventListener('error',onError);signal.removeEventListener('abort',onAbort);
       if(frameId!==undefined)video.cancelVideoFrameCallback?.(frameId);
       if(!error&&(video.error||video.seeking||video.readyState<2||Math.abs(video.currentTime-target)>.001)){
         error=new MediaReadError('Media frame could not be decoded at the requested time');
@@ -51,22 +69,25 @@ async function waitForDecodedFrame(target){
     // After seeked and HAVE_CURRENT_DATA, canvas can draw the video frame at
     // currentTime. Paused/offscreen video need not submit another compositor
     // frame. Prefer its callback, but don't stall every validated seek for it.
+    const onAbort=()=>finish(signal.reason);
     const timer=setTimeout(()=>finish(),DECODED_PRESENTATION_GRACE_MS);
+    signal.addEventListener('abort',onAbort,{once:true});
     if(typeof video.requestVideoFrameCallback==='function')frameId=video.requestVideoFrameCallback(()=>finish());
     else requestAnimationFrame(()=>requestAnimationFrame(()=>finish()));
   });
 }
 
-async function seekDecoded(t){
+async function seekDecoded(t,signal){
+  signal.throwIfAborted();
   if(video.error)throw new MediaReadError('Media frame decode failed');
   const duration=Number(video.duration)||0;
   const target=Math.max(0,Math.min(Math.max(0,duration-0.0005),t));
   if(Math.abs(video.currentTime-target)>0.0004 || video.readyState<2){
-    const p=once(video,'seeked',12000);
+    const p=once(video,'seeked',12000,signal);
     video.currentTime=target;
     await p;
   }
-  await waitForDecodedFrame(target);
+  await waitForDecodedFrame(target,signal);
   if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be decoded');
 }
 
@@ -125,10 +146,13 @@ function chooseClip(duration){
   });
 }
 
-async function renderGif(job,quality){
+async function renderGif(job,quality,signal){
   const duration=video.duration;
   const full=resolveGifRange(duration);
-  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):job.reviewRange===true?await chooseClip(duration):full;
+  const reviewing=job.reviewRange===true&&!retryClip;
+  if(reviewing&&stopButton)stopButton.hidden=true;
+  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):reviewing?await chooseClip(duration):full;
+  if(reviewing&&clip&&stopButton)stopButton.hidden=false;
   if(clip&&job.reviewRange===true)retryClip=clip;
   if(!clip)return null;
   const filename=clip.trimmed?job.filename.replace(/\.gif$/i,'')+'-clip.gif':job.filename;
@@ -147,7 +171,7 @@ async function renderGif(job,quality){
   for(let i=0;i<frameCount;i++){
     const final=i===frameCount-1;
     const t=Math.min(Math.max(clip.start,clip.end-0.0005),clip.start+(final?tailIndex:i)/fps);
-    await seekDecoded(t);
+    await seekDecoded(t,signal);
     try{ctx.drawImage(video,0,0,width,height);}
     catch(error){
       if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be drawn');
@@ -182,6 +206,7 @@ async function renderGif(job,quality){
     }
   }
 
+  signal.throwIfAborted();
   if(pendingRgba){encodePending(encoder,pendingRgba,width,height,pendingDelay,quality);uniqueFrames++;}
   encoder.finish();
   const gifBlob=new Blob(encoder.parts(),{type:'image/gif'});
@@ -189,19 +214,27 @@ async function renderGif(job,quality){
   return {gifBlob,filename,uniqueFrames,duplicateFrames,clip};
 }
 
-async function fetchSource(url){
-  const options=()=>({credentials:'include',cache:'no-store',signal:globalThis.AbortSignal?.timeout?.(180000)});
+async function fetchSource(url,stopSignal){
   for(let attempt=0;;attempt++){
-    try{return await completeGifVideoBlob(await fetch(url,options()));}
+    stopSignal.throwIfAborted();
+    // The same per-attempt signal covers headers and the entire response body.
+    const request=new AbortController();
+    const cancel=()=>request.abort(stopSignal.reason);
+    const timeout=setTimeout(()=>request.abort(new DOMException('Timed out downloading video','TimeoutError')),180000);
+    stopSignal.addEventListener('abort',cancel,{once:true});
+    try{return await completeGifVideoBlob(await fetch(url,{credentials:'include',cache:'no-store',signal:request.signal}));}
     catch(error){
+      stopSignal.throwIfAborted();
       if(attempt||!(error?.retryableSource||error?.name==='TimeoutError'||error instanceof TypeError))throw error;
       setProgress(1,'The source did not finish loading. Retrying the same rendition once…');
-      await new Promise(resolve=>setTimeout(resolve,500));
+    }finally{
+      clearTimeout(timeout);stopSignal.removeEventListener('abort',cancel);
     }
+    await new Promise(resolve=>setTimeout(resolve,500));
   }
 }
 
-async function run(explicitRetry){
+async function run(explicitRetry,signal){
   if(!jobId)throw new Error('Missing conversion job.');
   if(pendingOutput)return saveOutput(recoveryJob,pendingOutput);
   const job=recoveryJob||(await loadJob()).job;
@@ -215,6 +248,8 @@ async function run(explicitRetry){
   const quality=chooseGifQuality(job.quality);
   const candidates=globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
   if(!candidates.length)throw new Error('No direct video was available. Open the original post and try again.');
+  signal.throwIfAborted();
+  if(stopButton)stopButton.hidden=false;
   let src,lastError,result;
   function releaseSource(){
     if(!src)return;
@@ -227,25 +262,28 @@ async function run(explicitRetry){
       try{
         statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
         setProgress(1,index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
-        const blob=await fetchSource(candidate);
+        const blob=await fetchSource(candidate,signal);
         src=URL.createObjectURL(blob);
         video.preload='auto';video.muted=true;video.playsInline=true;
-        const metadata=once(video,'loadedmetadata');video.src=src;await metadata;
-        if(video.readyState<2)await once(video,'loadeddata',15000);
+        const metadata=once(video,'loadedmetadata',15000,signal);video.src=src;await metadata;
+        if(video.readyState<2)await once(video,'loadeddata',15000,signal);
         if(!Number.isFinite(video.duration)||video.duration<=0||!video.videoWidth||!video.videoHeight){
           throw new MediaReadError('Could not determine video duration or dimensions.');
         }
         opened=true;
         // Each attempt has fresh sampling, palette and encoder state.
-        result=await renderGif(job,quality);
+        result=await renderGif(job,quality,signal);
         break;
       }catch(error){
+        signal.throwIfAborted();
         lastError=error;
         if(error?.accessRefused||error?.rateLimited||error?.name==='AbortError'||
            (opened&&!(error instanceof MediaReadError)))throw error;
         releaseSource();
       }
     }
+    signal.throwIfAborted();
+    if(stopButton)stopButton.hidden=true;
     if(!src)throw lastError||new Error('The video could not be opened.');
     if(!result){
       statusEl.textContent='GIF export canceled. Nothing was saved.';
@@ -283,8 +321,25 @@ async function start(explicitRetry=false){
   statusEl.classList.remove?.('error');
   if(retryButton)retryButton.hidden=true;
   if(closeButton)closeButton.hidden=true;
-  try{await run(explicitRetry);}catch(error){await fail(error);}finally{activeRun=false;}
+  const controller=new AbortController();
+  stopController=controller;
+  try{await run(explicitRetry,controller.signal);}
+  catch(error){
+    if(stopButton)stopButton.hidden=true;
+    if(controller.signal.aborted){
+      statusEl.textContent='GIF export canceled. Nothing was saved.';
+      detail.textContent='Stopped before saving.';
+      if(closeButton)closeButton.hidden=false;
+      await terminal({ok:false,cancelled:true});
+    }else await fail(error);
+  }finally{
+    if(stopButton)stopButton.hidden=true;
+    stopController=null;activeRun=false;
+  }
 }
 retryButton?.addEventListener('click',()=>void start(true));
+stopButton?.addEventListener('click',()=>{
+  if(!stopButton.hidden)stopController?.abort();
+});
 closeButton?.addEventListener('click',closeSelf);
 void start();
