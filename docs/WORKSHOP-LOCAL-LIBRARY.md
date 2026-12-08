@@ -16,6 +16,11 @@ The version comparison opens with the declared header only, leaving the proposed
 side intact. Paste the proposed header or choose a local UTF-8 userscript
 file (up to 256 KiB), then compare. The file picker loads declarations only;
 neither file is installed, changed, saved, or executed by comparing it.
+When both sides came from exact files, the review shows whether their byte
+counts and SHA-256 fingerprints match, even when the declarations did not
+change. Fingerprints describe the complete files; they do not say which code
+changed, whether a difference is meaningful, or whether the script is safe.
+Editing a header clears its file association rather than comparing stale bytes.
 
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.
