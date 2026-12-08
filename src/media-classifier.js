@@ -20,6 +20,16 @@
     try { return new URL(String(raw || '')); } catch (_) { return null; }
   }
 
+  function expectedMedia(record) {
+    return record?.expectedMedia === true || ['photo','video','audio','gif','svg'].includes(record?.type) ||
+      /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
+  }
+
+  function unexpectedDocument(mime, record) {
+    const kind=String(mime||'').split(';',1)[0].trim().toLowerCase();
+    return (kind==='text/html'||kind==='application/xhtml+xml') && expectedMedia(record);
+  }
+
   function adaptiveSourceKind(record) {
     const mime = String(record?.mime || '').split(';',1)[0].trim().toLowerCase();
     if (mime === 'application/dash+xml') return 'DASH';
@@ -179,5 +189,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue };
+  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, expectedMedia, unexpectedDocument };
 });

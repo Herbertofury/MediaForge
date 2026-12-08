@@ -26,7 +26,14 @@ function uniqueName(name,seen){
   }while(seen.has(key(candidate)));
   seen.add(key(candidate));return candidate;
 }
-function fetchResponse(rec,signal){return fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow',signal});}
+async function fetchResponse(rec,signal){
+  const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow',signal});
+  if(response.ok&&globalThis.MediaForgeClassifier?.unexpectedDocument(response.headers?.get?.('Content-Type'),rec)){
+    await response.body?.cancel?.().catch(()=>{});
+    throw new Error('The site returned a web page instead of media. No archive was downloaded.');
+  }
+  return response;
+}
 async function fetchRecord(rec){
   const response=await fetchResponse(rec);
   if(!response.ok)throw new Error(`${response.status} ${response.statusText}`);

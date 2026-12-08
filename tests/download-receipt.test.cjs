@@ -158,3 +158,13 @@ test('queued direct downloads use top observed bytes and collapse stale duplicat
  await freshWorker().trackSelectionBatch([{type:'video',url:small,variants},{type:'video',url:large,variants}],0,0);
  assert.deepEqual(f.calls.map(row=>row.url),[large]);
 });
+
+test('download receipt distinguishes a completed web page from verified media',()=>{
+ const row={id:5,name:'source.mp4',state:'pending'};
+ const exported=require('../src/background.js').browserDownloadResult;
+ assert.deepEqual(exported(row,{id:5,state:'complete',mime:'TEXT/HTML; charset=UTF-8'}),
+    {...row,state:'unexpected',reason:'HTML_INSTEAD_OF_MEDIA'});
+ assert.equal(exported(row,{id:5,state:'complete',mime:'application/octet-stream'}).state,'saved');
+ assert.equal(exported(row,{id:5,state:'complete',exists:false,mime:'text/html'}).state,'missing');
+ assert.equal(exported({id:5,name:'original.html'},{id:5,state:'complete',mime:'text/html'}).state,'saved');
+});
