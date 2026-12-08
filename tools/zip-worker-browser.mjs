@@ -209,7 +209,13 @@ try{
    });
    await fetch('/i/api/graphql/fixture/TweetDetail');await observation;
  },low);
+ const newConverter=context.waitForEvent('page');
  await inline.click();
+ const choice=await newConverter;
+ const alternate=choice.getByRole('button',{name:'Use alternate source'});
+ await alternate.waitFor({timeout:20000});
+ assert.deepEqual(attempts,[high],'lower-ranked bytes were requested before the user chose them');
+ await alternate.click();
  await xPage.waitForFunction(()=>document.querySelector('#mfgx-toast')?.textContent==='GIF saved',{},{timeout:35000});
  assert.deepEqual(attempts,[high,low]);
  const savedX=await worker.evaluate(id=>globalThis.zipReceipts.find(r=>r.type==='mfgx:gifDone'&&r.filename?.includes(id)),postId);
