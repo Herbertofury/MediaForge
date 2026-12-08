@@ -1,5 +1,5 @@
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
-import {listLocalCopies, MAX_COPIES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -263,6 +263,7 @@ const compareStatus = document.getElementById('compare-status');
 const compareResult = document.getElementById('compare-result');
 const currentText = document.getElementById('current-script');
 const proposedText = document.getElementById('proposed-script');
+const proposedFile = document.getElementById('proposed-file');
 let comparisonGeneration = 0;
 function clearComparison() { comparisonGeneration++; compareResult.replaceChildren(); compareStatus.textContent = ''; }
 for (const input of [currentText, proposedText]) {
@@ -276,6 +277,31 @@ for (const input of [currentText, proposedText]) {
   });
 }
 compareForm.addEventListener('reset', clearComparison);
+proposedFile.addEventListener('change', async () => {
+  const file = proposedFile.files[0];
+  if (!file) return;
+  proposedFile.value = '';
+  clearComparison();
+  const generation = comparisonGeneration;
+  if (!file.size || file.size > MAX_LIBRARY_BYTES) {
+    compareStatus.textContent = 'Choose a proposed userscript file between 1 byte and 256 KiB.';
+    return;
+  }
+  compareStatus.textContent = 'Reading the proposed header locally.';
+  try {
+    const bytes = await file.arrayBuffer();
+    if (generation !== comparisonGeneration) return;
+    if (bytes.byteLength !== file.size) throw Error('Incomplete file');
+    const header = extractUserscriptHeader(new TextDecoder('utf-8', {fatal:true}).decode(bytes));
+    if (!header) throw Error('Invalid header');
+    proposedText.value = header;
+    compareStatus.textContent = 'Proposed header loaded. No script was saved or run.';
+  } catch {
+    if (generation === comparisonGeneration) {
+      compareStatus.textContent = 'Choose a complete UTF-8 file with a valid userscript header. Your text was kept.';
+    }
+  }
+});
 compareForm.addEventListener('submit', event => {
   event.preventDefault();
   clearComparison();
