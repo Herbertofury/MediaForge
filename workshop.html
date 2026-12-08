@@ -122,6 +122,24 @@
         <a id="selection-wikipedia" class="button button-quiet" target="_blank" rel="noopener noreferrer">Search Wikipedia</a>
       </div>
       <p id="selection-search-status" class="inspection-state" role="status"></p>
+      <details class="rules" id="preset-preview">
+        <summary>Preview a SearchJumper collection</summary>
+        <p class="hint">Check which entries look like simple keyword searches or bookmarks. Nothing is imported, opened, or saved. Icons, headers and advanced actions are ignored.</p>
+        <form id="preset-form" class="rules-form">
+          <label for="preset-file">Search preset JSON</label>
+          <input id="preset-file" type="file" accept=".json,application/json" required>
+          <button class="button button-quiet" type="submit">Preview collection</button>
+        </form>
+        <p id="preset-status" class="inspection-state" role="status" tabindex="-1"></p>
+        <div id="preset-results" hidden>
+          <ol class="rule-rows" id="preset-rows"></ol>
+          <div class="rule-nav">
+            <button class="button button-quiet" id="preset-prev" type="button">Previous presets</button>
+            <span class="hint" role="status" id="preset-page"></span>
+            <button class="button button-quiet" id="preset-next" type="button">Next presets</button>
+          </div>
+        </div>
+      </details>
     </details>
 
     <details class="pane rules library" id="local-library">
