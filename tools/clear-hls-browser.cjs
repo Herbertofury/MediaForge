@@ -72,6 +72,7 @@ const {chromium}=require('playwright');
     const hits=[];
     const data=new Map([
       ['/ranged.m3u8',Buffer.from(rangeRows.join('\n'))],
+      ['/master-no-fps.m3u8',Buffer.from(master.toString('utf8').replace('FRAME-RATE=120,','').replace('selected.m3u8','ranged.m3u8'))],
       ['/whole-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole.mp4'))],
       ['/whole-invalid.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole-broken.mp4'))],
       ['/stale-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','changed.mp4'))],
@@ -243,6 +244,7 @@ const {chromium}=require('playwright');
     }
     for(const [key,message,resource,want] of [
       ['ranged',/Stream MP4 saved/, '/archive.mp4',requestedRanges],
+      ['master-no-fps',/1280x720 \(frame rate not reported\)/, '/archive.mp4',requestedRanges],
       ['whole-range',/Stream MP4 saved/, '/whole.mp4',requestedRanges.slice(0,1)],
       ['whole-invalid',/An MP4 fragment is incomplete/, '/whole-broken.mp4',requestedRanges.slice(0,1)],
       ['stale-range',/byte-range response was incomplete or the source changed/, '/changed.mp4',requestedRanges.slice(0,2)],
@@ -262,9 +264,11 @@ const {chromium}=require('playwright');
       }
       await action.click();
       await panel.waitForFunction(regex=>new RegExp(regex,'i').test(document.querySelector('#streamStatus')?.textContent),message.source,{timeout:18000});
-      assert.deepEqual(hits,[['/'+key+'.m3u8','','',''],...want.map(range=>[resource,'','',range])]);
+      assert.deepEqual(hits,[['/'+key+'.m3u8','','',''],
+        ...(key==='master-no-fps'?[['/ranged.m3u8','','','']]:[]),
+        ...want.map(range=>[resource,'','',range])]);
       const rows=(await worker.evaluate(()=>chrome.downloads.search({}))).filter(x=>!before.includes(x.id));
-      if(key==='ranged'||key==='whole-range'){
+      if(key==='ranged'||key==='whole-range'||key==='master-no-fps'){
         assert.equal(rows.length,1);
         assert.equal(rows[0].state,'complete');
         for(let i=0;i<40;i++){
@@ -297,7 +301,7 @@ const {chromium}=require('playwright');
     await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
     await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
     assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
-    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,3);
+    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,4);
     let largeBytes=null;
     if(large){
       const stage=async()=>panel.evaluate(async()=>{
@@ -322,7 +326,7 @@ const {chromium}=require('playwright');
       await button.click();
       await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent==='Stream MP4 saved.',null,{timeout:45000});
       const rows=await worker.evaluate(()=>chrome.downloads.search({state:'complete'}));
-      assert.equal(rows.length,4);
+      assert.equal(rows.length,5);
       const saved=rows.find(r=>r.fileSize>64*1024*1024);
       assert.equal(saved?.fileSize,largeExpected.total);
       assert.deepEqual(hits.map(x=>x[0]),['/large.m3u8','/large-init.mp4',...largeParts.keys()]);
@@ -394,7 +398,7 @@ const {chromium}=require('playwright');
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
     }
-    console.log(JSON.stringify({splitProofs,oneClickVerified:true,perItemSaveAs:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
+    console.log(JSON.stringify({splitProofs,oneClickVerified:true,perItemSaveAs:true,unreportedFpsKept:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

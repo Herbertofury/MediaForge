@@ -464,7 +464,8 @@ async function saveStream(rec,requestSaveAs=false){
         await savedStream(id,result.blob.size);
       }finally{URL.revokeObjectURL(temporaryUrl);temporaryUrl=null;}
       const q=result.quality;
-      streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+' at '+q.fps+' fps.':'.'),false);
+      streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+
+        (q.fps===null?' (frame rate not reported).':' at '+q.fps+' fps.'):'.'),false);
       return {ok:true};
     });
   }catch(error){

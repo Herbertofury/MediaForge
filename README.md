@@ -12,7 +12,9 @@ Choose **Save stream MP4** for supported clear same-origin HLS, or **Save as…*
 to choose the filename and destination just for that download. MediaForge
 retains the encoded video and audio without re-encoding. Separate H.264/AAC
 fragmented MP4 tracks are supported when the matching audio is unambiguous.
-The disk-backed split path accepts up to 128 MiB of input where browser
+A uniquely highest-resolution stream can be saved without a declared frame rate;
+MediaForge reports that the frame rate is unknown and does not guess at an
+equal-resolution tie. The disk-backed split path accepts up to 128 MiB of input where browser
 temporary storage is available; the memory-only fallback remains 15 MiB.
 In-band HLS keeps its separate 512 MiB limit and can also save a complete MP4
 served as contiguous byte ranges in a single file. The origin may return

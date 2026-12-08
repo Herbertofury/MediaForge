@@ -438,3 +438,25 @@ test('an origin returning the complete range source in one response saves only a
     assert.equal(bad.hits.length,2);
   }
 });
+
+test('missing optional frame rate does not erase a uniquely highest-resolution stream',async()=>{
+  const attr='CODECS="avc1.640014,mp4a.40.2"';
+  const candidate='#EXT-X-STREAM-INF:BANDWIDTH=650000,RESOLUTION=320x180,'+attr+'\nchosen.m3u8';
+  const lower='#EXT-X-STREAM-INF:BANDWIDTH=950000,RESOLUTION=160x90,FRAME-RATE=120,'+attr+'\nunrequested.m3u8';
+  const source=(...v)=>['#EXTM3U','#EXT-X-VERSION:7',...v].join('\n');
+  const fixtureFor=(payload)=>fixture({'/best.m3u8':payload,'/chosen.m3u8':media});
+  for(const payload of [source(candidate),source(lower,candidate),source(candidate,lower.replace('FRAME-RATE=120,',''))]){
+    const {request,hits}=fixtureFor(payload);
+    const accepted=await hls.assemble(main,root+'/watch',{request});
+    assert.deepEqual(accepted.quality,{width:320,height:180,fps:null});
+    assert.deepEqual(Buffer.from(await accepted.blob.arrayBuffer()),Buffer.concat([init,sample]));
+    assert.deepEqual(hits,['/best.m3u8','/chosen.m3u8','/init.mp4','/segment.m4s']);
+  }
+  const documented=candidate.replace(attr,'FRAME-RATE=60,'+attr).replace('chosen.m3u8','other.m3u8');
+  const uncertain=fixtureFor(source(candidate,documented));
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:uncertain.request}),/no reported frame rate/i);
+  assert.deepEqual(uncertain.hits,['/best.m3u8']);
+  const invalid=fixtureFor(source(candidate.replace(attr,'FRAME-RATE=0,'+attr)));
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:invalid.request}),/outside the supported clear MP4/);
+  assert.deepEqual(invalid.hits,['/best.m3u8']);
+});
