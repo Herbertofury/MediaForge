@@ -51,32 +51,41 @@
             <label><input type="radio" name="layout" value="list"><span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01"/></svg>List</span></label>
           </fieldset>
         </div>
-        <p class="section-copy">One starter listing with an exact source revision. This is not a live marketplace search.</p>
-        <div class="search-field">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
-          <label class="sr-only" for="catalog-search">Search the local catalog</label>
-          <input id="catalog-search" type="search" placeholder="Search name, author, or capability" autocomplete="off" spellcheck="false" maxlength="160" aria-keyshortcuts="/">
-          <kbd aria-hidden="true">/</kbd>
+        <p class="section-copy">Explore pinned sources and see which features MediaForge supports today. Search stays on this device.</p>
+        <div class="catalog-controls">
+          <div class="search-field">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+            <label class="sr-only" for="catalog-search">Search the local catalog</label>
+            <input id="catalog-search" type="search" placeholder="Search name, author, or capability" autocomplete="off" spellcheck="false" maxlength="160" aria-keyshortcuts="/">
+            <kbd aria-hidden="true">/</kbd>
+          </div>
+          <label class="sr-only" for="catalog-category">Script category</label>
+          <select id="catalog-category">
+            <option value="all">All categories</option><option>Images</option><option>Browsing</option><option>Downloads</option>
+          </select>
         </div>
-        <p id="result-count" class="result-count" role="status">1 local listing</p>
+        <p id="result-count" class="result-count" role="status"></p>
         <div class="catalog" data-layout="gallery">
-          <article id="picviewer-card" class="listing" aria-labelledby="picviewer-title">
-            <div class="listing-art" aria-hidden="true"><svg viewBox="0 0 104 78"><rect x="12" y="11" width="80" height="56" rx="6"/><path d="m17 55 20-18 13 12 13-8 23 17"/><circle cx="68" cy="28" r="5"/><path d="M4 24V6a2 2 0 0 1 2-2h15m62 0h15a2 2 0 0 1 2 2v18M4 54v18a2 2 0 0 0 2 2h15m62 0h15a2 2 0 0 0 2-2V54"/></svg></div>
+          <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
+        </div>
+        <template id="listing-template">
+          <article class="listing">
+            <div class="listing-art" aria-hidden="true"><svg viewBox="0 0 32 32"><path/></svg></div>
             <div class="listing-body">
-              <p class="section-label listing-kind">IMAGES • UPSTREAM</p>
-              <h3 id="picviewer-title">Picviewer CE+</h3>
-              <p class="byline">NLF, ywzhaiqi &amp; Hoothin</p>
-              <p>View, zoom, rotate, and batch-save images with the upstream userscript.</p>
+              <p class="section-label listing-kind"></p>
+              <h3></h3>
+              <p class="byline"></p>
+              <p class="listing-copy"></p>
               <details class="provenance">
                 <summary>Source &amp; compatibility</summary>
-                <dl><dt>Source version</dt><dd>2026.9.29.1</dd><dt>MediaForge</dt><dd>Existing optional Picviewer toolbar bridge; Workshop does not run the script.</dd><dt>Ratings &amp; performance</dt><dd>Not measured in this preview.</dd></dl>
-                <a href="https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/Picviewer%20CE%2B/Picviewer%20CE%2B.user.js" target="_blank" rel="noopener noreferrer">View pinned source on GitHub <span aria-hidden="true">↗</span></a>
+                <dl><dt>Source version</dt><dd class="source-version"></dd><dt>Declared license</dt><dd class="source-license"></dd><dt>MediaForge</dt><dd class="source-compatibility"></dd></dl>
+                <a class="pin-link" target="_blank" rel="noopener noreferrer">View pinned source on GitHub</a>
               </details>
-              <a class="source-link" href="https://pv.hoothin.com/" target="_blank" rel="noopener noreferrer">Original project documentation <span aria-hidden="true">↗</span></a>
+              <a class="source-link"></a>
             </div>
           </article>
-          <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear search</button></div>
-        </div>
+        </template>
+
       </section>
       <section class="pane inspector" id="inspector" tabindex="-1" aria-labelledby="inspector-title">
         <div class="section-label"><span>02</span> LOCAL METADATA</div>

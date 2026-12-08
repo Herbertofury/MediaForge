@@ -46,9 +46,9 @@ test('actual Chromium Workshop search, layout and read-only metadata handling', 
     await page.getByRole('searchbox').fill('never-listed example');
     await page.getByText('No matching scripts.').waitFor();
     assert.equal(await page.getByRole('heading',{name:'Picviewer CE+'}).count(),0);
-    await page.getByRole('button',{name:'Clear search'}).click();
+    await page.getByRole('button',{name:'Clear filters'}).click();
     assert.equal(await page.getByRole('searchbox').inputValue(),'');
-    await page.getByText('Source & compatibility').click();
+    await page.locator('#picviewer-card').getByText('Source & compatibility').click();
     assert.match(await page.getByRole('link',{name:'View pinned source on GitHub'}).getAttribute('href'),/e12c9192996c81451c88a85d47950e38104f9b1d/);
     assert.equal(await page.getByRole('link',{name:'Original project documentation'}).getAttribute('href'),'https://pv.hoothin.com/');
     await page.getByText('List',{exact:true}).click();

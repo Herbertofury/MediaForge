@@ -6,7 +6,7 @@ A WorkshopTest ZIP is an evaluation build, not a versioned public release. Passi
 
 ## First user path
 
-Open **Script Workshop** in the existing sidebar. The local preview supports browsing and inspecting its curated entry and checking the declared metadata in a pasted userscript without executing, downloading, or persisting that script. The linked upstream documentation is separate from in-extension execution. Existing media discovery, GIF, source selection, and ZIP remain on their current path. No manifest grant, injected userscript, background catalog request, or remote code is introduced by this preview.
+Open **Script Workshop** in the existing sidebar. The local preview supports searching and filtering seven curated listings with exact pinned sources, declared versions and license labels, plus separate MediaForge support status and checking the declared metadata in a pasted userscript without executing, downloading, or persisting that script. The linked upstream documentation is separate from in-extension execution. Existing media discovery, GIF, source selection, and ZIP remain on their current path. No manifest grant, injected userscript, background catalog request, or remote code is introduced by this preview.
 
 The **Review a Pagetual rule collection** section accepts a local UTF-8 JSON
 file up to 512 KiB and 1,000 rows. Its short-lived worker separates data shapes,

@@ -49,6 +49,8 @@ def package(out, revision, *, public=False):
     workshop = b'href="workshop.html"' in blob('sidepanel.html')
     runtime = (*RUNTIME, 'workshop.html', 'workshop.css', 'workshop.js',
                'src/workshop/script-metadata.js') if workshop else RUNTIME
+    if workshop and b'id="listing-template"' in blob('workshop.html'):
+        runtime += ('src/workshop/source-catalog.mjs',)
     if workshop and b'id="rule-form"' in blob('workshop.html'):
         runtime += ('src/workshop/pagetual-rule-review.mjs', 'src/workshop/pagetual-review-worker.mjs')
     suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
