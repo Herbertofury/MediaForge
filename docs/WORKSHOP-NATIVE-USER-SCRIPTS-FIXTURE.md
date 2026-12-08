@@ -47,3 +47,9 @@ Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensi
 ## Reviewed replacement and rollback
 
 The isolated Chromium rehearsal can replace the registered script using its browser-native update operation. The user selects and reviews a local file, sees both the new and current SHA-256, then deliberately applies it. A missing grant, stale baseline, changed routes, changed timing or unreadable registration is refused. The browser keeps one registration, reads back the updated bytes, and runs the replacement only on future matching loads. Rollback uses the same flow with the original local file; this rehearsal does not store or silently select it. Removal still unregisters only that slot. No production extension permission is changed. [Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
+
+## Registration state is read from the browser
+
+A saved approval does not prove that a browser registration is still present. The read-only probe distinguishes drafts, revocations, needs review, unavailable browser state, missing site permission, and a missing registration. It reports registered only when current exact bytes and scope agree. Nothing is automatically restored. The Chromium test removes the registration first, confirms no injection, and explicitly reactivates only the exact reviewed bytes.
+
+[Chrome](https://developer.chrome.com/docs/extensions/reference/api/userScripts#extension-updates) and [Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts#extension_updates) document clearing registrations during extension upgrades. An unpacked Chromium restart here reported a new install, not a true version upgrade, so the real upgrade acceptance remains unverified. The controlled removal test is not reported as an upgrade or as a production release.
