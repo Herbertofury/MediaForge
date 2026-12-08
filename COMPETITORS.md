@@ -77,3 +77,7 @@ These are upstream-documented strategies, not measured leaderboard results. An i
 - [ ] Compare browser tools and CLI references within their actual capability overlap. Report correctness first, then click count, cold/warm latency, resource cost and failure visibility. Keep engine and reference versions pinned; refresh reviewed rules from fixture failures, not an unreviewed remote feed.
 
 On the loopback fixture, the published 0.5.16 returned the lazy placeholder on desktop. The candidate selected the 1800w desktop and 3500w mobile versions of their respective crops. The desktop hover action saved the selected response byte for byte. This test is not a live-provider or rival performance result.
+
+### Native HLS planner experiment
+
+The optional [local Rust planner](tools/hls-plan/README.md) selects the same 1280×720, 120 fps rendition as pinned yt-dlp on the clear two-variant corpus. FFmpeg remux readback matched all 240 decoded frames and timestamps and the full decoded audio. The 280,576-byte Windows executable reads a manifest from stdin but cannot fetch it or save media; it does not claim extension, DASH, protected-content, or live-provider acceptance. Streaming adoption still requires a consented acquisition path, separate-track output tests, and equivalent whole-job benchmarks.

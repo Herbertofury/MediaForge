@@ -1,0 +1,59 @@
+import hashlib, http.server, json, pathlib, subprocess, sys, tempfile, threading, time
+exe = sys.argv[1]
+assert hashlib.sha256(pathlib.Path(exe).read_bytes()).hexdigest() == 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'
+def run(*cmd):
+    return subprocess.check_output(cmd, stderr=subprocess.PIPE)
+parent=pathlib.Path(sys.argv[2])
+with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
+    root=pathlib.Path(scratch)
+    for name, size, fps in [('preview', '320x180', 30), ('best', '1280x720', 120)]:
+        run('ffmpeg', '-v','error','-f','lavfi','-i',f'testsrc2=size={size}:rate={fps}:duration=2','-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=2','-c:v','libx264','-preset','ultrafast','-pix_fmt','yuv420p','-g',str(fps),'-sc_threshold','0','-threads','2','-c:a','aac','-b:a','96k','-hls_time','1','-hls_playlist_type','vod','-hls_segment_filename',str(root/f'{name}-%02d.ts'),str(root/f'{name}.m3u8'))
+    master = root/'clear-master.m3u8'
+    master.write_text('#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=320x180,FRAME-RATE=30.000,CODECS="avc1.42e01e,mp4a.40.2"\npreview.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1280x720,FRAME-RATE=120.000,CODECS="avc1.42e01e,mp4a.40.2"\nbest.m3u8\n',encoding='ascii')
+    helper = sys.argv[3]
+    start = time.perf_counter()
+    choice = json.loads(subprocess.check_output([helper], input=master.read_bytes()))
+    plan_seconds = time.perf_counter() - start
+    assert choice == {"schema": 1, "kind": "hls_plan", "variant_index": 1, "width": 1280, "height": 720,
+                      "fps": 120, "audio": "in_band", "audio_index": None}, choice
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        requested=[]
+        def __init__(self,*a,**kw): super().__init__(*a,directory=root,**kw)
+        def log_message(self,*_): pass
+        def do_GET(self):
+            self.requested.append(self.path)
+            super().do_GET()
+    with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as srv:
+        threading.Thread(target=srv.serve_forever,daemon=True).start()
+        url=f'http://127.0.0.1:{srv.server_port}/clear-master.m3u8'
+        args=(exe,'--ignore-config','--no-cache-dir','--no-playlist')
+        parsed=json.loads(run(*args,'--dump-single-json',url))
+        formats=[{k:f.get(k) for k in ['width','height','fps','tbr','vcodec','acodec']} for f in parsed['formats']]
+        assert parsed['height']==720 and parsed['width']==1280 and parsed['fps']==120, formats
+        dst=root/'observed.mp4'
+        started=time.perf_counter()
+        run(*args,'--quiet','--no-progress','--no-part','-o',str(dst),url)
+        elapsed=time.perf_counter()-started
+        probe=json.loads(run('ffprobe','-v','error','-count_frames','-show_streams','-print_format','json',str(dst)))
+        v=next(t for t in probe['streams'] if t['codec_type']=='video')
+        a=next(t for t in probe['streams'] if t['codec_type']=='audio')
+        assert (v['width'],v['height'],v['avg_frame_rate'],int(v['nb_read_frames']),a['codec_name'])==(1280,720,'120/1',240,'aac'),probe
+        ref=run('ffmpeg','-v','error','-i',str(root/'best.m3u8'),'-map','0:v:0','-f','framemd5','-')
+        out=run('ffmpeg','-v','error','-i',str(dst),'-map','0:v:0','-f','framemd5','-')
+        def hashes(b): return [line.rsplit(b',',1)[-1].strip() for line in b.splitlines() if not line.startswith(b'#')]
+        assert hashes(ref)==hashes(out) and len(hashes(out))==240
+        native = root/'selected-with-ffmpeg.mp4'
+        variant = ['preview.m3u8', 'best.m3u8'][choice['variant_index']]
+        run('ffmpeg','-v','error','-i',str(root/variant),'-map','0:v:0','-map','0:a:0','-c','copy',str(native))
+        native_frames=run('ffmpeg','-v','error','-i',str(native),'-map','0:v:0','-f','framemd5','-')
+        assert hashes(native_frames)==hashes(out), 'decoded video frames changed'
+        encoded_timing=lambda f: json.loads(run('ffprobe','-v','error','-select_streams','v:0','-show_entries',
+                                               'frame=best_effort_timestamp_time,duration_time',
+                                               '-of','json',str(f)))['frames']
+        assert encoded_timing(native)==encoded_timing(dst), 'video timestamps changed'
+        pcm=lambda f: run('ffmpeg','-v','error','-i',str(f),'-map','0:a:0','-f','s16le','-')
+        assert pcm(native)==pcm(dst), 'decoded audio changed'
+        assert len([p for p in Handler.requested if p.startswith('/best-')])==2
+        assert not any(p.startswith('/preview-') for p in Handler.requested)
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True}))
+        srv.shutdown()

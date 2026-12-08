@@ -1,0 +1,9 @@
+[package]
+name = "mediaforge-hls-plan"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+m3u8-rs = "=6.0.1"
