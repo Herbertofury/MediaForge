@@ -64,6 +64,17 @@ The side panel is built around the strongest workflows used by modern bulk image
 - **Reverse image lookup** through Google Lens for HTTP(S) image records.
 - **Automatic size probing** using HEAD first, then a one-byte Range fallback; results are short-lived cached so re-sorting does not repeatedly hit the same media URL.
 
+
+### Batch download outcomes
+
+**Download selected** leaves a receipt for the most recent batch while the
+browser is open. A file is counted as saved only after Chrome confirms it
+completed. The sidebar keeps counts for in-progress, failed, unconfirmed and
+skipped items, including duplicate sources. Page-local blob downloads are
+marked unverified rather than counted as saved. If the browser or extension
+stops while queueing, check browser Downloads before starting again. Batches
+can include up to 1,000 files.
+
 ## Deep media discovery
 
 Opening the side panel now runs a deliberately broad current-page scan. MediaForge GX combines results across accessible page frames and de-duplicates them without throwing away richer metadata.

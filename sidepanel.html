@@ -139,6 +139,18 @@
       </button>
     </section>
 
+    <section id="downloadReceipt" class="download-receipt" aria-label="Latest download batch" hidden>
+      <div>
+        <strong>Latest download batch</strong>
+        <div id="downloadReceiptMessage" role="status"></div>
+        <details id="downloadReceiptDetails" hidden>
+          <summary>View download issues</summary>
+          <ul id="downloadReceiptIssues"></ul>
+        </details>
+      </div>
+      <button id="dismissDownloadReceipt" type="button" class="text-btn">Dismiss</button>
+    </section>
+
     <section class="progress-card" id="metadataProgress" hidden>
       <div class="progress-copy"><span id="metadataLabel">Reading file sizes…</span><span id="metadataNumbers">0 / 0</span></div>
       <div class="progress-track"><div id="metadataFill"></div></div>
