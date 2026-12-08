@@ -3,13 +3,16 @@ import {activateReviewedNativeScript,deactivateReviewedNativeScript,reviewNative
 
 const origin='http://127.0.0.1';
 const prefix='mfgx-reviewed-';
+const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
-let generation=0, pending=null, ready=false, busy=false, registered=0;
+let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0;
 const status=(id,value)=>{ui(id).textContent=value;};
 function state() {
   ui('source').disabled=busy;
-  ui('activate').disabled=busy||!ready||!pending||registered!==0;
+  ui('activate').disabled=busy||!ready||!siteGranted||!pending||registered!==0;
+  ui('grant').hidden=siteGranted;
+  ui('grant').disabled=busy||!ready||!pending||registered!==0;
   ui('refresh').disabled=busy;
 }
 function clearReview() {
@@ -20,12 +23,12 @@ function clearReview() {
 }
 async function refresh() {
   ready=false;
+  siteGranted=false;
   registered=0;
   ui('registrations').replaceChildren();
   try {
-    const permitted=await chrome.permissions.contains({origins:[origin+'/*']});
-    if (!permitted) throw Error('Missing fixture host permission');
     const scripts=await chrome.userScripts.getScripts();
+    siteGranted=await chrome.permissions.contains(permission);
     ready=true;
     const entries=scripts.filter(s=>typeof s.id==='string'&&s.id.startsWith(prefix));
     registered=entries.length;
@@ -48,7 +51,8 @@ async function refresh() {
       row.append(scope,remove);
       ui('registrations').append(row);
     }
-    status('consent-status',registered?'One reviewed script is registered for this test site.':
+    status('consent-status',!siteGranted?'Site access has not been granted for 127.0.0.1. Review a file before asking Chromium.':
+      registered?'One reviewed script is registered for this test site.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
     status('consent-status','Browser access is off or unavailable. Enable Allow User Scripts for this isolated preview, then check again.');
@@ -56,6 +60,21 @@ async function refresh() {
   state();
 }
 ui('refresh').addEventListener('click',()=>void refresh());
+ui('grant').addEventListener('click',async()=>{
+  if(!pending||!ready||siteGranted||busy||registered!==0)return;
+  busy=true;state();
+  try {
+    // Call directly from the click; waiting before the request loses Chrome's user gesture.
+    const granted=await chrome.permissions.request(permission);
+    status('outcome',granted?'Test-site access granted. Nothing has run.':'Test-site access was not granted. Nothing has run.');
+  } catch {status('outcome','Chromium did not grant test-site access. Nothing has run.');}
+  finally {await refresh();busy=false;state();}
+});
+chrome.permissions.onRemoved.addListener(event=>{
+  if(event.origins?.includes(permission.origins[0])) {
+    siteGranted=false;state();if(!busy) void refresh();
+  }
+});
 ui('source').addEventListener('change',async()=>{
   const turn=++generation, file=ui('source').files[0];
   clearReview();
@@ -83,7 +102,7 @@ ui('source').addEventListener('change',async()=>{
   state();
 });
 ui('activate').addEventListener('click',async()=>{
-  if(!pending||!ready||busy||registered!==0)return;
+  if(!pending||!ready||!siteGranted||busy||registered!==0)return;
   busy=true;state();
   const approved=pending;
   try {

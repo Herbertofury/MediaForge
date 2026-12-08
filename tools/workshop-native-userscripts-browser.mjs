@@ -115,6 +115,56 @@ try{
  await preview.getByText('Registration removed. New page loads will not run it.',{exact:true}).waitFor();
  await negative(target);
  console.log('Workshop rehearsal UI: choose file, safe default, explicit registration, reload, and verified removal in Chromium.');
+ // A second isolated profile has no required host permissions at all.
+ // Do not synthesize acceptance of a browser permission prompt.
+ await context.close();
+ context=undefined;
+ const optional=path.join(fixture,'optional-extension');
+ await fs.cp(extension,optional,{recursive:true});
+ const manifestFile=path.join(optional,'manifest.json');
+ const manifest=JSON.parse(await fs.readFile(manifestFile,'utf8'));
+ manifest.optional_host_permissions=manifest.host_permissions;
+ delete manifest.host_permissions;
+ await fs.writeFile(manifestFile,JSON.stringify(manifest));
+ context=await chromium.launchPersistentContext(path.join(fixture,'optional-profile'),{
+   headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
+   args:['--disable-extensions-except='+optional,'--load-extension='+optional]
+ });
+ const optWorker=context.serviceWorkers().find(workerMatch)||
+   await context.waitForEvent('serviceworker',{predicate:workerMatch,timeout:10000});
+ const optionId=new URL(optWorker.url()).host;
+ const optionDetails=await context.newPage();
+ await optionDetails.goto('chrome://extensions/?id='+optionId);
+ await optionDetails.getByRole('button',{name:/^Allow User Scripts/}).click();
+ const optionPreview=await context.newPage();
+ await optionPreview.goto('chrome-extension://'+optionId+'/preview.html');
+ const grant=optionPreview.getByRole('button',{name:'Ask for test-site access',exact:true});
+ const run=optionPreview.getByRole('button',{name:'Register reviewed script',exact:true});
+ await optionPreview.getByText(/^Site access has not been granted/).waitFor();
+ assert.equal(await grant.isEnabled(),false,'no browser prompt before a reviewed source');
+ await optionPreview.getByLabel('Choose a local userscript',{exact:true}).setInputFiles({
+   name:'optional.user.js',mimeType:'text/javascript',buffer:Buffer.from(code)
+ });
+ await optionPreview.getByText(/^Ready to review/).waitFor();
+ assert.equal(await run.isEnabled(),false,'registration must not reuse other media permissions');
+ assert.equal(await grant.isEnabled(),true,'a separate gesture can ask for the exact site');
+ assert.equal(await optionPreview.evaluate(async()=>chrome.permissions.contains({origins:['http://127.0.0.1/*']})),false);
+ await grant.click();
+ const outcome=optionPreview.locator('#outcome');
+ await outcome.filter({hasText:/access.*Nothing has run/}).waitFor({timeout:3000}).catch(()=>{});
+ const outcomeText=await outcome.textContent();
+ const browserGranted=await optionPreview.evaluate(()=>chrome.permissions.contains({origins:['http://127.0.0.1/*']}));
+ const registrations=await optionPreview.evaluate(()=>chrome.userScripts.getScripts());
+ assert.deepEqual(registrations,[],'site permission alone never registers a script');
+ if(!browserGranted) {
+   assert.equal(await run.isEnabled(),false,'dismissed or pending permission must keep registration off');
+ } else {
+   assert.match(outcomeText,/Test-site access granted/);
+   await optionPreview.evaluate(()=>chrome.permissions.remove({origins:['http://127.0.0.1/*']}));
+   await optionPreview.getByText(/^Site access has not been granted/).waitFor();
+   assert.equal(await run.isEnabled(),false);
+ }
+ console.log('Workshop optional host: explicit browser request, no automatic registration; observed '+(browserGranted?'grant then revocation':outcomeText?'refusal':'pending prompt')+'.');
  console.log('Native browser userscript fixture: default-off, explicit browser enable, exact host/path, unregister, and browser revocation verified.');
 } finally{
  await context?.close();
