@@ -563,3 +563,38 @@ test('HEVC HDR needs matching container color metadata with no rendition downgra
   await assert.rejects(hls.assemble(main,root+'/watch',{request:tie.request}),/color range|video ranges/i);
   assert.deepEqual(tie.hits,['/best.m3u8']);
 });
+
+test('DASH acquisition binds reviewed resources to the open origin and never downloads a decoy',async()=>{
+  const address=root+'/dash.mpd', d=(init,media)=>({init,media:[media],scale:1000,timeline:[[0,1000,0]]});
+  const plan={width:1280,height:720,fps:120,video:d('v-init.mp4','v-seg.m4s'),audio:d('a-init.mp4','a-seg.m4s')};
+  const source='<MPD validFixture="owned"/>';
+  const assets={
+    '/dash.mpd':source,
+    '/v-init.mp4':Buffer.concat([box('ftyp',Buffer.from('isomtest')),box('moov',kind('vide'))]),
+    '/a-init.mp4':Buffer.concat([box('ftyp',Buffer.from('isomtest')),box('moov',kind('soun'))]),
+    '/v-seg.m4s':sample,
+    '/a-seg.m4s':sample,
+  };
+  const fakeMux=async({tracks})=>{
+    assert.deepEqual(tracks.map(t=>[t.kind,...t.resources.map(x=>x.name)]),
+      [['video','init-video.m4s','chunk-video-00001.m4s'],['audio','init-audio.m4s','chunk-audio-00001.m4s']]);
+    return Uint8Array.of(1,2,3);
+  };
+  const allowed=fixture(assets);
+  const result=await hls.assemble(address,root+'/watch',{format:'DASH',request:allowed.request,muxSplit:fakeMux,
+    planDash:async input=>{assert.equal(Buffer.from(input).toString(),source);return plan;}});
+  assert.deepEqual(result.quality,{width:1280,height:720,fps:120});
+  assert.deepEqual(allowed.hits,['/dash.mpd','/v-init.mp4','/a-init.mp4','/v-seg.m4s','/a-seg.m4s']);
+  for(const invalid of [
+    {...plan,audio:d('https://other.test/a-init.mp4','a-seg.m4s')},
+    {...plan,audio:d('../a-init.mp4','a-seg.m4s')},
+    {...plan,audio:d('v-init.mp4','a-seg.m4s')},
+    {...plan,audio:{...plan.audio,timeline:[[0,1000,1]]}},
+    {...plan,audio:{...plan.audio,timeline:[[1,1000,0]]}},
+  ]){
+    const denied=fixture(assets);
+    await assert.rejects(hls.assemble(address,root+'/watch',{format:'DASH',request:denied.request,muxSplit:fakeMux,
+      planDash:async()=>invalid}));
+    assert.deepEqual(denied.hits,['/dash.mpd']);
+  }
+});
