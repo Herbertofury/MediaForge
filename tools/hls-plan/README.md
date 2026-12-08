@@ -57,7 +57,12 @@ the whole selected child before acquiring segments and accepts only HTTP 200
 identity bodies with one bounded exact Content-Length. Partial responses,
 403, 429, cross-origin resources, AES/DRM, unknown audio, and ambiguous audio
 layouts are reported without any fallback. The TS path requires in-band audio.
-The direct fragmented MP4 path accepts in-band audio and one clear initialization block. It copies the original initialization and fragments byte for byte, rejects protection in the initialization before requesting any fragments, and fails closed on incomplete or unrecognized media boxes. The explicit remux path accepts only an unambiguous separate audio choice and
+The direct fragmented MP4 path accepts in-band audio and one clear initialization block. It copies the original initialization and fragments byte for byte, rejects protection in the initialization before requesting any fragments, and fails closed on incomplete or unrecognized media boxes.
+The native fMP4 routes check each movie-fragment sequence, even within a
+single response, and stop on missing, repeated, or reordered fragments.
+For a split HLS or DASH source, each track has its own sequence and must
+provide a matching video or audio initialization. This is a conservative
+subset, not support for arbitrary sequence resets or multi-period manifests. The explicit remux path accepts only an unambiguous separate audio choice and
 simple MPEG-TS video/audio playlists with matching sequence and segment count
 and at most 50 ms cumulative drift at each advertised boundary. It uses the
 caller-selected FFmpeg executable for local stream copy only; it does not

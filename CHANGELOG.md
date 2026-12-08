@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.27
+- The native clear HLS and DASH tool rejects repeated, skipped or out-of-order MP4 fragments before saving. Supported split DASH also validates the role of each audio and video initialization; valid streams keep their existing bytes and timing.
+
 ## 0.5.26
 - Prevent ZIP exports from silently leaving selected media behind. If a selection mixes regular downloads with streams, page-only blobs or unavailable players, show how many cannot be archived and require an explicit revised selection.
 - Stream MP4 and JSON manifest downloads now use the same Downloads-relative folder setting as direct files and ZIP archives. Save As for streams is unchanged.

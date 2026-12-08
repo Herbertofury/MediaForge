@@ -205,6 +205,7 @@ fn download_track_job(
         None
     };
     let mut total: u64 = 0;
+    let mut sequence = None;
     for (i, source) in sources.iter().enumerate() {
         let left = JOB_LIMIT
             .checked_sub(timer.elapsed())
@@ -228,6 +229,10 @@ fn download_track_job(
             // Parsed inside this response's byte range. A valid box header
             // cannot consume bytes belonging to a different response.
             iso_fragments::check_part(file, total, len, i == 0)?;
+            if i != 0 {
+                // The cursor is returned to the end of this response for the next write.
+                iso_fragments::check_sequence(file, total, len, &mut sequence)?;
+            }
         } else {
             let name = format!("segment-{i:05}.ts");
             let file_path = stage.root.join(&name);
@@ -437,7 +442,7 @@ pub(super) fn download_split_fmp4(
                 if track == 0 { *b"vide" } else { *b"soun" },
             )?;
         } else {
-            iso_fragments::check_sequence(&mut file, len, &mut sequence[track])?;
+            iso_fragments::check_sequence(&mut file, 0, len, &mut sequence[track])?;
         }
         total += len;
     }
@@ -526,19 +531,22 @@ pub(super) fn download_dash(
     let dash = super::dash::plan(&raw)?;
     let mut sources = vec![
         (
+            0,
             "video-init.m4s".to_owned(),
             child(&url, &dash.video.init)?,
             true,
         ),
         (
+            1,
             "audio-init.m4s".to_owned(),
             child(&url, &dash.audio.init)?,
             true,
         ),
     ];
-    for (name, track) in [("video", &dash.video), ("audio", &dash.audio)] {
+    for (role, name, track) in [(0, "video", &dash.video), (1, "audio", &dash.audio)] {
         for (index, resource) in track.media.iter().enumerate() {
             sources.push((
+                role,
                 format!("{name}-{}.m4s", index + 1),
                 child(&url, resource)?,
                 false,
@@ -560,7 +568,8 @@ pub(super) fn download_dash(
         names: Vec::with_capacity(sources.len() + 2),
     };
     let mut total = 0u64;
-    for (name, source, init) in sources {
+    let mut sequence = [None, None];
+    for (track, name, source, init) in sources {
         let left = JOB_LIMIT
             .checked_sub(timer.elapsed())
             .ok_or("job_deadline_exceeded")?;
@@ -589,6 +598,15 @@ pub(super) fn download_dash(
             return Err("segment_transfer_incomplete");
         }
         iso_fragments::check_part(&mut file, 0, len, init)?;
+        if init {
+            iso_fragments::check_role(
+                &mut file,
+                len,
+                if track == 0 { *b"vide" } else { *b"soun" },
+            )?;
+        } else {
+            iso_fragments::check_sequence(&mut file, 0, len, &mut sequence[track])?;
+        }
         total += len;
     }
     if timer.elapsed() >= JOB_LIMIT {

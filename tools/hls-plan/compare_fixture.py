@@ -42,6 +42,10 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
     broken_manifest = (root/'fragmented.m3u8').read_text().replace('fragmented-00.m4s', 'broken-part.m4s')
     (root/'broken-fragmented.m3u8').write_text(broken_manifest, encoding='ascii')
     (root/'broken-fragmented-master.m3u8').write_text(master.read_text().replace("best.m3u8", "broken-fragmented.m3u8"), encoding='ascii')
+    ordered = (root/'fragmented.m3u8').read_text()
+    (root/'repeated-fragmented.m3u8').write_text(ordered.replace('fragmented-01.m4s','repeated-part.m4s'), encoding='ascii')
+    (root/'repeated-fragmented-master.m3u8').write_text(master.read_text().replace('best.m3u8','repeated-fragmented.m3u8'), encoding='ascii')
+    (root/'repeated-part.m4s').write_bytes((root/'fragmented-00.m4s').read_bytes())
     # Correct HTTP length, incomplete box. Remaining segments must never be fetched.
     (root/'broken-part.m4s').write_bytes(b'\0\0\0\x10moof' + b'\0'*7)
     class Handler(http.server.SimpleHTTPRequestHandler):
@@ -233,6 +237,14 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         trace = Handler.requested[before:]
         assert trace == ["/broken-fragmented-master.m3u8", "/broken-fragmented.m3u8", "/fragmented-init.mp4", "/broken-part.m4s"], trace
         assert not broken_dest.exists() and not list(root.glob('.mediaforge-http-*'))
+        repeated_dest = root/'repeated-no-output.mp4'
+        repeated_url = f'http://127.0.0.1:{srv.server_port}/repeated-fragmented-master.m3u8'
+        before = len(Handler.requested)
+        repeated = subprocess.run([helper, "--fetch-clear-fmp4", str(repeated_dest)], input=repeated_url.encode(), capture_output=True)
+        assert repeated.returncode == 1 and json.loads(repeated.stdout)["reason"] == "unverified_fragment_sequence", repeated
+        assert Handler.requested[before:] == ["/repeated-fragmented-master.m3u8", "/repeated-fragmented.m3u8",
+            "/fragmented-init.mp4", "/fragmented-00.m4s", "/repeated-part.m4s"]
+        assert not repeated_dest.exists() and not list(root.glob('.mediaforge-http-*'))
         bad_fragments=root/'protected-no-output.mp4'
         protected_url=f'http://127.0.0.1:{srv.server_port}/protected-fragmented-master.m3u8'
         before=len(Handler.requested)

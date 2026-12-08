@@ -151,12 +151,14 @@ pub(super) fn check_role<R: Read + Seek>(
 
 pub(super) fn check_sequence<R: Read + Seek>(
     file: &mut R,
+    offset: u64,
     len: u64,
     sequence: &mut Option<u32>,
 ) -> Result<(), &'static str> {
-    file.seek(io::SeekFrom::Start(0))
+    let limit = offset.checked_add(len).ok_or("invalid_iso_part")?;
+    file.seek(io::SeekFrom::Start(offset))
         .map_err(|_| "invalid_iso_box")?;
-    children(file, len, |f, kind, _, end| {
+    children(file, limit, |f, kind, _, end| {
         if &kind == b"moof" {
             let mut next = None;
             children(f, end, |f, kind, size, _| {
@@ -218,6 +220,59 @@ mod tests {
         assert_eq!(file.position(), start + len);
         assert_eq!(check_part(&mut file, start + len, len, false), Ok(()));
         assert_eq!(file.position(), start + 2 * len);
+    }
+
+    #[test]
+    fn verifies_every_sequence_in_one_appended_range_and_never_reads_another() {
+        fn part(sequence: u32) -> Vec<u8> {
+            let header = [0u32.to_be_bytes(), sequence.to_be_bytes()].concat();
+            [
+                iso_box(b"moof", &iso_box(b"mfhd", &header)),
+                iso_box(b"mdat", b"payload"),
+            ]
+            .concat()
+        }
+
+        let previous = part(410);
+        let next = [part(411), part(412)].concat();
+        let duplicate = part(412);
+        let missing = part(414);
+        let mut file = Cursor::new(
+            [
+                previous.clone(),
+                next.clone(),
+                duplicate.clone(),
+                missing.clone(),
+            ]
+            .concat(),
+        );
+        let offset = previous.len() as u64;
+        let length = next.len() as u64;
+        let mut sequence = Some(410);
+        assert_eq!(
+            check_sequence(&mut file, offset, length, &mut sequence),
+            Ok(())
+        );
+        assert_eq!(sequence, Some(412));
+        assert_eq!(file.position(), offset + length);
+        assert_eq!(
+            check_sequence(
+                &mut file,
+                offset + length,
+                duplicate.len() as u64,
+                &mut sequence
+            ),
+            Err("unverified_fragment_sequence")
+        );
+        assert_eq!(
+            check_sequence(
+                &mut file,
+                offset + length + duplicate.len() as u64,
+                missing.len() as u64,
+                &mut sequence
+            ),
+            Err("unverified_fragment_sequence")
+        );
     }
 
     #[test]
