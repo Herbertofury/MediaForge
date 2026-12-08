@@ -1,6 +1,6 @@
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
-import { loadRustGifDither, qualifiesForRustGifDither } from './src/gif-dither-wasm.mjs';
+import { loadRustGifPalette, qualifiesForRustGifPalette } from './src/gif-dither-wasm.mjs';
 import { delayMillisecondsForFrame, planGifTail, sameFrameBytes, chooseGifQuality, resolveGifRange, completeGifVideoBlob } from './src/gif-utils.mjs';
 
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
@@ -97,7 +97,8 @@ async function seekDecoded(t,signal){
 
 function encodePending(encoder, rgba, width, height, delayMs, quality, paletteDither){
   const palette=quantizeFrame(rgba,quality.colors);
-  const index=quality.dither>0 ? paletteDither(rgba,palette,width,quality.dither) : applyPalette(rgba,palette);
+  const index=paletteDither ? paletteDither(rgba,palette,width,quality.dither) :
+    quality.dither>0 ? applyPaletteDither(rgba,palette,width,quality.dither) : applyPalette(rgba,palette);
   encoder.writeFrame(index,width,height,{palette,delay:delayMs,repeat:0,dispose:1});
 }
 
@@ -166,8 +167,7 @@ async function renderGif(job,quality,signal){
   let width=video.videoWidth,height=video.videoHeight;if(!width||!height)throw new Error('Could not determine video dimensions.');
   const maxWidth=Math.max(0,Number(job.maxWidth)||0);if(maxWidth&&width>maxWidth){height=Math.max(1,Math.round(height*(maxWidth/width)));width=maxWidth;}
   if(width>65535||height>65535)throw new Error('Source dimensions exceed GIF format limits.');
-  const paletteDither=quality.dither>0&&qualifiesForRustGifDither(width,height) ?
-    await loadRustGifDither() || applyPaletteDither : applyPaletteDither;
+  const paletteDither=qualifiesForRustGifPalette(width,height) ? await loadRustGifPalette(quality.dither>0) : null;
   signal.throwIfAborted();
   canvas.width=width;canvas.height=height;
   const encoder=GIFEncoder();

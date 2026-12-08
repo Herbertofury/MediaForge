@@ -12,6 +12,8 @@ const {chromium}=require('playwright');
  const temp=await fs.mkdtemp(path.join(process.env.MFGX_TEMP_ROOT||os.tmpdir(),'mfgx-packed-rust-gif-'));
  const candidate=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
  const baseline=process.env.MFGX_BASELINE_EXTENSION;
+ const quality=process.env.MFGX_GIF_QUALITY||'maximum';
+ assert.ok(['maximum','clean','fast'].includes(quality));
  const sourceFile=path.join(temp,'motion.webm');
  execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i','testsrc2=s=256x192:r=50:d=1','-threads','1','-c:v','libvpx-vp9','-lossless','1',sourceFile],{timeout:12000});
  const source=await fs.readFile(sourceFile);
@@ -44,14 +46,14 @@ const {chromium}=require('playwright');
      };
      if(!useRust){
       const original=fetch.bind(globalThis);
-      globalThis.fetch=(target,...args)=>String(target).endsWith('/src/gif-dither.wasm')
+      globalThis.fetch=(target,...args)=>/\/src\/gif-(?:dither|clean-palette)\.wasm$/.test(String(target))
        ? Promise.reject(new TypeError('WASM unavailable in this fixture')):original(target,...args);
      }
     },{useRust});
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:16000});
     const prefix=worker.url().split('/').slice(0,3).join('/');
     const panel=await context.newPage();await panel.goto(prefix+'/sidepanel.html');
-    const result=await panel.evaluate(url=>chrome.runtime.sendMessage({type:'mfgx:convertGif',record:{url,type:'video'},options:{quality:'maximum',fps:50}}),url);
+    const result=await panel.evaluate(({url,quality})=>chrome.runtime.sendMessage({type:'mfgx:convertGif',record:{url,type:'video'},options:{quality,fps:50}}),{url,quality});
     assert.equal(result.ok,true,JSON.stringify(result));
     let converter;
     for(let count=0;count<180&&!converter;count++){
@@ -84,7 +86,7 @@ const {chromium}=require('playwright');
   const bytes=await save(candidate,'candidate',true);
   assert.deepEqual(bytes,await save(candidate,'blocked',false),'unavailable module changed the GIF output');
   if(baseline)assert.deepEqual(bytes,await save(baseline,'prior',false),'published baseline emitted different bytes');
-  console.log(JSON.stringify({packedRustFrames:50,blockedModuleByteExact:true,priorReleaseCompared:Boolean(baseline),bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
+  console.log(JSON.stringify({quality,packedRustFrames:50,blockedModuleByteExact:true,priorReleaseCompared:Boolean(baseline),bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')}));
  }finally{
   await new Promise(resolve=>server.close(resolve));
   await fs.rm(temp,{recursive:true,force:true});

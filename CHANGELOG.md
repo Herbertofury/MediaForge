@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.59
+
+- Accelerate GIF color mapping in Clean and Fast modes with Rust WebAssembly. Keep their existing palettes and exact output, preserve the previously shipped Maximum mode, and fall back to JavaScript when needed.
+
 ## 0.5.57
 
 - Download the verified public-domain primary JPEG of a Met collection work directly from the sidebar. The action uses the official Open Access catalog and never substitutes a preview.

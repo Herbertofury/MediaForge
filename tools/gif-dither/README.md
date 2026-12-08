@@ -1,21 +1,26 @@
 # MediaForge Rust GIF palette mapper
 
-This dependency-free local WebAssembly module accelerates only the maximum-quality
-ordered-dither palette mapping step. The existing palette, GIF writer and timing
-remain unchanged. Each 16x16x16 RGB cell excludes a palette index only when its
-minimum weighted squared distance exceeds the minimum maximum distance of another
-index. Equality is retained, and the earliest original palette index wins ties.
+The packaged modules accelerate nearest-color mapping without changing the
+palette, indices, frame timing, or GIF writer. Each RGB cell excludes a palette
+entry only if its minimum weighted squared distance exceeds the best known
+maximum distance in that cell. Equality is retained, and original palette order
+breaks ties.
 
-The extension passes its existing 64-by-256 rounded and clipped byte table to
-the mapper. It uses the original JavaScript path if local WASM does not load or a
-frame is outside 32,768 through 2,073,600 pixels. Module memory is limited to 32 MiB.
-The module is bundled from the same repository; it has no remote code or imports.
+- Maximum keeps the exact, previously shipped ordered-dither module, built from
+  this path at released commit 7083a655aa5660e80b524a124371e6cf1f89dc8e.
+- Clean and Fast use the local clean module with the original 2:3:1 metric,
+  without ordered dithering. This does not change either mode's palette size.
 
-From the repository root with Rust 1.99.0 and wasm32-unknown-unknown installed:
+Both artifacts are local, have no WASM imports, and are capped at 32 MiB. JavaScript
+remains the fallback for an unavailable module or a frame outside 32,768 through
+2,073,600 pixels.
+
+From the repository root with pinned Rust 1.99.0 and wasm32-unknown-unknown:
 
 ```sh
-rustc --edition=2024 --crate-type=cdylib --target=wasm32-unknown-unknown -C opt-level=3 -C panic=abort -C strip=symbols -C link-arg=--max-memory=33554432 -o src/gif-dither.wasm tools/gif-dither/lib.rs
+rustc --edition=2024 --crate-type=cdylib --target=wasm32-unknown-unknown -C opt-level=3 -C panic=abort -C strip=symbols -C link-arg=--max-memory=33554432 -o src/gif-clean-palette.wasm tools/gif-dither/lib.rs
 ```
 
-Verify the SHA-256 in `tools/validate.cjs` and compare outputs to the JavaScript
-path with `tools/gif-fps-browser.cjs`.
+The maximum module can be rebuilt with the original source at the pinned commit
+above and the same flags. The release validator checks both binary digests;
+the packaged browser suite compares each mode against its JavaScript fallback.

@@ -24,7 +24,7 @@ function timing(b){
  const baseline=process.env.MFGX_PALETTE_BASELINE;
  // Optional controlled comparison: swap only the palette module on loopback.
  const renderFixture=textured?'testsrc2=s=256x192:r=50:d=1':"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128";
- const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/vendor/gifenc/gifenc.mjs']);
+ const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/src/gif-clean-palette.wasm','/vendor/gifenc/gifenc.mjs']);
  let browser, server;
  try{
   const source=path.join(dir,'fixture.webm');
@@ -32,7 +32,7 @@ function timing(b){
   server=http.createServer(async(req,res)=>{
    try{
     if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
-    if(!allowed.has(req.url)||(req.url==='/src/gif-dither.wasm'&&process.env.MFGX_HIDE_DITHER_WASM==='1'))return res.writeHead(404).end();
+    if(!allowed.has(req.url)||((req.url==='/src/gif-dither.wasm'||req.url==='/src/gif-clean-palette.wasm')&&process.env.MFGX_HIDE_DITHER_WASM==='1'))return res.writeHead(404).end();
     res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':req.url.endsWith('wasm')?'application/wasm':'text/javascript'}).end(await fs.readFile(baseline&&req.url==='/src/quantize.mjs'?baseline:path.join(runtime,req.url)));
    }catch{res.end();}
   });
@@ -44,7 +44,7 @@ function timing(b){
   for(const fps of targets){
    const context=await browser.newContext();
    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
-   await context.addInitScript(({origin,fps})=>{
+   await context.addInitScript(({origin,fps,quality})=>{
     window.mediaForgeProof={started:performance.now(),downloads:0,rustFrames:0};
     const instantiate=WebAssembly.instantiate.bind(WebAssembly);
     WebAssembly.instantiate=async(...args)=>{
@@ -54,13 +54,13 @@ function timing(b){
       const ok=exports.map(...inputs);if(ok===1)window.mediaForgeProof.rustFrames++;return ok;
      }}}};
     };
-    const store={get:async key=>({[key]:{sourceUrl:origin+'/motion.webm',fps,filename:'proof.gif',quality:'maximum'}})};
+    const store={get:async key=>({[key]:{sourceUrl:origin+'/motion.webm',fps,filename:'proof.gif',quality}})};
     Object.defineProperty(window,'chrome',{value:{storage:{session:store},tabs:{getCurrent(){}},
      downloads:{async download({url}){window.mediaForgeProof.downloads++;const bytes=new Uint8Array(await (await fetch(url)).arrayBuffer());
       window.mediaForgeProof.base64=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));return 7;},
       search:async()=>[{state:'complete'}],onChanged:{addListener(){},removeListener(){}}},
      runtime:{sendMessage(message){if(message.type==='mfgx:gifDone')window.mediaForgeProof.complete={...message,elapsed:performance.now()-window.mediaForgeProof.started};return Promise.resolve({ok:true});}}}});
-   },{origin,fps});
+   },{origin,fps,quality:process.env.MFGX_GIF_QUALITY||'maximum'});
    const page=await context.newPage();await page.goto(origin+'/converter.html#speed');
    await page.waitForFunction(()=>window.mediaForgeProof?.complete,{},{timeout:155000});
    const result=await page.evaluate(()=>window.mediaForgeProof);
