@@ -82,3 +82,27 @@ test('replacement verifies both versions, does not expand scope, and never falls
  assert.deepEqual(await replaceReviewedNativeScript({...args,bytes:source,expectedCurrentDigest:after.digest,expectedDigest:before.digest}),{id:stored.id,digest:before.digest,changed:true});
  assert.equal(calls,2);
 });
+
+test('approved receipts never infer a live browser registration or reenable anything', async()=>{
+ const {reviewNativeScript,reviewedNativeRegistrationState}=await engine;
+ const plan=await reviewNativeScript(bytes(),origin);
+ const receipt={state:'approved',id:plan.registration.id,digest:plan.digest,origin};
+ let registrations=[], reads=0;
+ const browser={getScripts:async ({ids})=>{reads++;assert.deepEqual(ids,[receipt.id]);return registrations;},
+   register:async()=>assert.fail('Never automatically re-arm'),
+   update:async()=>assert.fail('Never automatically replace'),
+   unregister:async()=>assert.fail('Never unregister from a read operation')};
+ const args={api:browser,permissions:{contains:async()=>true},receipt};
+ for(const state of ['draft','revoked','needs-review']){
+   assert.deepEqual(await reviewedNativeRegistrationState({...args,receipt:{...receipt,state}}),{state});
+ }
+ assert.equal(reads,0);
+ assert.deepEqual(await reviewedNativeRegistrationState(args),{state:'not-registered'});
+ registrations=[plan.registration];
+ assert.deepEqual(await reviewedNativeRegistrationState(args),{state:'registered',digest:plan.digest});
+ const changed=await reviewNativeScript(bytes('// @description Same header version, different bytes'),origin);
+ registrations=[{...changed.registration,id:receipt.id}];
+ assert.deepEqual(await reviewedNativeRegistrationState(args),{state:'needs-review'});
+ assert.deepEqual(await reviewedNativeRegistrationState({...args,permissions:{contains:async()=>false}}),{state:'permission-required'});
+ assert.deepEqual(await reviewedNativeRegistrationState({...args,api:null}),{state:'unverified'});
+});

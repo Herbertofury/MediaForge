@@ -119,3 +119,24 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   if(installed.digest!==next.digest) throw Error('Updated browser registration could not be confirmed');
   return {id,digest:installed.digest,changed:true};
 }
+
+// An approval is not evidence of a live registration after an extension
+// upgrade or a browser-level disable. This read operation never activates,
+// edits, or removes a registration, including when the browser API is absent.
+export async function reviewedNativeRegistrationState({api,permissions,receipt}) {
+  if(receipt?.state==='draft' || receipt?.state==='revoked') return {state:receipt.state};
+  if(receipt?.state==='needs-review') return {state:'needs-review'};
+  if(receipt?.state!=='approved' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(receipt.id) ||
+      !/^[0-9a-f]{64}$/u.test(receipt.digest)) return {state:'needs-review'};
+  try {
+    const origin=scope(receipt.origin);
+    if(!await permissions.contains({origins:[origin+'/*']})) return {state:'permission-required'};
+    const entries=await api.getScripts({ids:[receipt.id]});
+    if(Array.isArray(entries)&&entries.length===0) return {state:'not-registered'};
+    const installed=await readSlot({getScripts:async()=>entries},receipt.id,origin);
+    if(installed.digest!==receipt.digest) return {state:'needs-review'};
+    return {state:'registered',digest:installed.digest};
+  } catch {
+    return {state:'unverified'};
+  }
+}

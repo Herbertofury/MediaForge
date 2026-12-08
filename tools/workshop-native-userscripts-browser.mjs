@@ -107,6 +107,29 @@ try{
  await positive();
  assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
  console.log('Native Workshop: reviewed update and exact rollback use a single registration; changed scope and stale versions are refused.');
+ // Approval survives a missing registration, but is not itself active.
+ // Explicit unregistration here exercises the cleared-registration state.
+ // It is not a browser package-upgrade test.
+ const receiptStates=async()=>control.evaluate(async ({scriptId,expectedDigest})=>{
+   const {reviewedNativeRegistrationState}=await import('/runner.mjs');
+   const receipt={id:scriptId,digest:expectedDigest,state:'approved',origin:'http://127.0.0.1'};
+   const rows=[receipt,{...receipt,state:'draft'},{...receipt,state:'revoked'},{...receipt,state:'needs-review'}];
+   const states=await Promise.all(rows.map(receipt=>reviewedNativeRegistrationState({
+     api:chrome.userScripts,permissions:chrome.permissions,receipt,
+   })));
+   return states.map(report=>report.state);
+ },{scriptId,expectedDigest});
+ assert.deepEqual(await receiptStates(),['registered','draft','revoked','needs-review']);
+ await control.evaluate(async id=>chrome.userScripts.unregister({ids:[id]}),scriptId);
+ assert.deepEqual(await receiptStates(),['not-registered','draft','revoked','needs-review']);
+ await negative(target);
+ await negative(excluded);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ await register(); // Explicit reactivation of exact previously reviewed bytes.
+ assert.deepEqual(await receiptStates(),['registered','draft','revoked','needs-review']);
+ await positive();
+ await negative(excluded);
+ console.log('Native Workshop: cleared browser registration stays inactive despite an approved receipt; explicit exact reactivation passes.');
  await control.evaluate(async id=>{
    const {deactivateReviewedNativeScript}=await import('/runner.mjs');
    await deactivateReviewedNativeScript(chrome.userScripts,id);
