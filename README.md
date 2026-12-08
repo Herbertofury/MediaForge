@@ -14,8 +14,9 @@ fragmented MP4 tracks are supported when the matching audio is unambiguous.
 The disk-backed split path accepts up to 128 MiB of input where browser
 temporary storage is available; the memory-only fallback remains 15 MiB.
 In-band HLS keeps its separate 512 MiB limit and can also save a complete MP4
-served as contiguous byte ranges in a single file. The origin must return exact
-partial responses and the same strong ETag for each range. No re-encoding,
+served as contiguous byte ranges in a single file. The origin may return
+one complete response of exactly the declared length, or exact partial
+responses with a consistent strong ETag. No re-encoding,
 extra host permission, preview fallback, or split byte-range tracks. For larger
 compatible clear streams,
 the separately published [native Windows tool](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.28)

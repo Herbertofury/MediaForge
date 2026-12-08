@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.33
+
+- Save the exact original MP4 when a compatible byte-range stream server returns the entire file instead of individual ranges. MediaForge reads that response just once and validates every declared fragment before offering the download. Partial responses still require a consistent strong ETag.
+
 ## 0.5.32
 
 - Save supported clear in-band HLS byte-range streams as the original MP4. A single contiguous source, verified range sizes and a stable strong ETag are required; a changed or incomplete source never produces a download.
