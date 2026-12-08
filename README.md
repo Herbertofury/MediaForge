@@ -162,7 +162,7 @@ No X API key, bearer token, scraping service, or remote conversion server is req
 
 The supplied Picviewer CE+ userscript already owns a strong image hover/view workflow. MediaForge GX detects its `#pv-float-bar-container` and appends only the missing `GX↓` and contextual `GIF` controls when the bridge is enabled. Picviewer's own controls are left intact.
 
-Without Picviewer, MediaForge GX supplies its own hover toolbar and fullscreen viewer with gallery navigation, wheel zoom, fit/1:1, rotate, flip, video controls, download, copy URL, and GIF export.
+Without Picviewer, MediaForge GX supplies its own hover toolbar and fullscreen viewer with gallery navigation, wheel zoom, fit/1:1, rotate, flip, video controls, download, copy URL, and GIF export. The viewer opens the selected item first and discovers the rest of the page gallery cooperatively, without resetting the open media.
 
 ## ZIP packaging
 
