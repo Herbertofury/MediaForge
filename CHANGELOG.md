@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.36
+
+- Save supported clear in-band AV1 MP4s without re-encoding. For supported playlists without a codec declaration, MediaForge checks the actual video and audio track descriptions before saving. It refuses unsupported types, contradictory declarations and unresolved quality ties rather than downloading a lower rendition. The H.264/AAC split-track path is unchanged.
+
 ## 0.5.35
 
 - Save a uniquely largest supported HLS rendition even when its playlist omits frame rate. The status reports that it is unknown instead of guessing. Equal-resolution choices with missing frame-rate information still stop rather than silently picking one.

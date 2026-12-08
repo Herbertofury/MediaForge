@@ -78,13 +78,20 @@
         const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
         const fps = a.get('FRAME-RATE');
         const bandwidth = a.get('BANDWIDTH') || '';
-        const codecs = a.get('CODECS') || '';
+        const declared = a.get('CODECS');
+        const avc=/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(declared||'');
+        const av1Token=/^av01\.[0-2]\.(?:0\d|1\d|2[0-3])[MH]\.(?:08|10|12)$/;
+        const codecs=(declared||'').split(',');
+        const av1=codecs.length===2&&codecs.includes('mp4a.40.2')&&codecs.some(x=>av1Token.test(x));
+        // The byte-copy route can verify in-band codec entries without asking
+        // the H.264/AAC split-track muxer to handle another format.
+        const trackProof=declared===undefined?'infer':av1?'av01':null;
         if (!size || (fps!==undefined&&(!/^\d{1,3}(\.\d{1,3})?$/.test(fps)||+fps<1||+fps>480)) ||
-            !/^[1-9]\d{0,9}$/.test(bandwidth) || !/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(codecs)) fail();
+            !/^[1-9]\d{0,9}$/.test(bandwidth) || (!avc&&(!trackProof||a.has('AUDIO')))) fail();
         const width = +size[1], height = +size[2];
         if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
         if (a.has('AUDIO') && !/^[a-z0-9_.-]{1,64}$/i.test(a.get('AUDIO'))) fail();
-        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth};
+        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth,trackProof};
         if (a.has('AUDIO')) current.audioGroup = a.get('AUDIO');
       } else if (!row.startsWith('#') && current) {
         const url = child(row, at);
@@ -101,7 +108,11 @@
     // choice, but don't invent a cadence or silently prefer an uncertain tie.
     if(top.length>1&&top.some(v=>v.fps===null))
       fail('The highest-resolution choices are tied and at least one has no reported frame rate. Nothing was saved.');
-    const choice = top.sort((a,b)=>b.fps-a.fps||b.bandwidth-a.bandwidth)[0];
+    const ranked=top.sort((a,b)=>b.fps-a.fps||b.bandwidth-a.bandwidth);
+    const choice=ranked[0];
+    if(ranked.some(other=>other.fps===choice.fps && (other!==choice&&
+      (other.trackProof!==choice.trackProof || other.trackProof==='infer'))))
+      fail('The highest-resolution choices use different or unreported codecs. Nothing was saved.');
     if (!choice.audioGroup) return choice;
     const entries = audioGroups.get(choice.audioGroup) || [];
     const defaults = entries.filter(x => x.preferred);
@@ -186,7 +197,7 @@
     return false;
   };
 
-  function checkPart(bytes, init, previousSequence = null, role = null) {
+  function checkPart(bytes, init, previousSequence = null, role = null, proof = null) {
     const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     function boxes(start,end,visitor) {
       for (let i=start; i<end;) {
@@ -204,6 +215,38 @@
     let pending = false, done = false, sequence = previousSequence;
     const kinds = new Set();
     let trackCount=0;
+    const formats=new Map();
+    function readTrack(start,end){
+      let kind, sample;
+      boxes(start,end,(type,a,b)=>{
+        if(type==='hdlr'&&b-a>=12){
+          if(proof&&kind!==undefined) fail();
+          kind=label(bytes,a+8);
+          kinds.add(kind);
+        }
+        if(proof&&type==='minf')boxes(a,b,(u,c,d)=>{
+          if(u==='stbl')boxes(c,d,(v,e,f)=>{
+            if(v!=='stsd')return;
+            if(sample||f-e<8||view.getUint32(e)!==0||view.getUint32(e+4)!==1)fail();
+            boxes(e+8,f,(codec,start,end)=>{
+              if(sample)fail();
+              const info=codec==='mp4a'?[28,'esds']:codec==='av01'?[78,'av1C']:
+                (codec==='avc1'||codec==='avc3')?[78,'avcC']:null;
+              if(!info||end-start<info[0])fail('The MP4 track format could not be verified. Nothing was saved.');
+              let config=false;
+              boxes(start+info[0],end,(name,x,y)=>{if(name===info[1]&&y-x>=4){if(config)fail();config=true;}});
+              if(!config)fail('The MP4 track format could not be verified. Nothing was saved.');
+              sample=codec;
+            });
+            if(!sample)fail();
+          });
+        });
+      });
+      if(proof){
+        if(!kind||!sample||formats.has(kind))fail('The MP4 track format could not be verified. Nothing was saved.');
+        formats.set(kind,sample);
+      }
+    }
     boxes(0,bytes.length,(type,start,end) => {
       if (type === 'pssh') fail('Protected streams are not supported.');
       if (init) {
@@ -214,9 +257,7 @@
             if (t==='trak') {
               trackCount++;
               boxes(a,b,(u,c,d) => {
-                if (u==='mdia') boxes(c,d,(v,e,f) => {
-                  if (v==='hdlr' && f-e>=12) kinds.add(label(bytes,e+8));
-                });
+                if (u==='mdia') readTrack(c,d);
               });
             }
           });
@@ -245,10 +286,13 @@
     });
     const validInit = role ? trackCount===1 && kinds.size===1 && kinds.has(role) : kinds.has('vide') && kinds.has('soun');
     if (!done || (init ? !validInit : pending)) fail();
+    if(init&&proof&&(trackCount!==2||formats.size!==2||formats.get('soun')!=='mp4a'||
+        !(proof==='infer'?['av01','avc1','avc3'].includes(formats.get('vide')):formats.get('vide')===proof)))
+      fail('The MP4 track format does not match a supported clear stream. Nothing was saved.');
     return sequence;
   }
 
-  async function verifyWhole(reader, plan, write, progress, signal) {
+  async function verifyWhole(reader, plan, write, progress, signal, proof) {
     const ends=[plan.initRange.end,...plan.ranges.map(span=>span.end)];
     let part=0, filled=0, sequence=null, bytes=new Uint8Array(ends[0]);
     try {
@@ -263,7 +307,7 @@
           offset+=n;
           filled+=n;
           if(filled===bytes.length){
-            sequence=checkPart(bytes,part===0,sequence);
+            sequence=checkPart(bytes,part===0,sequence,null,proof);
             await write(bytes);
             signal.throwIfAborted();
             if(part)progress(part,plan.ranges.length);
@@ -446,11 +490,11 @@
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at,true);
       const representation=plan.initRange ? {length:plan.rangeLength,etag:null} : null;
       if(representation&&representation.length>cap) fail('The byte-range stream exceeds the save limit. Nothing was saved.');
-      const whole=representation ? reader=>verifyWhole(reader,plan,write,progress,controller.signal) : undefined;
+      const whole=representation ? reader=>verifyWhole(reader,plan,write,progress,controller.signal,choice?.trackProof) : undefined;
       const init = await load(plan.init,META,plan.initRange,representation,whole);
       const quality=choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null;
       if (!(init instanceof Uint8Array)) return {...init,quality};
-      checkPart(init,true);
+      checkPart(init,true,null,null,choice?.trackProof);
       await write(init);
       let size = init.length, done = 0, sequence = null;
       for (const segment of plan.segments) {
