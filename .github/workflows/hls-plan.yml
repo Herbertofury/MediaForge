@@ -37,3 +37,35 @@ jobs:
             PYTHONDONTWRITEBYTECODE=1 python3 tools/hls-plan/compare_split_hls_fixture.py \
               tools/hls-plan/target/release/mediaforge-hls-plan "$(command -v ffmpeg)" "$RUNNER_TEMP" --mode "$mode"
           done
+      - name: Build and smoke-test native Windows portable ZIP
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '-C target-feature=+crt-static'
+        run: |
+          cargo build --locked --release --all-features --target x86_64-pc-windows-msvc --manifest-path tools/hls-plan/Cargo.toml
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $source = git rev-parse HEAD
+          python tools/hls-plan/package_native_windows.py tools/hls-plan/target/x86_64-pc-windows-msvc/release/mediaforge-hls-plan.exe artifacts/native-cli $source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zip = @(Get-ChildItem -LiteralPath artifacts/native-cli -Filter '*.zip' -File)
+          if ($zip.Count -ne 1) { throw 'Expected one portable ZIP' }
+          $root = Join-Path $env:RUNNER_TEMP 'mfgx-native-readback'
+          Expand-Archive -LiteralPath $zip[0].FullName -DestinationPath $root
+          $exe = Join-Path $root 'mediaforge-hls-plan.exe'
+          $receipt = Get-Content -LiteralPath (Join-Path $root 'BUILD-RECEIPT.json') -Raw | ConvertFrom-Json
+          $cap = & $exe --capabilities | ConvertFrom-Json
+          if ($LASTEXITCODE -or !$cap.fetch -or $cap.version -ne $receipt.capabilities.version -or $receipt.source_commit -ne $source) { throw 'Portable executable did not match its receipt' }
+          $master = @(
+            '#EXTM3U'
+            '#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=120,CODECS="avc1.42e01e,mp4a.40.2"'
+            'selected.m3u8'
+          ) -join [char]10
+          $plan = $master | & $exe | ConvertFrom-Json
+          if ($LASTEXITCODE -or $plan.kind -ne 'hls_plan' -or $plan.width -ne 1280 -or $plan.height -ne 720 -or $plan.fps -ne 120) { throw 'Extracted portable CLI could not plan a fixture' }
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: runner.os == 'Windows'
+        with:
+          name: MediaForge-native-Windows-candidate
+          path: artifacts/native-cli/
+          if-no-files-found: error

@@ -333,6 +333,71 @@ fn is_audio_codec(raw: &str) -> bool {
     )
 }
 
+fn command_options() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
+    [
+        ("help", ""),
+        ("version", ""),
+        ("capabilities", ""),
+        ("inspect-media", "< MEDIA.m3u8"),
+        ("inspect-dash", "< MANIFEST.mpd"),
+        ("assemble-ts", "DIRECTORY OUTPUT.ts < MEDIA.m3u8"),
+    ]
+    .iter()
+    .chain(
+        [
+            ("fetch-clear-ts", "OUTPUT.ts < AUTHORIZED_URL"),
+            ("fetch-clear-fmp4", "OUTPUT.mp4 < AUTHORIZED_URL"),
+            (
+                "fetch-clear-mp4",
+                "ABSOLUTE_FFMPEG OUTPUT.mp4 < AUTHORIZED_URL",
+            ),
+            (
+                "fetch-clear-fmp4-mp4",
+                "ABSOLUTE_FFMPEG OUTPUT.mp4 < AUTHORIZED_URL",
+            ),
+            (
+                "fetch-clear-dash",
+                "ABSOLUTE_FFMPEG OUTPUT.mp4 < AUTHORIZED_URL",
+            ),
+        ]
+        .iter()
+        .filter(|_| cfg!(feature = "fetch")),
+    )
+}
+
+fn help_text() -> String {
+    use std::fmt::Write;
+    let mut help = String::from(
+        "Usage: mediaforge-hls-plan [OPTION] [ARGUMENTS]\n\n\
+         Without an option, read a local HLS master playlist and print its selected rendition.\n\n\
+         Options:\n",
+    );
+    for (name, args) in command_options() {
+        let _ = writeln!(help, "  --{name} {args}");
+    }
+    if cfg!(feature = "fetch") {
+        help.push_str(
+            "\nFetch modes read one authorized clear playlist URL from stdin and do not use browser credentials.\n\
+             Modes requiring FFmpeg copy verified local tracks without re-encoding.\n",
+        );
+    } else {
+        help.push_str("\nThis build has no network acquisition support.\n");
+    }
+    help
+}
+
+fn capability_report() -> String {
+    let commands = command_options()
+        .map(|(name, _)| format!("\"{name}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{{\"schema\":1,\"kind\":\"capabilities\",\"version\":\"{}\",\"fetch\":{},\"commands\":[{commands}]}}",
+        env!("CARGO_PKG_VERSION"),
+        cfg!(feature = "fetch")
+    )
+}
+
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
     enum Mode {
@@ -353,6 +418,18 @@ fn main() -> ExitCode {
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
         (None, None, None, None) => Mode::Plan,
+        (Some(flag), None, None, None) if flag == "--help" || flag == "-h" => {
+            print!("{}", help_text());
+            return ExitCode::SUCCESS;
+        }
+        (Some(flag), None, None, None) if flag == "--version" || flag == "-V" => {
+            println!("mediaforge-hls-plan {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+        (Some(flag), None, None, None) if flag == "--capabilities" => {
+            println!("{}", capability_report());
+            return ExitCode::SUCCESS;
+        }
         (Some(flag), None, None, None) if flag == "--inspect-dash" => Mode::DashInspect,
         #[cfg(feature = "fetch")]
         (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-dash" => {
@@ -380,9 +457,7 @@ fn main() -> ExitCode {
             Mode::Assemble(root.into(), output.into())
         }
         _ => {
-            eprintln!(
-                "Usage: mediaforge-hls-plan [--inspect-media | --inspect-dash | --assemble-ts DIRECTORY OUTPUT.ts] < local playlist"
-            );
+            eprint!("{}", help_text());
             return ExitCode::from(2);
         }
     };

@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.28
+- Add a separately downloadable Windows x64 preview of the optional Rust media tool. It runs from the extracted ZIP without Cargo or the Visual C++ redistributable. The package includes notices, a build receipt and checksums. FFmpeg is not bundled or required for the direct download modes.
+- Add immediate CLI help, version and machine-readable capabilities. No browser integration or permission change.
+
 ## 0.5.27
 - The native clear HLS and DASH tool rejects repeated, skipped or out-of-order MP4 fragments before saving. Supported split DASH also validates the role of each audio and video initialization; valid streams keep their existing bytes and timing.
 
