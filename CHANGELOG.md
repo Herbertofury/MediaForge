@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.19
+
+- Save supported clear HLS directly from the sidebar as a complete MP4, without re-encoding or sending cookies. Ranked variants choose picture detail and frame rate before bitrate. Shows checked fragments and waits for a verified browser save.
+- First browser support is intentionally bounded: same-origin on-demand H.264/AAC fragmented MP4 with in-band audio, up to 64 MiB. Protected, redirected, refused or incomplete transfers stop without fallback. The standalone helper remains separate.
+
 ## 0.5.18
 
 - Keep HLS playlists, DASH manifests and individual fragmented MP4 segments out of direct downloads, ZIP exports and GIF conversion. Show that they are stream metadata or partial media instead of reporting a misleading saved file.

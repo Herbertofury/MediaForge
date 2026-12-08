@@ -313,9 +313,15 @@ function createMediaCard(rec) {
   if(rec.streamingPage)addChip('STREAM PAGE','stream');
   const url=document.createElement('div');url.className='media-url';url.textContent=displayUrl(rec.url);url.title=rec.url;
   const actions=document.createElement('div');actions.className='card-actions';
-  const dl=button(rec.nonDownloadable?'Stream':'Download','download','download');
+  const canStream=canSaveStream(rec);
+  const dl=button(canStream?'Save stream MP4':rec.nonDownloadable?'Stream':'Download',canStream?'stream':'download','download');
   const save=button('Save as…','save');
-  if(rec.nonDownloadable){dl.disabled=true;dl.title=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';save.disabled=true;save.title=dl.title;}
+  if(rec.nonDownloadable){
+    const explanation=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';
+    dl.disabled=!canStream;
+    dl.title=canStream?'Save clear HLS with in-band audio, up to 64 MiB. Keep the sidebar open.':explanation;
+    save.disabled=true;save.title=explanation;
+  }
   actions.append(dl,save);
   if(!rec.streamingPage)actions.append(button('View','view'));
   actions.append(button('Copy','copy'),button(rec.streamingPage?'Open page':'Open','open'));
@@ -376,6 +382,88 @@ async function downloadOne(rec, saveAs=false) {
   return sendRuntime({type:'mfgx:download',record:rec,saveAs});
 }
 
+const streamReceipt=$('#streamReceipt'), streamStatus=$('#streamStatus'), stopStream=$('#stopStream');
+let activeStream=null;
+
+function canSaveStream(rec,page=pageState?.page?.url){
+  if(rec.adaptiveKind!=='HLS' || !page || !globalThis.MediaForgeClearHls) return false;
+  try { globalThis.MediaForgeClearHls.source(rec.url,page); return true; } catch (_) { return false; }
+}
+function streamMessage(text,cancellable){
+  if(!streamReceipt)return;
+  streamReceipt.hidden=false;
+  streamStatus.textContent=text;
+  stopStream.hidden=!cancellable;
+}
+function savedStream(id,expectedBytes){
+  if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
+  return new Promise((resolve,reject)=>{
+    let timer,settled=false;
+    const finish=(message)=>{
+      if(settled)return;
+      settled=true;
+      clearTimeout(timer);
+      chrome.downloads.onChanged.removeListener(change);
+      if(message)reject(new Error(message));else resolve();
+    };
+    const inspect=()=>chrome.downloads.search({id}).then(([item])=>{
+      if(settled)return;
+      if(!item||item.id!==id)finish('The browser did not retain the download. Check Downloads before retrying.');
+      else if(item.state==='complete')finish(item.exists!==false&&item.fileSize===expectedBytes?'':'The browser could not verify the complete MP4 file.');
+      else if(item.state==='interrupted')finish('The browser interrupted the download. No complete save was verified.');
+    },()=>finish('Check browser Downloads for the result before retrying.'));
+    const change=event=>{if(event.id===id&&event.state?.current)inspect();};
+    chrome.downloads.onChanged.addListener(change);
+    // Do not retry an uncertain browser save; the original may still complete.
+    timer=setTimeout(()=>finish('Check browser Downloads for the result before retrying.'),120000);
+    inspect();
+  });
+}
+stopStream?.addEventListener('click',()=>activeStream?.abort());
+
+async function saveStream(rec){
+  const page=pageState?.page?.url;
+  const tabId=activeTabId;
+  if(activeStream)return {ok:false,error:'Another stream is already being saved.'};
+  if(!canSaveStream(rec,page))return {ok:false,error:'Open the page that owns this playlist.'};
+  const controller=new AbortController();
+  activeStream=controller;
+  const samePage=async()=>{
+    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+    return tab?.id===tabId && tab.url===page;
+  };
+  let temporaryUrl, handedOff=false;
+  try{
+    if(!await samePage())throw new Error('The source tab changed. Open it and try again.');
+    streamMessage('Checking the clear HLS playlist.',true);
+    const result=await globalThis.MediaForgeClearHls.assemble(rec.url,page,{
+      signal:controller.signal,
+      progress:(done,total)=>streamMessage('Verified '+done+' of '+total+' fragments.',true),
+    });
+    controller.signal.throwIfAborted();
+    if(!await samePage())throw new Error('The source tab changed. Nothing was saved.');
+    controller.signal.throwIfAborted();
+    streamMessage('Waiting for the browser to finish saving the MP4.',false);
+    temporaryUrl=URL.createObjectURL(result.blob);
+    const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
+    const id=await chrome.downloads.download({url:temporaryUrl,filename:'MediaForge GX/Stream-'+(stem||'video')+'.mp4',
+      saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
+    handedOff=true;
+    await savedStream(id,result.blob.size);
+    const q=result.quality;
+    streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+' at '+q.fps+' fps.':'.'),false);
+    return {ok:true};
+  }catch(error){
+    const message=controller.signal.aborted&&!handedOff?'Stream canceled. Nothing was saved.':
+      (error instanceof TypeError&&!handedOff?'The stream could not be read. No alternate source was used.':String(error?.message||'Stream could not be saved.'));
+    streamMessage(message,false);
+    return {ok:false,error:message};
+  }finally{
+    if(temporaryUrl)URL.revokeObjectURL(temporaryUrl);
+    activeStream=null;
+  }
+}
+
 list.addEventListener('change',(event)=>{
   const input=event.target.closest('input[data-select]'); if(!input)return;
   if(input.checked)selected.add(input.dataset.select);else selected.delete(input.dataset.select);
@@ -389,6 +477,7 @@ list.addEventListener('click',async(event)=>{
   if(!action&&event.target.closest('.thumb'))action='view'; if(!action)return;
   const btn=event.target.closest('button');btn?.classList.add('busy');
   let r={ok:false};
+  if(action==='stream'&&event.isTrusted)r=await saveStream(rec);
   if(action==='download')r=await downloadOne(rec,false);
   if(action==='save')r=await downloadOne(rec,true);
   if(action==='gif'||action==='gif-clip')r=await sendRuntime({type:'mfgx:convertGif',record:rec,options:{fps:settings.gifFps,maxWidth:settings.gifMaxWidth,quality:settings.gifQuality,sourceTabId:activeTabId,reviewRange:action==='gif-clip'}});
@@ -509,7 +598,7 @@ async function mapLimit(items,limit,fn) {
 }
 
 async function probeAllMetadata(source,gen) {
-  const candidates=source.filter(r=>r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||(isImage(r)&&(!Number(r.width)||!Number(r.height)))));
+  const candidates=source.filter(r=>!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||(isImage(r)&&(!Number(r.width)||!Number(r.height)))));
   // Preserve complete probing, but put likely user-content first so meaningful
   // media reaches accurate size/resolution state before page chrome and junk.
   candidates.sort((a,b)=>(Number(Boolean(b._class?.likelyContent))-Number(Boolean(a._class?.likelyContent))) || ((Number(b._class?.score)||0)-(Number(a._class?.score)||0)));
