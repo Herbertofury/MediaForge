@@ -311,6 +311,200 @@ fn direct_agent() -> ureq::Agent {
         .into()
 }
 
+pub(super) fn download_split_fmp4(
+    raw: &[u8],
+    ffmpeg: &Path,
+    output: &Path,
+) -> Result<Saved, &'static str> {
+    if !ffmpeg.is_absolute() || !ffmpeg.is_file() {
+        return Err("explicit_ffmpeg_binary_required");
+    }
+    if output.extension().and_then(|s| s.to_str()) != Some("mp4") {
+        return Err("wrong_output_container");
+    }
+    if fs::symlink_metadata(output).is_ok() {
+        return Err("output_already_exists");
+    }
+    let url = input_url(raw)?;
+    let agent = direct_agent();
+    let timer = Instant::now();
+    let master = plan(&manifest(&agent, &url)?)?;
+    if !matches!(master.audio, Audio::Separate(_)) {
+        return Err("unambiguous_separate_audio_required");
+    }
+    let video_url = child(&url, &master.uri)?;
+    let audio_url = child(
+        &url,
+        master.audio_uri.as_deref().ok_or("audio_group_missing")?,
+    )?;
+    let mut starts = Vec::new();
+    let mut payloads = Vec::new();
+    let mut playlists = Vec::new();
+    let mut unique = std::collections::HashSet::new();
+    for (stream, role, at) in [(0, "video", video_url), (1, "audio", audio_url)] {
+        let (media, segments) = segment_urls(&agent, &at)?;
+        let init_url = child(
+            &at,
+            media
+                .init_uri
+                .as_deref()
+                .ok_or("unexpected_segment_container")?,
+        )?;
+        let init = format!("{role}-init.mp4");
+        if !unique.insert(init_url.clone()) {
+            return Err("duplicate_media_resource");
+        }
+        starts.push((stream, init.clone(), init_url, true));
+        let max = *media
+            .segment_durations_ms
+            .iter()
+            .max()
+            .ok_or("invalid_segment")?;
+        if max > 120_000 || media.duration_ms > 1_800_000 {
+            return Err("playlist_duration_limit_exceeded");
+        }
+        let mut hls = format!(
+            "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:{}\n#EXT-X-MEDIA-SEQUENCE:{}\n#EXT-X-MAP:URI=\"{init}\"\n",
+            max.div_ceil(1000),
+            media.sequence,
+        );
+        for (n, (url, d)) in segments
+            .into_iter()
+            .zip(media.segment_durations_ms)
+            .enumerate()
+        {
+            if !unique.insert(url.clone()) {
+                return Err("duplicate_media_resource");
+            }
+            // Only trusted generated names and reviewed integers reach FFmpeg.
+            let name = format!("{role}-{n:05}.m4s");
+            hls.push_str(&format!("#EXTINF:{}.{:03},\n{name}\n", d / 1000, d % 1000));
+            payloads.push((stream, name, url, false));
+        }
+        hls.push_str("#EXT-X-ENDLIST\n");
+        playlists.push((format!("{role}.m3u8"), hls));
+    }
+    let segments = payloads.len();
+    if segments + starts.len() > MAX_SEGMENTS {
+        return Err("segment_limit_exceeded");
+    }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = fs::canonicalize(parent).map_err(|_| "invalid_output_directory")?;
+    let root = parent.join(format!(".mediaforge-http-{}", std::process::id()));
+    fs::create_dir(&root).map_err(|_| "unable_to_create_staging_directory")?;
+    let mut stage = Staging {
+        root,
+        names: Vec::with_capacity(segments + 6),
+    };
+    let mut total = 0u64;
+    let mut sequence = [None, None];
+    for (track, name, url, init) in starts.into_iter().chain(payloads) {
+        let left = JOB_LIMIT
+            .checked_sub(timer.elapsed())
+            .ok_or("job_deadline_exceeded")?;
+        let limit = if init {
+            iso_fragments::MAX_META
+        } else {
+            MAX_SEGMENT
+        };
+        let (mut body, len) = open(
+            &agent,
+            &url,
+            left.min(Duration::from_secs(8)),
+            limit.min(MAX_TOTAL - total),
+        )?;
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(stage.root.join(&name))
+            .map_err(|_| "unable_to_create_segment_file")?;
+        stage.names.push(name);
+        if io::copy(&mut body.as_reader().take(len + 1), &mut file)
+            .map_err(|_| "segment_transfer_incomplete")?
+            != len
+        {
+            return Err("segment_transfer_incomplete");
+        }
+        iso_fragments::check_part(&mut file, 0, len, init)?;
+        if init {
+            iso_fragments::check_role(
+                &mut file,
+                len,
+                if track == 0 { *b"vide" } else { *b"soun" },
+            )?;
+        } else {
+            iso_fragments::check_sequence(&mut file, len, &mut sequence[track])?;
+        }
+        total += len;
+    }
+    const MANIFEST: &str = "selected.m3u8";
+    playlists.push((MANIFEST.to_owned(), concat!(
+        "#EXTM3U\n#EXT-X-VERSION:7\n",
+        "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Selected\",DEFAULT=YES,AUTOSELECT=YES,URI=\"audio.m3u8\"\n",
+        "#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"audio\"\nvideo.m3u8\n",
+    ).to_owned()));
+    for (name, contents) in playlists {
+        stage.names.push(name.clone());
+        fs::write(stage.root.join(name), contents).map_err(|_| "unable_to_write_local_hls")?;
+    }
+    const MP4: &str = "selected.mp4";
+    stage.names.push(MP4.to_owned());
+    let process = Command::new(ffmpeg)
+        .current_dir(&stage.root)
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-xerror",
+            "-n",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "hls",
+            "-i",
+            MANIFEST,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-f",
+            "mp4",
+            MP4,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "cannot_start_ffmpeg")?;
+    wait_for_mux(process, timer)?;
+    let path = stage.root.join(MP4);
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&path)
+        .map_err(|_| "mux_output_missing")?;
+    let bytes = file.metadata().map_err(|_| "mux_output_missing")?.len();
+    if bytes == 0 || bytes > MAX_TOTAL {
+        return Err("unverified_mux_size");
+    }
+    file.sync_all().map_err(|_| "output_write_failed")?;
+    drop(file);
+    publish(&path, output)?;
+    Ok(Saved {
+        width: master.width,
+        height: master.height,
+        fps: master.fps,
+        bytes,
+        segments,
+    })
+}
+
 pub(super) fn download_dash(
     raw: &[u8],
     ffmpeg: &Path,
