@@ -39,6 +39,8 @@ jobs:
             fi
           done
       - run: npx playwright install --with-deps chromium
+      - name: Verify Chromium native userscripts consent on a disposable fixture
+        run: MFGX_TEMP_ROOT="$(mktemp -d)" node tools/workshop-native-userscripts-browser.mjs
       - run: node tools/zip-worker-browser.mjs
       - run: node tools/gif-recovery-browser.cjs
       - run: node tools/creator-selection-browser.cjs
