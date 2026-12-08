@@ -123,11 +123,12 @@ const {chromium}=require('playwright');
     const dashFixture=path.join(temp,'owned-dash');
     await fs.mkdir(dashFixture);
     const py=process.env.MFGX_PYTHON||(process.platform==='win32'?'python':'python3');
-    execFileSync(py,['-B','-c','import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from compare_dash_fixture import build; build(Path(sys.argv[2]))',
+    execFileSync(py,['-B','-c','import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from compare_dash_fixture import build, shared_templates; root=Path(sys.argv[2]); build(root); shared_templates(root)',
       path.join(__dirname,'hls-plan'),dashFixture],{timeout:50000});
     for(const name of await fs.readdir(dashFixture))if(/\.m4s$/.test(name))data.set('/'+name,await fs.readFile(path.join(dashFixture,name)));
     const dashOriginal=await fs.readFile(path.join(dashFixture,'crowded.mpd'));
     data.set('/dash-original.mpd',dashOriginal);
+    data.set('/dash-shared.mpd',await fs.readFile(path.join(dashFixture,'shared.mpd')));
     data.set('/dash-protected.mpd',Buffer.from(dashOriginal.toString().replace('</AdaptationSet>','<ContentProtection/></AdaptationSet>')));
     const timeFixture=path.join(temp,'owned-dash-time');
     await fs.mkdir(timeFixture);
@@ -397,7 +398,7 @@ const {chromium}=require('playwright');
       {cwd:dashFixture,timeout:30000});
     const dashProof={};
     const dashHashes=[];
-    for(const key of ['dash-original','dash-time','dash-protected']){
+    for(const key of ['dash-original','dash-time','dash-shared','dash-protected']){
       await source.goto(origin+'/page-'+key);
       await source.bringToFront();
       const action=panel.locator('.media-card').filter({hasText:key+'.mpd'}).getByRole('button',{name:'Save stream MP4',exact:true});
@@ -441,7 +442,7 @@ const {chromium}=require('playwright');
       dashHashes.push(digest.digest('hex'));
       dashProof[key]={frames:video.length,pcmBytes:audio.length,sourceRequests:paths.length};
     }
-    assert.equal(dashHashes.length,2);assert.equal(dashHashes[0],dashHashes[1]);
+    assert.equal(dashHashes.length,3);assert.equal(new Set(dashHashes).size,1);
     const retryProof={};
     for(const [name,count,saves] of [['once',2,true],['always',2,false],['after',1,false]]){
       const key='retry-'+name;

@@ -144,7 +144,13 @@ fn path(template: &str, id: &str, media_index: Option<(u64, u64)>) -> Result<Str
     Ok(out)
 }
 
-fn read_track(node: Node<'_, '_>, id: &str, is_video: bool, duration: u64) -> Result<Track> {
+fn read_track(
+    node: Node<'_, '_>,
+    template: Node<'_, '_>,
+    id: &str,
+    is_video: bool,
+    duration: u64,
+) -> Result<Track> {
     let expected = if is_video { "video/mp4" } else { "audio/mp4" };
     if node.attribute("mimeType") != Some(expected) {
         return Err("unsupported_dash_codec");
@@ -186,7 +192,6 @@ fn read_track(node: Node<'_, '_>, id: &str, is_video: bool, duration: u64) -> Re
         sampling = number(node.attribute("audioSamplingRate"), 8000, 192000)?;
     }
     let bandwidth = number(node.attribute("bandwidth"), 1, 10_000_000_000)?;
-    let template = one(node, "SegmentTemplate")?;
     let scale = number(
         template.attribute("timescale").or(Some("1")),
         1,
@@ -331,7 +336,7 @@ pub(super) fn plan(raw: &[u8]) -> Result<Plan> {
                     "Period" | "ProgramInformation" | "ServiceDescription"
                 )
                 | (Some("Period"), "AdaptationSet")
-                | (Some("AdaptationSet"), "Representation")
+                | (Some("AdaptationSet"), "Representation" | "SegmentTemplate")
                 | (
                     Some("Representation"),
                     "SegmentTemplate" | "AudioChannelConfiguration"
@@ -375,6 +380,11 @@ pub(super) fn plan(raw: &[u8]) -> Result<Plan> {
             Some("audio") => false,
             _ => return Err("unsupported_dash_track"),
         };
+        let mut shared_templates = named(set, "SegmentTemplate");
+        let shared = shared_templates.next();
+        if shared_templates.next().is_some() {
+            return Err("unsupported_dash_structure");
+        }
         let mut reps = named(set, "Representation").peekable();
         if reps.peek().is_none() {
             return Err("missing_dash_representation");
@@ -392,7 +402,17 @@ pub(super) fn plan(raw: &[u8]) -> Result<Plan> {
             if ids.len() >= 24 || !ids.insert(id) {
                 return Err("invalid_dash_representation");
             }
-            let track = read_track(rep, id, is_video, duration)?;
+            let template = if let Some(template) = shared {
+                // A complete shared template has no local override. Do not
+                // guess at layered attributes or timeline inheritance.
+                if named(rep, "SegmentTemplate").next().is_some() {
+                    return Err("unsupported_dash_template_inheritance");
+                }
+                template
+            } else {
+                one(rep, "SegmentTemplate")?
+            };
+            let track = read_track(rep, template, id, is_video, duration)?;
             for asset in std::iter::once(&track.init).chain(&track.media) {
                 if !assets.insert(asset.clone()) {
                     return Err("duplicate_dash_resource");
@@ -480,6 +500,52 @@ mod tests {
                 plan(time_mpd.replace("$Time$", bad).as_bytes()).is_err(),
                 "{bad}"
             );
+        }
+    }
+
+    #[test]
+    fn complete_adaptation_template_is_shared_without_inherited_overrides() {
+        let split_start = MPD.find("<SegmentTemplate").unwrap();
+        let split_end = MPD[split_start..].find("</SegmentTemplate>").unwrap()
+            + split_start
+            + "</SegmentTemplate>".len();
+        let shared = &MPD[split_start..split_end];
+        let low_start = MPD[split_end..].find("<SegmentTemplate").unwrap() + split_end;
+        let low_end = MPD[low_start..].find("</SegmentTemplate>").unwrap()
+            + low_start
+            + "</SegmentTemplate>".len();
+        let inherited = format!(
+            "{}{}{}",
+            MPD[..split_start].replace(
+                r#"<AdaptationSet contentType="video">"#,
+                &format!(r#"<AdaptationSet contentType="video">{shared}"#),
+            ),
+            &MPD[split_end..low_start],
+            &MPD[low_end..],
+        );
+        let result = plan(inherited.as_bytes()).unwrap();
+        assert_eq!(result.video.init, "init-hi.mp4");
+        assert_eq!(result.video.media, ["v-hi-00008.m4s", "v-hi-00009.m4s"]);
+        assert_eq!(result.audio.media, ["a-1.m4s", "a-2.m4s", "a-3.m4s"]);
+        for bad in [
+            inherited.replacen(shared, &format!("{shared}{shared}"), 1),
+            inherited.replacen(
+                "</Representation>",
+                &format!("{shared}</Representation>"),
+                1,
+            ),
+            inherited.replacen(
+                shared,
+                &shared.replace("init-$RepresentationID$", "init"),
+                1,
+            ),
+            inherited.replacen(
+                shared,
+                &shared.replace("init-$RepresentationID$", "https://else.invalid/init"),
+                1,
+            ),
+        ] {
+            assert!(plan(bad.as_bytes()).is_err());
         }
     }
 

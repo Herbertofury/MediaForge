@@ -65,6 +65,22 @@ def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2,
     return best.attrib['id'], preview.attrib['id'], sound.attrib['id']
 
 
+def shared_templates(root):
+    """Move only identical FFmpeg templates to a shared AdaptationSet."""
+    mpd = ET.parse(root / 'crowded.mpd')
+    for group in mpd.findall('.//{*}AdaptationSet'):
+        tracks = group.findall('{*}Representation')
+        assert tracks
+        templates = [track.find('{*}SegmentTemplate') for track in tracks]
+        facts = [[(element.tag, element.attrib) for element in template.iter()]
+                 for template in templates]
+        assert all(fact == facts[0] for fact in facts), facts
+        for track, template in zip(tracks, templates):
+            track.remove(template)
+        group.insert(0, templates[0])
+    mpd.write(root / 'shared.mpd', encoding='utf-8', xml_declaration=True)
+
+
 def recompose(root, high, audio):
     # Prototype serializer for the proposed safe product boundary: only reviewed
     # scalar metadata is retained, and every template comes from our own code.

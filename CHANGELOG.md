@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.43
+
+- Save supported clear DASH presentations whose tracks share a complete segment template. Existing per-track templates still work, and unclear overrides are refused without changing quality or saving a partial file.
+
 ## 0.5.42
 
 - Retry one short-lived server failure on the same original HLS or DASH media segment without substituting a lower-quality version. Access denials, server back-off, interrupted bodies, and byte-range responses are not retried. A persistently broken stream still saves nothing.
