@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.46
+
+- Keep download buttons and keyboard focus in place while a gallery updates file sizes or dimensions. Preserve the already visible results instead of rebuilding the entire gallery on each update.
+- Commons photos use available Wikimedia thumbnails and do not fetch the full upload just to populate file dimensions.
+
 ## 0.5.45
 
 - Do not mistake Wikimedia Commons file-description pages and map links for original media. The actual uploaded file remains separately downloadable.
