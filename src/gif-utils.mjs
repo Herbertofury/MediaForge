@@ -77,7 +77,12 @@ export async function completeGifVideoBlob(response) {
     if(/^\d+$/.test(length||''))expected=BigInt(length);
   }
   const blob=await response.blob();
-  if(!blob.size)throw new Error('The source video was empty.');
-  if(expected!==null&&BigInt(blob.size)!==expected)throw new Error('The video length did not match the server’s complete response.');
+  if(!blob.size||(expected!==null&&BigInt(blob.size)!==expected)){
+    const error=new Error(!blob.size?'The source video was empty.':'The video length did not match the server’s complete response.');
+    // The server promised a complete representation, but its body ended
+    // early. Retry the same rendition once before settling for lower quality.
+    error.retryableSource=expected!==null&&BigInt(blob.size)<expected;
+    throw error;
+  }
   return blob;
 }

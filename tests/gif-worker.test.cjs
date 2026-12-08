@@ -15,12 +15,41 @@ async function worker(state='complete',duration=.1,captureFailure=false,changing
  let finish;const done=new Promise(resolve=>finish=resolve);let count=0;const closeTimers=[];
  const context={...quantize,...utils,GIFEncoder,document:{getElementById:id=>elements[id]},location:{hash:'#gif-fixture'},Blob,performance,Uint8Array,
  MediaForgeX:fault?{gifSourceCandidates:()=>[primary,alternate]}:undefined,
- fetch:async url=>{reads.push(url);if(fault==='denied')return {ok:false,status:403};if(fault==='temporary'&&reads.length===1)return {ok:false,status:503};if(fault==='limited')return {ok:false,status:429};return {ok:true,blob:async()=>new Blob(['source fixture'])};},
+ fetch:async url=>{
+  reads.push(url);
+  if(fault==='denied')return {ok:false,status:403};
+  if(fault==='temporary'&&reads.length===1)return {ok:false,status:503};
+  if(fault==='limited')return {ok:false,status:429};
+  if(fault==='all-short'||(url===primary&&(fault==='short-always'||(fault==='short-once'&&reads.length===1)))){
+   return new Response('short',{headers:{'Content-Type':'video/mp4','Content-Length':'14'}});
+  }
+  return {ok:true,blob:async()=>new Blob(['source fixture'])};
+ },
  URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:(fn,ms)=>{if(ms===500)queueMicrotask(fn);if(ms===5000||ms===7000)closeTimers.push(ms);return 0;},clearTimeout(){},scheduler:{yield:async()=>{}},
  chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps:5,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
  vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import .*;\n/gm,''),context);
  await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls,closeTimers};
 }
+test('GIF retries a truncated best-quality transfer before falling back',async()=>{
+ const r=await worker('complete',.1,false,false,'short-once');
+ assert.deepEqual(r.reads,Array(2).fill('https://fixture.test/video'));
+ assert.equal(r.messages.find(m=>m.type==='mfgx:gifDone').ok,true);
+ assert.equal(r.downloadCalls,1);
+});
+test('GIF falls back after one repeat truncation and saves only the validated output',async()=>{
+ const r=await worker('complete',.1,false,false,'short-always');
+ assert.deepEqual(r.reads,['https://fixture.test/video','https://fixture.test/video','https://fixture.test/backup']);
+ assert.equal(r.messages.find(m=>m.type==='mfgx:gifDone').ok,true);
+ assert.equal(r.downloadCalls,1);
+});
+test('GIF reports exhausted truncated renditions without saving a partial result',async()=>{
+ const r=await worker('complete',.1,false,false,'all-short');
+ assert.deepEqual(r.reads,['https://fixture.test/video','https://fixture.test/video','https://fixture.test/backup','https://fixture.test/backup']);
+ assert.equal(r.messages.find(m=>m.type==='mfgx:gifDone').ok,false);
+ assert.match(r.elements.status.textContent,/video length did not match/);
+ assert.equal(r.elements['retry-export'].hidden,false);
+ assert.equal(r.downloadCalls,0);
+});
 test('GIF waits for disk completion before success and releases blobs afterward',async()=>{
  let checked=false;
  const result=await worker(({messages,revoked,listeners,elements})=>{
