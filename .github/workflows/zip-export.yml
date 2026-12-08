@@ -24,6 +24,7 @@ jobs:
       - run: node tools/download-receipt-browser.cjs
       - run: node tools/x-attribution-browser.cjs
       - run: node tools/creator-selection-browser.cjs
+      - run: node tools/responsive-quality-browser.cjs
       - name: Build and verify installable candidate ZIPs
         run: |
           bash tools/package.sh artifacts/release HEAD

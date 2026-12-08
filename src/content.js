@@ -297,24 +297,67 @@
     return out;
   }
 
-  function parseSrcset(raw) {
-    if (!raw) return [];
-    return String(raw).split(/,(?=\s*(?:https?:|data:|blob:|\/|\.|\.\.\/|[^,\s]+\s+\d))/i).map((part) => {
-      const value = part.trim();
-      if (!value) return null;
-      const m = value.match(/^(\S+)\s+(\d+(?:\.\d+)?)(w|x)$/i);
-      if (m) return { url: m[1], score: Number(m[2]) * (m[3].toLowerCase() === 'x' ? 100000 : 1) };
-      return { url: value.split(/\s+/)[0], score: 0 };
-    }).filter(Boolean);
+  // Keep URLs intact (commas are legal in signed URLs and data URIs).
+  // Compare descriptors only inside the browser-selected, same-crop group.
+  function parseSrcset(raw, base) {
+    const items = [];
+    const tokens = /[^,\t\n\f\r ][^\t\n\f\r ]*|,/g;
+    const input = String(raw || '');
+    let token;
+    while ((token = tokens.exec(input)) !== null) {
+      let url = token[0];
+      if (url === ',') continue;
+      let descriptor = '';
+      if (url.endsWith(',')) {
+        url = url.replace(/,+$/, '');
+      } else {
+        const end = input.indexOf(',', tokens.lastIndex);
+        descriptor = input.slice(tokens.lastIndex, end < 0 ? input.length : end).trim();
+        tokens.lastIndex = end < 0 ? input.length : end + 1;
+      }
+      const m = descriptor.match(/^(?:([1-9]\d*)w|((?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)x)$/);
+      if (descriptor && !m) continue;
+      try { url = new URL(url, base).href; } catch (_) { continue; }
+      if (!directMediaUrl(url)) continue;
+      const width = m?.[1] ? Number(m[1]) : 0;
+      const density = m?.[2] ? Number(m[2]) : (width ? 0 : 1);
+      if (!Number.isFinite(width) || !Number.isFinite(density) || (!width && density <= 0)) continue;
+      items.push({ url, width, density });
+    }
+    return items;
   }
 
   function bestSrcset(img) {
-    const items = [];
-    for (const node of [img, ...((img?.closest?.('picture')?.querySelectorAll?.('source[srcset]')) || [])]) {
-      for (const item of parseSrcset(node?.getAttribute?.('srcset'))) items.push(item);
+    if (!img?.getAttribute) return null;
+    const base = img.baseURI || location.href;
+    const current = directMediaUrl(img.currentSrc);
+    const imageItems = parseSrcset(img.getAttribute('srcset'), base);
+    let items = imageItems;
+    const picture = img.parentElement?.localName === 'picture' ? img.parentElement : null;
+    if (picture) {
+      // An art-directed source can be a different image. Never borrow a
+      // larger URL from another crop or from an inactive format branch.
+      if (!current) return null;
+      let activeSource = false;
+      for (const source of picture.children) {
+        if (source === img) break;
+        if (source.localName !== 'source') continue;
+        const media = source.getAttribute('media');
+        if (media && !matchMedia(media).matches) continue;
+        const group = parseSrcset(source.getAttribute('srcset'), base);
+        if (!group.some((item) => item.url === current)) continue;
+        if (activeSource) return null;
+        items = group;
+        activeSource = true;
+      }
+      if (!activeSource && items.length && current !== directMediaUrl(img.src) && !items.some((item) => item.url === current)) return null;
     }
-    items.sort((a, b) => b.score - a.score);
-    return items[0]?.url || null;
+    if (!items.length) return null;
+    const widths = items[0].width > 0;
+    if (items.some((item) => (item.width > 0) !== widths)) return null;
+    const active = items.find((item) => item.url === current) ||
+      (!widths && current === directMediaUrl(img.src) ? { url: current, width: 0, density: 1 } : null);
+    return items.reduce((best, item) => !best || (widths ? item.width > best.width : item.density > best.density) ? item : best, active);
   }
 
   const MEDIA_EXT_RE = /\.(?:avif|bmp|gif|ico|jpe?g|jxl|png|svg|webp|apng|mp4|m4v|mov|webm|mkv|mp3|m4a|aac|ogg|oga|opus|wav|flac)(?:$|[?#])/i;
@@ -371,7 +414,7 @@
     } catch (_) { return ''; }
   }
 
-  function lazyOriginalCandidate(img) {
+  function lazyOriginalCandidate(img, onlyOriginal = false) {
     if (!img?.getAttribute) return null;
     const names = [
       'data-original', 'data-original-src', 'data-orig-src', 'data-full', 'data-full-src',
@@ -381,8 +424,11 @@
     ];
     const scored = [];
     for (const name of names) {
+      if (onlyOriginal !== /original|orig|full|high|hires|download/i.test(name)) continue;
       const raw = img.getAttribute(name);
-      const url = directMediaUrl(raw);
+      if (!raw) continue;
+      let url;
+      try { url = directMediaUrl(new URL(raw, img.baseURI || location.href).href); } catch (_) {}
       if (!url) continue;
       let score = 10;
       if (/original|orig|full|high|hires|zoom|large/i.test(name)) score += 100;
@@ -394,12 +440,15 @@
   }
 
   function imageCandidate(img) {
-    let url = linkedOriginal(img) || lazyOriginalCandidate(img) || bestSrcset(img) || img.currentSrc || img.src;
+    const original = linkedOriginal(img) || lazyOriginalCandidate(img, true);
+    const responsive = original ? null : bestSrcset(img);
+    let url = original || responsive?.url || lazyOriginalCandidate(img) || img.currentSrc || img.src;
+    if (!url) return { url: null, original: false, declaredWidth: 0 };
     try {
       const u = new URL(url, location.href);
       if (X && /pbs\.twimg\.com$/i.test(u.hostname) && /\/media\//i.test(u.pathname)) url = X.originalPhotoUrl(url) || url;
     } catch (_) {}
-    return directMediaUrl(url);
+    return { url: directMediaUrl(url), original: Boolean(original), declaredWidth: responsive && responsive.url === url ? responsive.width : 0 };
   }
 
   function viewportMetrics(el) {
@@ -466,10 +515,11 @@
   }
 
   function imageRecord(img, position = 0, source = 'img') {
-    const url = imageCandidate(img);
+    const { url, original, declaredWidth } = imageCandidate(img);
     if (!url) return null;
-    const width = Number(img?.naturalWidth || img?.width) || 0;
-    const height = Number(img?.naturalHeight || img?.height) || 0;
+    const isDisplayed = url === directMediaUrl(img?.currentSrc);
+    const width = declaredWidth || (isDisplayed ? Number(img?.naturalWidth) || 0 : 0);
+    const height = isDisplayed && !declaredWidth ? Number(img?.naturalHeight) || 0 : 0;
     const hints = semanticHintsForElement(img, url);
     return decorateProviderRecord({
       type: mediaKindFromUrl(url, 'photo'),
@@ -489,7 +539,7 @@
       filename: fileNameFromUrl(url),
       pageUrl: location.href,
       hostname: location.hostname,
-      original: Boolean(linkedOriginal(img) || lazyOriginalCandidate(img) || bestSrcset(img)),
+      original,
       ...hints
     });
   }
@@ -610,12 +660,6 @@
     const roots = collectRoots();
     for (const root of roots) {
       for (const img of root.querySelectorAll?.('img') || []) add(imageRecord(img, ++position, 'img'), 'img');
-
-      for (const source of root.querySelectorAll?.('picture source[srcset]') || []) {
-        const candidates = parseSrcset(source.getAttribute('srcset')).sort((a, b) => b.score - a.score);
-        const url = directMediaUrl(candidates[0]?.url);
-        if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: source.closest('picture')?.querySelector('img')?.alt || document.title, thumb: url, source: 'picture-srcset' }, 'picture-srcset');
-      }
 
       for (const video of root.querySelectorAll?.('video') || []) {
         const urls = [video.currentSrc, video.src, ...[...video.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
@@ -884,8 +928,8 @@
     };
 
     const selector = deep
-      ? 'img,picture source[srcset],video,audio,a[href],link[href][as],link[href][type],object[data],embed[src],svg image,[style*="url("]'
-      : 'img,picture source[srcset],video,audio,svg image';
+      ? 'img,video,audio,a[href],link[href][as],link[href][type],object[data],embed[src],svg image,[style*="url("]'
+      : 'img,video,audio,svg image';
     let inspected = 0;
     for (const root of collectRoots()) {
       let nodes;
@@ -894,10 +938,6 @@
         const tag = String(node.localName || '').toLowerCase();
         if (tag === 'img') {
           add(imageRecord(node, ++position, 'img'), 'img');
-        } else if (tag === 'source' && node.closest?.('picture')) {
-          const candidates = parseSrcset(node.getAttribute('srcset')).sort((a, b) => b.score - a.score);
-          const url = directMediaUrl(candidates[0]?.url);
-          if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: node.closest('picture')?.querySelector('img')?.alt || document.title, thumb: url, source: 'picture-srcset' }, 'picture-srcset');
         } else if (tag === 'video') {
           const urls = [node.currentSrc, node.src, ...[...node.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
           for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: node.poster || '', width: node.videoWidth || 0, height: node.videoHeight || 0, source: 'video', context: lightContext(node) }, 'video');
