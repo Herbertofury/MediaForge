@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.32
+
+- Save supported clear in-band HLS byte-range streams as the original MP4. A single contiguous source, verified range sizes and a stable strong ETag are required; a changed or incomplete source never produces a download.
+
 ## 0.5.31
 - Read one video fragment and one audio fragment at a time in parallel for disk-backed split HLS. The next fragment in either track waits for verification and staging; the memory-only and in-band download paths are unchanged. A failed response cancels a still-pending sibling request and never publishes partial output.
 

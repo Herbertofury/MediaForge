@@ -32,7 +32,7 @@
   function lines(text) {
     if (text.length > 256 * 1024 || /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(text)) fail();
     const rows = text.split(/\r?\n/).filter(Boolean);
-    if (rows.shift() !== '#EXTM3U' || rows.length > 2 * LIMIT + 32) fail();
+    if (rows.shift() !== '#EXTM3U' || rows.length > 3 * LIMIT + 32) fail();
     return rows;
   }
 
@@ -114,27 +114,53 @@
     return {video:choice.url.href,audio:choice.audioUrl.href,width:choice.width,height:choice.height,fps:choice.fps};
   }
 
-  function media(rows, at) {
-    let init, target, version, duration = false, total = 0;
-    const segments = [], durations=[];
+  function byteSpan(value, offset) {
+    const parsed=/^([1-9]\d{0,8})(?:@(0|[1-9]\d{0,8}))?$/.exec(value);
+    if(!parsed || (parsed[2]!==undefined && Number(parsed[2])!==offset)) fail();
+    return {offset,end:offset+Number(parsed[1])};
+  }
+
+  function media(rows, at, allowByteRange=false) {
+    let init, target, version, duration = false, total = 0, initRange, partRange, offset=0;
+    const segments = [], durations=[], ranges=[];
     const known = new Set();
     if (rows.pop() !== '#EXT-X-ENDLIST') fail('Only finished on-demand playlists are supported.');
     for (const row of rows) {
       // Stop on unsupported declarations rather than guessing at an alternate.
       if (row.startsWith('#EXT-X-MAP:') && !init && !duration) {
         const a = attrs(row.slice(11));
-        if (a.size !== 1 || !a.has('URI')) fail();
+        if (!a.has('URI') || [...a.keys()].some(k=>k!=='URI'&&(k!=='BYTERANGE'||!allowByteRange))) fail();
         init = child(a.get('URI'), at);
+        if(a.has('BYTERANGE')){
+          initRange=byteSpan(a.get('BYTERANGE'),0);
+          offset=initRange.end;
+          if(offset>META) fail();
+        }
       } else if (row.startsWith('#EXTINF:') && init && !duration) {
         const length = /^#EXTINF:([0-9]{1,4}(?:\.[0-9]{1,9})?),[^\r\n]{0,160}$/.exec(row);
         if (!length || +length[1] <= 0 || +length[1] > 120) fail();
         duration = true;
         durations.push(length[1]);
         total += +length[1];
+      } else if (duration && initRange && !partRange && row.startsWith('#EXT-X-BYTERANGE:')) {
+        // The first media slice must name its offset: the initialization map
+        // alone cannot establish an implicit preceding media byte range.
+        const value=row.slice('#EXT-X-BYTERANGE:'.length);
+        if(!ranges.length&&!value.includes('@')) fail();
+        partRange=byteSpan(value,offset);
+        if(partRange.end-offset>16*1024*1024 || partRange.end>DISK_MAX) fail();
       } else if (duration && !row.startsWith('#')) {
         const url = child(row, at);
-        if (known.has(url.href) || init.href === url.href || segments.length >= LIMIT || total > 1800) fail();
-        known.add(url.href);
+        if (segments.length >= LIMIT || total > 1800) fail();
+        if(initRange){
+          if(!partRange || init.href!==url.href) fail();
+          ranges.push(partRange);
+          offset=partRange.end;
+          partRange=undefined;
+        } else {
+          if(known.has(url.href) || init.href===url.href) fail();
+          known.add(url.href);
+        }
         segments.push(url);
         duration = false;
       } else if (!duration && !init && /^#EXT-X-VERSION:[6-7]$/.test(row) && !version) {
@@ -144,7 +170,7 @@
       } else if (duration || init || !/^#EXT-X-(?:MEDIA-SEQUENCE:\d{1,12}|PLAYLIST-TYPE:VOD|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
     }
     if (duration || !init || !segments.length || !version || !target) fail();
-    return {init,segments,durations};
+    return {init,segments,durations,initRange,ranges,rangeLength:offset};
   }
 
   const label = (buf, at) => String.fromCharCode(...buf.subarray(at,at+4));
@@ -216,16 +242,26 @@
     return sequence;
   }
 
-  async function exact(url, max, signal, request) {
-    const response = await request(url.href,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal});
+  async function exact(url, max, signal, request, span, representation) {
+    const first=span?.offset, end=span?.end, last=end-1;
+    const response = await request(url.href,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,
+      ...(span?{headers:{Range:'bytes='+first+'-'+last}}:{})});
     const count = response.headers.get('Content-Length') || '';
     const encoding = response.headers.get('Content-Encoding') || 'identity';
-    if (response.status !== 200 || !/^[1-9]\d{0,8}$/.test(count) || +count>max ||
-        encoding.toLowerCase()!=='identity' || response.headers.has('Content-Range') || !response.body) {
+    const etag=span?response.headers.get('ETag'):null;
+    const rangeMatches=span ?
+      response.headers.get('Content-Range')==='bytes '+first+'-'+last+'/'+representation.length &&
+        +count===end-first && /^"[!#-~]{0,128}"$/.test(etag||'') &&
+        (representation.etag===null || etag===representation.etag)
+      : !response.headers.has('Content-Range');
+    if (response.status !== (span?206:200) || !/^[1-9]\d{0,8}$/.test(count) || +count>max ||
+        encoding.toLowerCase()!=='identity' || !rangeMatches || !response.body) {
       await response.body?.cancel().catch(()=>{});
       if ([401,403,429].includes(response.status)) fail('The site refused or limited the download. Nothing was saved.');
+      if(span) fail('The byte-range response was incomplete or the source changed. Nothing was saved.');
       fail('The stream response was incomplete or too large. Nothing was saved.');
     }
+    if(span) representation.etag=etag;
     const reader = response.body.getReader();
     const out = new Uint8Array(+count);
     let pos = 0;
@@ -318,13 +354,13 @@
     signal?.addEventListener('abort',remove,{once:true});
     let deadline = false;
     const timeout = setTimeout(()=>{deadline=true;remove();},cap===DISK_MAX?300000:120000);
-    const load = async(url,max) => {
+    const load = async(url,max,span,representation) => {
       controller.signal.throwIfAborted();
       const receive = new AbortController();
       const stop = () => receive.abort();
       const pieceTimeout = setTimeout(stop,30000);
       controller.signal.addEventListener('abort',stop,{once:true});
-      try{return await exact(url,max,receive.signal,request);}
+      try{return await exact(url,max,receive.signal,request,span,representation);}
       catch(error){
         if(receive.signal.aborted && !controller.signal.aborted)fail('A stream response timed out. Nothing was saved.');
         throw error;
@@ -360,13 +396,15 @@
         return {size:merged.length,segments:prepared.segments,quality:prepared.quality};
       }
       const at = choice?.url || url;
-      const plan = media(choice ? decode(await load(at,256*1024)) : top,at);
-      const init = await load(plan.init,META);
+      const plan = media(choice ? decode(await load(at,256*1024)) : top,at,true);
+      const representation=plan.initRange ? {length:plan.rangeLength,etag:null} : null;
+      if(representation&&representation.length>cap) fail('The byte-range stream exceeds the save limit. Nothing was saved.');
+      const init = await load(plan.init,META,plan.initRange,representation);
       checkPart(init,true);
       await write(init);
       let size = init.length, done = 0, sequence = null;
       for (const segment of plan.segments) {
-        const bytes = await load(segment,Math.min(16*1024*1024,cap-size));
+        const bytes = await load(segment,Math.min(16*1024*1024,cap-size),plan.ranges[done],representation);
         sequence = checkPart(bytes,false,sequence);
         await write(bytes);
         size += bytes.length;

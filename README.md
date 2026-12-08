@@ -13,7 +13,11 @@ retains the encoded video and audio without re-encoding. Separate H.264/AAC
 fragmented MP4 tracks are supported when the matching audio is unambiguous.
 The disk-backed split path accepts up to 128 MiB of input where browser
 temporary storage is available; the memory-only fallback remains 15 MiB.
-In-band HLS keeps its separate 512 MiB limit. For larger compatible clear streams,
+In-band HLS keeps its separate 512 MiB limit and can also save a complete MP4
+served as contiguous byte ranges in a single file. The origin must return exact
+partial responses and the same strong ETag for each range. No re-encoding,
+extra host permission, preview fallback, or split byte-range tracks. For larger
+compatible clear streams,
 the separately published [native Windows tool](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.28)
 is available. Unsupported, access-restricted, and incomplete streams do not
 silently save a preview or a partial file.

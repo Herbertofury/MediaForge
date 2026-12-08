@@ -345,3 +345,57 @@ test('a malformed paired fragment aborts its still-pending sibling and saves not
  assert.ok(siblingAbort);
  assert.deepEqual([...files.keys()],['control.keep']);
 });
+
+test('one clear complete MP4 can be saved from ordered byte ranges with no changes',async()=>{
+  const second=fragment(2,'more original bytes');
+  const full=Buffer.concat([init,sample,second]);
+  const playlist=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-TARGETDURATION:1',
+    '#EXT-X-MAP:URI="archive.mp4",BYTERANGE="'+init.length+'@0"',
+    '#EXTINF:1,','#EXT-X-BYTERANGE:'+sample.length+'@'+init.length,'archive.mp4',
+    '#EXTINF:1,','#EXT-X-BYTERANGE:'+second.length,'archive.mp4','#EXT-X-ENDLIST'].join('\n');
+  const ranges=['bytes=0-'+(init.length-1),'bytes='+init.length+'-'+(init.length+sample.length-1),
+    'bytes='+(init.length+sample.length)+'-'+(full.length-1)];
+  async function run(text=playlist, tamper){
+    const hits=[];
+    const request=async(url, opts)=>{
+      const pathname=new URL(url).pathname;
+      assert.equal(opts.credentials,'omit');
+      assert.equal(opts.redirect,'error');
+      const range=opts.headers?.Range;
+      hits.push([pathname,range]);
+      if(pathname==='/best.m3u8')return new Response(text,{headers:{'Content-Length':Buffer.byteLength(text)}});
+      assert.equal(pathname,'/archive.mp4');
+      assert.equal(range,ranges[hits.length-2]);
+      const [,from,to]=/^bytes=(\d+)-(\d+)$/.exec(range).map(Number);
+      const body=full.subarray(from,to+1);
+      let status=206;
+      const headers={'Content-Length':body.length,'Content-Range':'bytes '+from+'-'+to+'/'+full.length,ETag:'"same-source"'};
+      if(tamper)status=tamper(hits.length-2,headers)||206;
+      return new Response(body,{status,headers});
+    };
+    return {hits,result:hls.assemble(main,root+'/watch',{request})};
+  }
+  const accepted=await run();
+  assert.deepEqual(Buffer.from(await (await accepted.result).blob.arrayBuffer()),full);
+  assert.deepEqual(accepted.hits,[['/best.m3u8',undefined],...ranges.map(range=>['/archive.mp4',range])]);
+  for(const bad of [playlist.replace('@0"','@1"'),playlist.replace('@'+init.length,'@'+(init.length+1)),
+    playlist.replace('BYTERANGE:'+second.length,'BYTERANGE:'+(second.length-1)+'@'+(init.length+sample.length-1)),
+    playlist.replace(/archive\.mp4(?=\n#EXT-X-ENDLIST)/,'other.mp4'),
+    playlist.replace('#EXTINF:1,','#EXT-X-KEY:METHOD=AES-128,URI="key"\n#EXTINF:1,')]){
+    const attempt=await run(bad);
+    await assert.rejects(attempt.result);
+    assert.equal(attempt.hits.length,1);
+  }
+  for(const mutate of [
+    (i,h)=>i===1&&(h.ETag='"new-source"',0),
+    (i,h)=>i===0&&(h.ETag='W/"weak"',0),
+    (i,h)=>i===0&&(delete h.ETag,0),
+    (i,h)=>i===0&&(h['Content-Range']=h['Content-Range'].replace(/\/\d+$/,'/'+(full.length+1)),0),
+    (i,h)=>i===0&&(h['Content-Range']='bytes 1-88/'+full.length,0),
+    i=>i===1 ? 200 : 0,
+  ]){
+    const attempt=await run(playlist,mutate);
+    await assert.rejects(attempt.result);
+    assert.ok(attempt.hits.length<=3);
+  }
+});
