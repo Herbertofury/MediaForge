@@ -115,9 +115,12 @@ function displayUrl(raw) {
   if (/^blob:/i.test(raw || '')) return 'blob: local page media';
   try { const u = new URL(raw); return `${u.hostname}${u.pathname}${u.search}`; } catch { return raw || ''; }
 }
-function isCommonsUpload(rec){return rec?.provider==='wikimedia-commons'&&rec.original;}
+function isVerifiedUpload(rec){return rec?.original&&['wikimedia-commons','nasa-library'].includes(rec.provider);}
 function thumbUrl(rec) {
-  if(isCommonsUpload(rec))return Classifier?.commonsPreview(rec.thumb)?rec.thumb:'';
+  if(isVerifiedUpload(rec)){
+    const approved=rec.provider==='nasa-library'?Classifier?.nasaPreview(rec.thumb,rec.pageUrl):Classifier?.commonsPreview(rec.thumb);
+    return approved?rec.thumb:'';
+  }
   if (rec.thumb && /^(https?:|data:|blob:)/i.test(rec.thumb)) return rec.thumb;
   if (isImage(rec) && /^(https?:|data:|blob:)/i.test(rec.url || '')) return rec.url;
   return '';
@@ -312,7 +315,7 @@ function describeCard(card,rec){
   const source=(rec.source||rec.sources?.[0]||'page').replace(/^network:/,'');
   const ext=(rec.ext||rec.mime||'').toUpperCase(),size=formatBytes(rec.sizeBytes),pixels=megapixels(rec),detail=quality(rec);
   const bucket=rec._class?.bucket||'',content=Boolean(rec._class?.likelyContent);
-  const values=[title,rec.title||rec._file,size,pixels,ext,source,Boolean(rec.original),Boolean(rec.commonsRevision),rec.provider,bucket,content,detail];
+  const values=[title,rec.title||rec._file,size,pixels,ext,source,Boolean(rec.original),Boolean(rec.commonsRevision),Boolean(rec.nasaDerivative),rec.provider,bucket,content,detail];
   const state=cardStates.get(card),key=JSON.stringify(values);
   if(state.description===key)return;
   state.description=key;
@@ -328,6 +331,7 @@ function describeCard(card,rec){
   add(size,'size');add(pixels);add(ext);add(source,'source');
   if(rec.original)add('ORIGINAL');
   if(rec.commonsRevision)add('OLDER REVISION');
+  if(rec.nasaDerivative)add('PREVIEW / DERIVATIVE');
   if(rec.provider&&rec.provider!=='web'&&rec.provider!=='local')add(rec.provider.toUpperCase(),'provider');
   if(bucket&&bucket!=='content')add(Classifier?.bucketLabel?.(bucket)||bucket.toUpperCase(),'class-'+bucket);
   else if(content)add('CONTENT','class-content');
@@ -690,7 +694,7 @@ function updateProgress(done,total,label='Reading file sizes…') {
   metadataLabel.textContent=label;metadataNumbers.textContent=`${done} / ${total}`;metadataFill.style.width=`${total?Math.min(100,done/total*100):0}%`;
 }
 function needsImageDimensions(rec){
-  return isImage(rec)&&!isCommonsUpload(rec)&&(!Number(rec.width)||!Number(rec.height));
+  return isImage(rec)&&!isVerifiedUpload(rec)&&(!Number(rec.width)||!Number(rec.height));
 }
 function loadImageDimensions(rec,timeout=7000) {
   if(!needsImageDimensions(rec)||!/^https?:|^data:/i.test(rec.url||''))return Promise.resolve(null);

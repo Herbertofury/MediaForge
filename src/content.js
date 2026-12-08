@@ -218,6 +218,7 @@
     const rec = { ...input, provider: input.provider || pageProvider };
     if(Source?.commonsFilePage(rec.url))return {...rec,nonDownloadable:true,streamingPage:true,original:false};
     if(Source?.commonsRevision(rec.url))return {...rec,original:false,commonsRevision:true};
+    if(Source?.nasaDerivative(rec.url,location.href))return {...rec,original:false,nasaDerivative:true};
     const adaptiveKind = Source?.adaptiveSourceKind(rec);
     if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {
@@ -254,6 +255,20 @@
       }
     }
 
+    if(Source?.nasaDetailId(location.href)&&window.top===window){
+      // NASA's rendered download menu discloses the original. Read that
+      // confirmed URL rather than querying an API or changing a preview URL.
+      const links=[...document.querySelectorAll('a[href*="~orig."]')].slice(0,24);
+      const full=Source.nasaOriginal(location.href,links.map(a=>a.href));
+      if(full){
+        const candidates=[pageMeta('og:image'),...links.flatMap(a=>
+          Array.from(a.parentElement?.querySelectorAll('a[href]')||[],link=>link.href)).slice(0,24)];
+        return {...full,title:document.title||full.filename,
+          thumb:candidates.find(url=>Source.nasaPreview(url,location.href))||'',
+          contentPriority:1350,visible:true,viewportDistance:0};
+      }
+    }
+
     if (pageProvider === 'youtube' && (/^\/(?:watch|shorts|live|embed)\b/i.test(location.pathname) || location.hostname==='youtu.be')) {
       const video = document.querySelector('video');
       const thumb = directMediaUrl(video?.poster || pageMeta('og:image') || pageMeta('twitter:image')) || '';
@@ -282,7 +297,9 @@
     return null;
   }
 
-  function bindCommonsOriginal(input, provider){
+  function bindVerifiedOriginal(input, provider){
+    if(provider?.provider==='nasa-library'&&input.url===provider.url)
+      return {...input,...provider,sources:[...new Set([...(input.sources||[]),input.source,provider.source].filter(Boolean))]};
     const url=provider?.provider==='wikimedia-commons'?provider.url:null;
     if(url&&(input.url===url||input.url.startsWith(url+'?')||input.url.startsWith(url+'#'))&&
         Source?.commonsOriginal(location.href,input.url)?.url===url){
@@ -843,7 +860,7 @@
     const providerRec = providerPageRecord();
     const add = (input, source, boost = 0) => {
       if (!input?.url) return;
-      const rec = decorateProviderRecord(bindCommonsOriginal(input,providerRec));
+      const rec = decorateProviderRecord(bindVerifiedOriginal(input,providerRec));
       rec.position = Number(rec.position) || ++position;
       rec.source = rec.source || source || 'priority';
       rec.sources = rec.sources || [rec.source];
@@ -933,7 +950,7 @@
     const providerRec = providerPageRecord();
     const add = (input, source) => {
       if (!input?.url) return;
-      const rec = decorateProviderRecord(bindCommonsOriginal(input,providerRec));
+      const rec = decorateProviderRecord(bindVerifiedOriginal(input,providerRec));
       rec.position = Number(rec.position) || ++position;
       if (!rec.source) rec.source = source || 'page';
       if (!rec.sources) rec.sources = [rec.source];
