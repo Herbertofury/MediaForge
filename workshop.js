@@ -2,20 +2,58 @@ import { inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop
 
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
+import { entries, findEntries } from './src/workshop/source-catalog.mjs';
 const empty = document.getElementById('empty-state');
-const listing = document.getElementById('picviewer-card');
 const catalog = document.querySelector('.catalog');
+const category = document.getElementById('catalog-category');
 const count = document.getElementById('result-count');
 const layouts = Array.from(document.querySelectorAll('input[name="layout"]'));
-const searchable = (listing.textContent + ' gallery picture original-resolution preview image media github viewer').toLowerCase();
+const iconPaths = {
+  Images: 'M5 4h22v24H5zM7 24l6-7 5 4 4-4 4 5M22 10a2 2 0 1 0 0 .01',
+  Browsing: 'M7 4h14l4 4v19H7zM11 11h8m-8 5h8m-8 5h5M22 18h7m-3-3 3 3-3 3',
+  Downloads: 'M16 4v15m-6-5 6 6 6-6M6 21v7h20v-7'
+};
+const template = document.getElementById('listing-template');
+const cards = new Map(entries.map(entry => {
+  const card = template.content.firstElementChild.cloneNode(true);
+  card.id = entry.id + '-card';
+  const title = card.querySelector('h3');
+  title.id = entry.id + '-title';
+  card.setAttribute('aria-labelledby', title.id);
+  title.textContent = entry.name;
+  card.querySelector('.listing-art path').setAttribute('d', iconPaths[entry.category]);
+  card.querySelector('.listing-art').dataset.category = entry.category;
+  card.querySelector('.listing-kind').textContent = entry.category + ' / Upstream';
+  card.querySelector('.byline').textContent = entry.author;
+  card.querySelector('.listing-copy').textContent = entry.description;
+  card.querySelector('.source-version').textContent = entry.version;
+  card.querySelector('.source-license').textContent = entry.license;
+  card.querySelector('.source-compatibility').textContent = entry.compatibility;
+  card.querySelector('.pin-link').href = entry.source;
+  const extra = card.querySelector('.source-link');
+  if (entry.extra) {
+    extra.href = entry.extra;
+    if (entry.extra.startsWith('#')) {
+      extra.textContent = 'Review a local rule collection';
+      extra.addEventListener('click', () => { document.getElementById('rules').open = true; });
+    } else {
+      extra.textContent = 'Original project documentation';
+      extra.target = '_blank';
+      extra.rel = 'noopener noreferrer';
+    }
+  } else extra.remove();
+  return [entry.id, card];
+}));
+catalog.append(...cards.values());
 
 function renderCatalog() {
-  const words = search.value.toLowerCase().trim().split(/\s+/u).filter(Boolean);
-  const matches = words.every(word => searchable.includes(word));
-  count.textContent = matches ? '1 local listing' : '0 matching listings';
-  listing.hidden = !matches;
-  empty.hidden = matches;
+  const matches = new Set(findEntries(search.value, category.value).map(entry => entry.id));
+  count.textContent = matches.size ? matches.size + (matches.size === 1 ? ' local listing' : ' local listings') : '0 matching listings';
+  for (const [id, card] of cards) card.hidden = !matches.has(id);
+  empty.hidden = matches.size > 0;
 }
+renderCatalog();
+category.addEventListener('change', renderCatalog);
 
 function setLayout(value) {
   const layout = value === 'list' ? 'list' : 'gallery';
@@ -36,6 +74,7 @@ for (const option of layouts) option.addEventListener('change', () => {
 search.addEventListener('input', renderCatalog);
 document.getElementById('reset-search').addEventListener('click', () => {
   search.value = '';
+  category.value = 'all';
   renderCatalog();
   search.focus();
 });
