@@ -100,6 +100,26 @@
         </div>
       </section>
     </div>
+    <details class="pane rules" id="rules">
+      <summary>Review a Pagetual rule collection</summary>
+      <p class="section-copy">Choose a local JSON file to separate simple data shapes from entries that need the original script or more review. This does not test website selectors, open links, or install rules.</p>
+      <form class="rules-form" id="rule-form">
+        <label for="rule-file">Rule collection JSON</label>
+        <input id="rule-file" type="file" accept=".json,application/json" required>
+        <button type="submit" class="button button-primary">Review rules</button>
+      </form>
+      <p id="rule-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <div id="rule-results" hidden>
+        <label for="rule-filter">Show</label>
+        <select id="rule-filter"><option value="all">All rows</option><option value="candidate">Data shape only</option><option value="original">Declares script hooks</option><option value="review">Needs review</option><option value="invalid">Invalid shape</option></select>
+        <ol id="rule-rows" class="rule-rows"></ol>
+        <div class="rule-nav">
+          <button id="rule-prev" type="button" class="button button-quiet">Previous</button>
+          <span id="rule-page" role="status"></span>
+          <button id="rule-next" type="button" class="button button-quiet">Next</button>
+        </div>
+      </div>
+    </details>
     <footer>MediaForge Workshop <span aria-hidden="true">/</span> Catalog and metadata preview</footer>
   </main>
 </body>

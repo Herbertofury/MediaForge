@@ -58,8 +58,38 @@ async function main() {
     assert.equal(await page.getByLabel('Userscript text',{exact:true}).inputValue(), '');
     await page.setViewportSize({width: 1120, height: 840});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByText('Review a Pagetual rule collection',{exact:true}).click();
+    const basic = {name:'Rule',url:'^https://example.invalid/',pageElement:'main article',nextLink:'a[rel=next]'};
+    const collection = Array.from({length:29},(_,i)=>({...basic,name:'Rule '+i}));
+    collection[0].pageInit='synthetic-hook-text-not-for-display';
+    collection[1].history=true;
+    const choose = buffer => page.getByLabel('Rule collection JSON',{exact:true}).setInputFiles({name:'rules.json',mimeType:'application/json',buffer});
+    await choose(Buffer.from(JSON.stringify(collection)));
+    await page.getByRole('button',{name:'Review rules',exact:true}).click();
+    await page.getByText('Data shape only: 27 · Declares script hooks: 1 · Needs review: 1 · Invalid shape: 0',{exact:true}).waitFor();
+    assert.equal(await page.locator('#rule-rows li').count(),24);
+    await page.getByRole('button',{name:'Next',exact:true}).click();
+    assert.equal(await page.locator('#rule-rows li').count(),5);
+    await page.getByLabel('Show',{exact:true}).selectOption('original');
+    await page.getByText('Rule 0 — Declares script hooks: pageInit',{exact:true}).waitFor();
+    assert.equal(await page.getByText('synthetic-hook-text-not-for-display',{exact:true}).count(),0);
+    await choose(Buffer.from('['));
+    assert.equal(await page.locator('#rule-results').isVisible(),false);
+    await page.getByRole('button',{name:'Review rules',exact:true}).click();
+    await page.getByText('This file is not valid JSON.',{exact:true}).waitFor();
+    if (process.env.MFGX_PAGETUAL_RULES_FIXTURE) {
+      const thirdParty = await fs.readFile(process.env.MFGX_PAGETUAL_RULES_FIXTURE);
+      await choose(thirdParty);
+      await page.getByRole('button',{name:'Review rules',exact:true}).click();
+      await page.getByText(/Declares script hooks: 181/).waitFor();
+      assert.equal(await page.locator('#rule-rows li').count(),24);
+      await page.getByRole('button',{name:'Next',exact:true}).click();
+      await page.getByText('25\u201348 of 682',{exact:true}).waitFor();
+      await page.getByLabel('Show',{exact:true}).selectOption('candidate');
+      await page.getByText(/Data shape only: 24/).waitFor();
+    }
     assert.deepEqual(attempts, [], 'Opening, browsing and inspecting must not start external requests');
-    console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, no execution or network, no saved source.');
+    console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, off-thread Pagetual rule review, no execution or network, no saved source.');
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});

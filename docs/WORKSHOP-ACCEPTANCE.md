@@ -8,6 +8,15 @@ A WorkshopTest ZIP is an evaluation build, not a versioned public release. Passi
 
 Open **Script Workshop** in the existing sidebar. The local preview supports browsing and inspecting its curated entry and checking the declared metadata in a pasted userscript without executing, downloading, or persisting that script. The linked upstream documentation is separate from in-extension execution. Existing media discovery, GIF, source selection, and ZIP remain on their current path. No manifest grant, injected userscript, background catalog request, or remote code is introduced by this preview.
 
+The **Review a Pagetual rule collection** section accepts a local UTF-8 JSON
+file up to 512 KiB and 1,000 rows. Its short-lived worker separates data shapes,
+declared script hooks, other fields requiring review, and invalid shapes.
+Only names and field identifiers are shown, in pages of 24. No external file
+or selector is loaded, interpreted, or tested against a website. A data
+shape is not evidence that the original rule still works: the reviewed
+WordPress developer-reference rule pointed at an element that was absent
+on the current [Functions listing](https://developer.wordpress.org/reference/functions/).
+
 ## Verified source inventory, not a feature-completion verdict
 
 The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.
