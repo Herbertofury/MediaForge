@@ -447,7 +447,7 @@ async function saveStream(rec){
       temporaryUrl=URL.createObjectURL(result.blob);
       const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
       try{
-        const id=await chrome.downloads.download({url:temporaryUrl,filename:'MediaForge GX/Stream-'+(stem||'video')+'.mp4',
+        const id=await chrome.downloads.download({url:temporaryUrl,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, 'Stream-'+(stem||'video')+'.mp4'),
           saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
         handedOff=true;
         await savedStream(id,result.blob.size);
@@ -589,7 +589,7 @@ $('#exportManifest').addEventListener('click',async()=>{
   const payload={exportedAt:new Date().toISOString(),page:pageState?.page||null,count:chosen.length,records:chosen.map(({_id,...r})=>r)};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);
   const host=(pageState?.page?.hostname||'page').replace(/[^a-z0-9._-]+/gi,'_');
-  try{await chrome.downloads.download({url,filename:`MediaForge GX/${host}-media-manifest.json`,saveAs:false,conflictAction:'uniquify'});setPill('JSON EXPORTED','success');}catch(_){setPill('EXPORT ERROR','error');}
+  try{await chrome.downloads.download({url,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, host+'-media-manifest.json'),saveAs:false,conflictAction:'uniquify'});setPill('JSON EXPORTED','success');}catch(_){setPill('EXPORT ERROR','error');}
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 });
 

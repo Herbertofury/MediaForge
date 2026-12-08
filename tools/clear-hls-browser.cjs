@@ -106,6 +106,25 @@ const {chromium}=require('playwright');
     await context.addCookies([{name:'fixture_session',value:'must-not-be-sent',url:origin}]);
     const panel=await context.newPage();
     await panel.goto(ext+'/sidepanel.html');
+    await panel.getByRole('button',{name:'Settings',exact:true}).click();
+    const folder=panel.locator('#folder');
+    await folder.fill('../Transfers/COM1/Originals');
+    await folder.blur();
+    let savedFolder;
+    for(let attempt=0;attempt<50&&savedFolder!=='../Transfers/COM1/Originals';attempt++){
+      savedFolder=await panel.evaluate(async()=> (await chrome.storage.local.get('folder')).folder);
+      if(savedFolder!=='../Transfers/COM1/Originals')await new Promise(r=>setTimeout(r,50));
+    }
+    assert.equal(savedFolder,'../Transfers/COM1/Originals');
+    await panel.getByRole('button',{name:'Close settings',exact:true}).click();
+    await panel.evaluate(()=>{
+      const download=chrome.downloads.download.bind(chrome.downloads);
+      window.requestedDownloads=[];
+      chrome.downloads.download=options=>{
+        window.requestedDownloads.push({filename:options.filename,saveAs:options.saveAs});
+        return download(options);
+      };
+    });
     const status=panel.locator('#streamStatus');
     for(const [key,message,want] of [
       ['good',/Stream MP4 saved.*1280x720 at 120 fps/,['/good.m3u8','/selected.m3u8','/init.mp4','/part0.m4s','/part1.m4s']],
@@ -130,6 +149,10 @@ const {chromium}=require('playwright');
       assert.equal(list.length,1,'only the verified positive stream may create a download');
       if(key==='good'){
         const saved=list[0];assert.equal(saved.state,'complete');assert.equal(saved.fileSize,original.length);
+        const requested=await panel.evaluate(()=>window.requestedDownloads);
+        assert.equal(requested.length,1);
+        assert.match(requested[0].filename,/^Transfers\/_COM1\/Originals\/Stream-[^/]+\.mp4$/);
+        assert.equal(requested[0].saveAs,false);
         let contents;
         for(let i=0;i<40;i++){
           try{contents=await fs.readFile(saved.filename);break;}catch(e){if(e.code!=='ENOENT')throw e;}

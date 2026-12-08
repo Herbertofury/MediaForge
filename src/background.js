@@ -1,6 +1,7 @@
 'use strict';
 
-if(typeof importScripts==='function')importScripts('x-media.js','media-classifier.js');
+if(typeof importScripts==='function')importScripts('x-media.js','media-classifier.js','download-path.js');
+const {sanitizeSegment,sanitizeFolder,downloadPath}=globalThis.MediaForgeDownloadPath || require('./download-path.js');
 const observedQuality = globalThis.MediaForgeX
   || (typeof module==='object'&&module.exports?require('./x-media.js'):null);
 const sourceClassifier = globalThis.MediaForgeClassifier
@@ -23,7 +24,6 @@ const DEFAULTS = Object.freeze({
   defaultLayout: 'list'
 });
 
-const WIN_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i;
 const META_CACHE_TTL = 20 * 60 * 1000;
 const META_CACHE_MAX = 2500;
 const TRANSPORT_ERROR_TTL = 15 * 1000;
@@ -38,28 +38,6 @@ function workerYield() {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-function sanitizeSegment(value, fallback = 'media', max = 90) {
-  let s = String(value ?? '')
-    .normalize('NFKC')
-    .replace(/[<>:"/\\|?*\u0000-\u001F\u007F]/g, '_')
-    .replace(/\s+/g, ' ')
-    .replace(/[. ]+$/g, '')
-    .trim()
-    .slice(0, max)
-    .replace(/[. ]+$/g, '');
-  if (!s) s = fallback;
-  if (WIN_RESERVED.test(s)) s = `_${s}`;
-  return s;
-}
-
-function sanitizeFolder(raw) {
-  return String(raw || '')
-    .split(/[\\/]+/)
-    .map((s) => sanitizeSegment(s, '', 60))
-    .filter(Boolean)
-    .slice(0, 5)
-    .join('/');
-}
 
 function extFor(rec) {
   const raw = String(rec?.ext || '').replace(/^\./, '').toLowerCase();
@@ -92,7 +70,6 @@ function filenameFromUrl(raw) {
 }
 
 function buildFilename(rec, settings, forceExt) {
-  const folder = sanitizeFolder(settings.folder);
   const handle = sanitizeSegment(String(rec?.handle || rec?.site || rec?.hostname || 'media').replace(/^@/, ''), 'media', 40);
   const tweetId = /^\d{5,25}$/.test(String(rec?.tweetId || '')) ? String(rec.tweetId) : '';
   const type = sanitizeSegment(rec?.type || 'media', 'media', 20);
@@ -106,7 +83,7 @@ function buildFilename(rec, settings, forceExt) {
     const title = sanitizeSegment(rec?.title || rec?.alt || type, type, 72);
     stem = `${handle}-${title}-${index}`;
   }
-  return `${folder ? `${folder}/` : ''}${sanitizeSegment(stem, 'media', 130)}.${ext}`;
+  return downloadPath(settings.folder, sanitizeSegment(stem, 'media', 130) + '.' + ext);
 }
 
 function isDownloadableUrl(raw) {
@@ -669,8 +646,7 @@ async function queueZip(records, options = {}) {
   }
   const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const title = sanitizeSegment(options.pageTitle || 'page-media', 'page-media', 70);
-  const folder = sanitizeFolder(settings.folder);
-  const filename = `${folder ? `${folder}/` : ''}${title}-media.zip`;
+  const filename = downloadPath(settings.folder, title + '-media.zip');
   const job = {
     id,
     records: sources.map((rec) => ({ ...rec, zipName: buildFilename(rec, { ...settings, folder: '' }) })),
