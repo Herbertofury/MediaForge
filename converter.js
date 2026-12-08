@@ -211,7 +211,8 @@ async function renderGif(job,quality,signal){
   encoder.finish();
   const gifBlob=new Blob(encoder.parts(),{type:'image/gif'});
   if(!gifBlob.size)throw new Error('GIF encoder returned an empty file.');
-  return {gifBlob,filename,uniqueFrames,duplicateFrames,clip};
+  return {gifBlob,filename,uniqueFrames,duplicateFrames,clip,
+    videoSize:{sourceWidth:video.videoWidth,sourceHeight:video.videoHeight,gifWidth:width,gifHeight:height}};
 }
 
 async function fetchSource(url,stopSignal){
@@ -273,6 +274,7 @@ async function run(explicitRetry,signal){
         opened=true;
         // Each attempt has fresh sampling, palette and encoder state.
         result=await renderGif(job,quality,signal);
+        if(result)result.videoSize.alternate=index>0;
         break;
       }catch(error){
         signal.throwIfAborted();
@@ -297,7 +299,7 @@ async function run(explicitRetry,signal){
 }
 
 async function saveOutput(job,result){
-  const {gifBlob,filename,uniqueFrames,duplicateFrames,clip}=result;
+  const {gifBlob,filename,uniqueFrames,duplicateFrames,clip,videoSize}=result;
   const gifUrl=URL.createObjectURL(gifBlob);setProgress(98,'Starting download');
   try{
     // Mark this stage before requesting a download so tab closure cannot be mistaken for a safe re-encode.
@@ -311,7 +313,7 @@ async function saveOutput(job,result){
   pendingOutput=null;
   setProgress(100,`${(gifBlob.size/1048576).toFixed(1)} MB · ${uniqueFrames.toLocaleString()} encoded frames · ${duplicateFrames.toLocaleString()} duplicates folded`);
   statusEl.textContent='GIF saved.';
-  const acknowledged=await terminal({ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename,uniqueFrames,duplicateFrames,quality:chooseGifQuality(job.quality).name,...(clip.trimmed?{startSeconds:clip.start,endSeconds:clip.end}:{})});
+  const acknowledged=await terminal({ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename,uniqueFrames,duplicateFrames,quality:chooseGifQuality(job.quality).name,videoSize,...(clip.trimmed?{startSeconds:clip.start,endSeconds:clip.end}:{})});
   if(acknowledged)setTimeout(closeSelf,5000);
   else if(closeButton)closeButton.hidden=false;
 }

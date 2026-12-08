@@ -586,6 +586,10 @@ function gifError(value){
 function publishGif(job,result,tabId){
   const area=chrome.storage.session||chrome.storage.local;
   const report={jobId:job.id,status:result.status,error:result.error||'',tabId,sourceTabId:job.sourceTabId??null};
+  const {sourceWidth,sourceHeight,gifWidth,gifHeight,alternate}=result.videoSize||{};
+  if(result.status==='saved'&&[sourceWidth,sourceHeight,gifWidth,gifHeight].every(value=>Number.isInteger(value)&&value>0&&value<=65535)&&typeof alternate==='boolean'){
+    report.videoSize={sourceWidth,sourceHeight,gifWidth,gifHeight,alternate};
+  }
   return area.set({[GIF_LAST]:report}).then(()=>{
     if(Number.isInteger(job.sourceTabId)){
       // Page UI can be gone; the saved sidebar report is the durable outcome.
@@ -610,7 +614,7 @@ function settleGif(message,sender){
       return {ok:true};
     }
     const status=message.ok===true?'saved':message.cancelled===true?'canceled':'failed';
-    await publishGif(job,{status,error:status==='failed'?gifError(message.error):''},tabId);
+    await publishGif(job,{status,error:status==='failed'?gifError(message.error):'',videoSize:message.videoSize},tabId);
     if(status==='failed')await area.set({[key]:{...job,stage:message.uncertain===true?'saving':'failed',error:gifError(message.error)}});
     else await area.remove([key,worker]);
     return {ok:true};
