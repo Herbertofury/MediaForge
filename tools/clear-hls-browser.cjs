@@ -5,6 +5,8 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const http=require('node:http');
+const disk=require('node:fs');
+const {createHash}=require('node:crypto');
 const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
 
@@ -30,6 +32,32 @@ const {chromium}=require('playwright');
     const codec='CODECS="avc1.64002a,mp4a.40.2"';
     const master=Buffer.from('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=320x180,FRAME-RATE=30,'+codec+
       '\npreview.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x720,FRAME-RATE=120,'+codec+'\nselected.m3u8\n');
+    const large=process.env.MFGX_TEST_LARGE==='1';
+    let largeExpected,largeInit,largeList,largeParts;
+    if(large){
+      // Authored 6-second fixture made larger than the old memory ceiling using
+      // valid trailing ISO BMFF free boxes; not a quality/compression benchmark.
+      execFileSync(ff,['-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=30:duration=6',
+        '-f','lavfi','-i','sine=frequency=587:sample_rate=48000:duration=6','-c:v','libx264','-preset','veryfast',
+        '-pix_fmt','yuv420p','-g','30','-sc_threshold','0','-threads','2','-c:a','aac','-b:a','96k',
+        '-hls_time','1','-hls_playlist_type','vod','-hls_segment_type','fmp4','-hls_fmp4_init_filename','large-init.mp4',
+        '-hls_segment_filename','large-part%d.m4s','large.m3u8'],{cwd:temp,stdio:'pipe',timeout:30000});
+      largeInit=await fs.readFile(path.join(temp,'large-init.mp4'));
+      largeList=await fs.readFile(path.join(temp,'large.m3u8'));
+      const pad=Buffer.alloc(12*1024*1024);
+      pad.writeUInt32BE(pad.length);pad.write('free',4);
+      const digest=createHash('sha256').update(largeInit);
+      let total=largeInit.length;
+      largeParts=new Map();
+      for(const name of (await fs.readdir(temp)).filter(n=>/^large-part\d+\.m4s$/.test(n)).sort()){
+        const bytes=Buffer.concat([await fs.readFile(path.join(temp,name)),pad]);
+        digest.update(bytes);total+=bytes.length;
+        largeParts.set('/'+name,bytes);
+      }
+      assert.equal(largeParts.size,6);
+      assert.ok(total>64*1024*1024);
+      largeExpected={total,hash:digest.digest('hex')};
+    }
     const hits=[];
     const data=new Map([
       ['/good.m3u8',master], ['/selected.m3u8',Buffer.from(selected)], ['/init.mp4',init],...childAssets,
@@ -39,6 +67,11 @@ const {chromium}=require('playwright');
       ['/cancel.m3u8',Buffer.from(selected.replace('part0.m4s','hold.m4s'))],
       ['/refused.m3u8',Buffer.from(selected.replace('part0.m4s','refused.m4s'))],
     ]);
+    if(large){
+      data.set('/large.m3u8',largeList);
+      data.set('/large-init.mp4',largeInit);
+      for(const [name,bytes] of largeParts)data.set(name,bytes);
+    }
     server=http.createServer((req,res)=>{
       const name=new URL(req.url,'http://localhost').pathname;
       if(name.startsWith('/page-')){
@@ -119,7 +152,48 @@ const {chromium}=require('playwright');
     await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
     assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
     assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,1);
-    console.log(JSON.stringify({oneClickVerified:true,originalBytes:original.length,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:4,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false}));
+    let largeBytes=null;
+    if(large){
+      const stage=async()=>panel.evaluate(async()=>{
+        const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('mediaforge-clear-hls-v1');
+        const files=[];
+        for await(const [name] of dir.entries())files.push(name);
+        return files.sort();
+      });
+      assert.deepEqual(await stage(),[]);
+      await panel.evaluate(async()=>{
+        const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('mediaforge-clear-hls-v1');
+        for(const name of ['pending.mp4','control.keep']){
+          const sink=await (await dir.getFileHandle(name,{create:true})).createWritable();
+          await sink.write(name+' scratch marker');await sink.close();
+        }
+      });
+      await source.goto(origin+'/page-large');
+      await source.bringToFront();
+      const button=panel.locator('.media-card').filter({hasText:'large.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+      await button.waitFor({timeout:10000});
+      hits.length=0;
+      await button.click();
+      await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent==='Stream MP4 saved.',null,{timeout:45000});
+      const rows=await worker.evaluate(()=>chrome.downloads.search({state:'complete'}));
+      assert.equal(rows.length,2);
+      const saved=rows.find(r=>r.fileSize>64*1024*1024);
+      assert.equal(saved?.fileSize,largeExpected.total);
+      assert.deepEqual(hits.map(x=>x[0]),['/large.m3u8','/large-init.mp4',...largeParts.keys()]);
+      for(let i=0;i<40;i++){
+        try{await fs.stat(saved.filename);break;}catch(e){if(e.code!=='ENOENT')throw e;}
+        await new Promise(resolve=>setTimeout(resolve,50));
+      }
+      const digest=createHash('sha256');
+      for await(const chunk of disk.createReadStream(saved.filename))digest.update(chunk);
+      assert.equal(digest.digest('hex'),largeExpected.hash);
+      largeBytes=saved.fileSize;
+      const valid=JSON.parse(execFileSync(probe,['-v','error','-count_frames','-show_streams','-of','json',saved.filename],{timeout:30000}));
+      assert.equal(+valid.streams.find(s=>s.codec_type==='video').nb_read_frames,180);
+      assert.equal(valid.streams.find(s=>s.codec_type==='audio').codec_name,'aac');
+      assert.deepEqual(await stage(),['control.keep']);
+    }
+    console.log(JSON.stringify({oneClickVerified:true,originalBytes:original.length,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:4,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

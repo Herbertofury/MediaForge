@@ -61,3 +61,24 @@ test('foreign origins and other protocols do not start any requests',async()=>{
     await assert.rejects(hls.assemble(url,root+'/watch',{request}));
   assert.deepEqual(hits,[]);
 });
+
+test('disk staging stays exclusive and leaves only its designated entry untouched during a busy job',async()=>{
+ const {request,hits}=fixture();
+ let accessed=false;
+ const locks={request:async(name,opts,fn)=>{
+    assert.equal(name,'mediaforge-clear-hls-v1');
+    assert.equal(opts.ifAvailable,true);
+    return fn(null);
+ }};
+ const storage={getDirectory:async()=>{accessed=true;throw new Error('unexpected storage read');}};
+ await assert.rejects(hls.withSave(main,root+'/watch',{request},()=>assert.fail('busy job cannot save'),{locks,storage}),/Another MediaForge/);
+ assert.equal(accessed,false);
+ assert.deepEqual(hits,[]);
+});
+test('origin-private storage failure never refetches or downgrades the source',async()=>{
+ const {request,hits}=fixture();
+ const locks={request:async(_name,_opts,fn)=>fn({})};
+ const storage={getDirectory:async()=>{throw new Error('Quota unavailable');}};
+ await assert.rejects(hls.withSave(main,root+'/watch',{request},()=>assert.fail('unavailable disk cannot save'),{locks,storage}),/Quota unavailable/);
+ assert.deepEqual(hits,[]);
+});

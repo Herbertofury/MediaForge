@@ -319,7 +319,7 @@ function createMediaCard(rec) {
   if(rec.nonDownloadable){
     const explanation=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';
     dl.disabled=!canStream;
-    dl.title=canStream?'Save clear HLS with in-band audio, up to 64 MiB. Keep the sidebar open.':explanation;
+    dl.title=canStream?'Save clear HLS with in-band audio. Keep the sidebar open.':explanation;
     save.disabled=true;save.title=explanation;
   }
   actions.append(dl,save);
@@ -436,23 +436,26 @@ async function saveStream(rec){
   try{
     if(!await samePage())throw new Error('The source tab changed. Open it and try again.');
     streamMessage('Checking the clear HLS playlist.',true);
-    const result=await globalThis.MediaForgeClearHls.assemble(rec.url,page,{
+    return await globalThis.MediaForgeClearHls.withSave(rec.url,page,{
       signal:controller.signal,
       progress:(done,total)=>streamMessage('Verified '+done+' of '+total+' fragments.',true),
+    },async result=>{
+      controller.signal.throwIfAborted();
+      if(!await samePage())throw new Error('The source tab changed. Nothing was saved.');
+      controller.signal.throwIfAborted();
+      streamMessage('Waiting for the browser to finish saving the MP4.',false);
+      temporaryUrl=URL.createObjectURL(result.blob);
+      const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
+      try{
+        const id=await chrome.downloads.download({url:temporaryUrl,filename:'MediaForge GX/Stream-'+(stem||'video')+'.mp4',
+          saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
+        handedOff=true;
+        await savedStream(id,result.blob.size);
+      }finally{URL.revokeObjectURL(temporaryUrl);temporaryUrl=null;}
+      const q=result.quality;
+      streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+' at '+q.fps+' fps.':'.'),false);
+      return {ok:true};
     });
-    controller.signal.throwIfAborted();
-    if(!await samePage())throw new Error('The source tab changed. Nothing was saved.');
-    controller.signal.throwIfAborted();
-    streamMessage('Waiting for the browser to finish saving the MP4.',false);
-    temporaryUrl=URL.createObjectURL(result.blob);
-    const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
-    const id=await chrome.downloads.download({url:temporaryUrl,filename:'MediaForge GX/Stream-'+(stem||'video')+'.mp4',
-      saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
-    handedOff=true;
-    await savedStream(id,result.blob.size);
-    const q=result.quality;
-    streamMessage('Stream MP4 saved'+(q?'  /  '+q.width+'x'+q.height+' at '+q.fps+' fps.':'.'),false);
-    return {ok:true};
   }catch(error){
     const message=controller.signal.aborted&&!handedOff?'Stream canceled. Nothing was saved.':
       (error instanceof TypeError&&!handedOff?'The stream could not be read. No alternate source was used.':String(error?.message||'Stream could not be saved.'));

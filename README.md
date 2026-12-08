@@ -244,7 +244,10 @@ MediaForge GX is MIT-licensed. Third-party portions retain their original notice
 
 When a page exposes an explicit playlist on its own origin, **Save stream MP4**
 appears in the sidebar. The first supported shape is on-demand fragmented MP4
-with H.264 and in-band AAC, within 64 MiB. Keep the sidebar open until the browser
+with H.264 and in-band AAC. With browser-private disk staging the bound is
+512 MiB, subject to browser storage and the transfer limits (16 MiB per fragment,
+30 seconds per response, five minutes total). Without that capability the
+memory-only bound is 64 MiB. Keep the sidebar open until the browser
 confirms the save; cancel before saving to stop the transfer. No media is
 re-encoded, cookies are not forwarded, and the extension does not retry with a
 lower rendition. Protected, separate-audio, live, DASH, redirected, and incomplete
