@@ -154,6 +154,10 @@ function ditherBytes(amplitude) {
   return table;
 }
 
+export function gifDitherByteTable(amount) {
+  return ditherBytes(Math.max(0, Math.min(18, Number(amount) || 0)));
+}
+
 export function applyPaletteDither(rgba, palette, width, amount = 6) {
   if (!Number.isFinite(width) || width <= 0) return applyPalette(rgba, palette);
   const out = new Uint8Array(rgba.length / 4);

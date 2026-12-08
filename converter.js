@@ -1,5 +1,6 @@
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
+import { loadRustGifDither, qualifiesForRustGifDither } from './src/gif-dither-wasm.mjs';
 import { delayMillisecondsForFrame, planGifTail, sameFrameBytes, chooseGifQuality, resolveGifRange, completeGifVideoBlob } from './src/gif-utils.mjs';
 
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
@@ -94,9 +95,9 @@ async function seekDecoded(t,signal){
   if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be decoded');
 }
 
-function encodePending(encoder, rgba, width, height, delayMs, quality){
+function encodePending(encoder, rgba, width, height, delayMs, quality, paletteDither){
   const palette=quantizeFrame(rgba,quality.colors);
-  const index=quality.dither>0 ? applyPaletteDither(rgba,palette,width,quality.dither) : applyPalette(rgba,palette);
+  const index=quality.dither>0 ? paletteDither(rgba,palette,width,quality.dither) : applyPalette(rgba,palette);
   encoder.writeFrame(index,width,height,{palette,delay:delayMs,repeat:0,dispose:1});
 }
 
@@ -165,6 +166,9 @@ async function renderGif(job,quality,signal){
   let width=video.videoWidth,height=video.videoHeight;if(!width||!height)throw new Error('Could not determine video dimensions.');
   const maxWidth=Math.max(0,Number(job.maxWidth)||0);if(maxWidth&&width>maxWidth){height=Math.max(1,Math.round(height*(maxWidth/width)));width=maxWidth;}
   if(width>65535||height>65535)throw new Error('Source dimensions exceed GIF format limits.');
+  const paletteDither=quality.dither>0&&qualifiesForRustGifDither(width,height) ?
+    await loadRustGifDither() || applyPaletteDither : applyPaletteDither;
+  signal.throwIfAborted();
   canvas.width=width;canvas.height=height;
   const encoder=GIFEncoder();
   let pendingRgba=null,pendingDelay=0,uniqueFrames=0,duplicateFrames=0;
@@ -190,7 +194,7 @@ async function renderGif(job,quality,signal){
       duplicateFrames++;
     }else{
       if(pendingRgba){
-        encodePending(encoder,pendingRgba,width,height,pendingDelay,quality);
+        encodePending(encoder,pendingRgba,width,height,pendingDelay,quality,paletteDither);
         uniqueFrames++;
         if(encoder.byteLength()>MAX_SAFE_GIF_BYTES)throw new Error('The GIF grew beyond the browser-safe 3.75 GiB output boundary. Reduce dimensions/FPS or trim the source; no partial/corrupt file was saved.');
       }
@@ -210,7 +214,7 @@ async function renderGif(job,quality,signal){
   }
 
   signal.throwIfAborted();
-  if(pendingRgba){encodePending(encoder,pendingRgba,width,height,pendingDelay,quality);uniqueFrames++;}
+  if(pendingRgba){encodePending(encoder,pendingRgba,width,height,pendingDelay,quality,paletteDither);uniqueFrames++;}
   encoder.finish();
   const gifBlob=new Blob(encoder.parts(),{type:'image/gif'});
   if(!gifBlob.size)throw new Error('GIF encoder returned an empty file.');

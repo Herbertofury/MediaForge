@@ -24,7 +24,7 @@ function timing(b){
  const baseline=process.env.MFGX_PALETTE_BASELINE;
  // Optional controlled comparison: swap only the palette module on loopback.
  const renderFixture=textured?'testsrc2=s=256x192:r=50:d=1':"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128";
- const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/vendor/gifenc/gifenc.mjs']);
+ const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/vendor/gifenc/gifenc.mjs']);
  let browser, server;
  try{
   const source=path.join(dir,'fixture.webm');
@@ -32,8 +32,8 @@ function timing(b){
   server=http.createServer(async(req,res)=>{
    try{
     if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
-    if(!allowed.has(req.url))return res.writeHead(404).end();
-    res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':'text/javascript'}).end(await fs.readFile(baseline&&req.url==='/src/quantize.mjs'?baseline:path.join(runtime,req.url)));
+    if(!allowed.has(req.url)||(req.url==='/src/gif-dither.wasm'&&process.env.MFGX_HIDE_DITHER_WASM==='1'))return res.writeHead(404).end();
+    res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':req.url.endsWith('wasm')?'application/wasm':'text/javascript'}).end(await fs.readFile(baseline&&req.url==='/src/quantize.mjs'?baseline:path.join(runtime,req.url)));
    }catch{res.end();}
   });
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -45,7 +45,15 @@ function timing(b){
    const context=await browser.newContext();
    await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
    await context.addInitScript(({origin,fps})=>{
-    window.mediaForgeProof={started:performance.now(),downloads:0};
+    window.mediaForgeProof={started:performance.now(),downloads:0,rustFrames:0};
+    const instantiate=WebAssembly.instantiate.bind(WebAssembly);
+    WebAssembly.instantiate=async(...args)=>{
+     const result=await instantiate(...args), exports=result.instance?.exports;
+     if(!exports?.map||!exports?.reserve)return result;
+     return {...result,instance:{exports:{...exports,map(...inputs){
+      const ok=exports.map(...inputs);if(ok===1)window.mediaForgeProof.rustFrames++;return ok;
+     }}}};
+    };
     const store={get:async key=>({[key]:{sourceUrl:origin+'/motion.webm',fps,filename:'proof.gif',quality:'maximum'}})};
     Object.defineProperty(window,'chrome',{value:{storage:{session:store},tabs:{getCurrent(){}},
      downloads:{async download({url}){window.mediaForgeProof.downloads++;const bytes=new Uint8Array(await (await fetch(url)).arrayBuffer());
@@ -56,6 +64,8 @@ function timing(b){
    const page=await context.newPage();await page.goto(origin+'/converter.html#speed');
    await page.waitForFunction(()=>window.mediaForgeProof?.complete,{},{timeout:155000});
    const result=await page.evaluate(()=>window.mediaForgeProof);
+   if(process.env.MFGX_EXPECT_DITHER==='rust')assert.ok(result.rustFrames>0,'GIF export did not actually map frames with Rust');
+   if(process.env.MFGX_EXPECT_DITHER==='js')assert.equal(result.rustFrames,0,'expected JS fallback');
    assert.equal(result.downloads,1);assert.equal(result.complete.ok,true,JSON.stringify(result.complete));
    const bytes=Buffer.from(result.base64,'base64'), report=timing(bytes);
    assert.equal(report.frames,fps,JSON.stringify(report));
@@ -69,7 +79,7 @@ function timing(b){
     assert.ok(decoded[0]+85<decoded.at(-1),'changing source frames must stay in order');
     assert.ok(decoded.every((value,i)=>i===0||decoded[i-1]<value),'distinct frames must retain progression');
    }
-   console.log(JSON.stringify({fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),first:decoded[0],last:decoded.at(-1)}));
+   console.log(JSON.stringify({fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),rustFrames:result.rustFrames,first:decoded[0],last:decoded.at(-1)}));
    await context.close();
   }
  }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}
