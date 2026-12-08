@@ -110,19 +110,24 @@ fn ms(value: &str) -> Result<u64> {
     Ok(number(Some(whole), 0, 3600)? * 1000 + fraction)
 }
 
-fn path(template: &str, id: &str, number: Option<u64>) -> Result<String> {
+fn path(template: &str, id: &str, media_index: Option<(u64, u64)>) -> Result<String> {
     let mut out = template.replace("$RepresentationID$", id);
-    if let Some(n) = number {
-        let plain = out.matches("$Number$").count();
-        let padded = out.matches("$Number%05d$").count();
-        if plain + padded != 1 {
+    if let Some((n, t)) = media_index {
+        let matches = ["$Number$", "$Number%05d$", "$Time$"]
+            .into_iter()
+            .flat_map(|token| out.matches(token));
+        let mut matches = matches;
+        let token = matches.next().ok_or("unsupported_dash_template")?;
+        if matches.next().is_some() {
             return Err("unsupported_dash_template");
         }
-        if plain == 1 {
-            out = out.replace("$Number$", &n.to_string());
-        } else {
-            out = out.replace("$Number%05d$", &format!("{n:05}"));
-        }
+        let value = match token {
+            "$Number$" => n.to_string(),
+            "$Number%05d$" => format!("{n:05}"),
+            "$Time$" => t.to_string(),
+            _ => unreachable!(),
+        };
+        out = out.replace(token, &value);
     }
     if out.len() > 256
         || (!out.ends_with(".m4s") && !out.ends_with(".mp4"))
@@ -220,10 +225,10 @@ fn read_track(node: Node<'_, '_>, id: &str, is_video: bool, duration: u64) -> Re
         }
         layout.push((t, span, repeat));
         for _ in 0..=repeat {
-            media.push(path(pattern, id, Some(n))?);
+            media.push(path(pattern, id, Some((n, t)))?);
             n += 1;
+            t += span;
         }
-        t += span * (repeat + 1);
     }
     let micros = t as u128 * 1_000_000 / scale as u128;
     let error = micros.abs_diff(duration as u128 * 1000);
@@ -453,6 +458,28 @@ mod tests {
             let local = p.local_manifest();
             assert!(!local.contains("v-hi") && !local.contains("init-a.mp4"));
             assert!(local.contains("t=\"1950\" d=\"75\""));
+        }
+    }
+
+    #[test]
+    fn resolves_time_addresses_in_each_tracks_raw_clock() {
+        let time_mpd = MPD
+            .replace("$Number%05d$", "$Time$")
+            .replace("$Number$", "$Time$")
+            .replace("d=\"1000\" r=\"1\"", "t=\"0\" d=\"1000\" r=\"1\"");
+        let p = plan(time_mpd.as_bytes()).unwrap();
+        assert_eq!(p.video.media, ["v-hi-0.m4s", "v-hi-1000.m4s"]);
+        assert_eq!(p.audio.media, ["a-0.m4s", "a-950.m4s", "a-1950.m4s"]);
+        for bad in [
+            "$Time$-$Time$",
+            "$Time$-$Number$",
+            "$Time$-$Number%05d$",
+            "$Time%09d$",
+        ] {
+            assert!(
+                plan(time_mpd.replace("$Time$", bad).as_bytes()).is_err(),
+                "{bad}"
+            );
         }
     }
 
