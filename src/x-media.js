@@ -40,21 +40,25 @@
     const type = String(v.content_type || v.mime_type || v.contentType || v.type || '').toLowerCase();
     const mp4 = !/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname) && (type.includes('video/mp4') || /\.mp4$/i.test(u.pathname));
     if (!mp4) return null;
-    const dims = dimensionsFromUrl(u.href);
+    const dimension = value => {
+      const n = Number(value);
+      return Number.isInteger(n) && n > 0 && n <= 32768 ? n : 0;
+    };
+    const advertised = {width:dimension(v.width),height:dimension(v.height)};
+    const path = dimensionsFromUrl(u.pathname);
+    const dims = advertised.width && advertised.height ? advertised :
+      dimension(path.width) && dimension(path.height) ? path : {width:0,height:0};
+    const rate = Number(v.bitrate ?? v.bit_rate ?? v.tbr);
     return {
       url: u.href,
-      bitrate: Math.max(0, Number(v.bitrate ?? v.bit_rate ?? v.tbr) || 0),
-      width: Math.max(0, Number(v.width) || dims.width || 0),
-      height: Math.max(0, Number(v.height) || dims.height || 0),
+      bitrate: Number.isFinite(rate) && rate > 0 && rate <= Number.MAX_SAFE_INTEGER ? rate : 0,
+      ...dims,
       contentType: 'video/mp4'
     };
   }
 
-  function variantScore(v) {
-    if (!v) return -1;
-    const area = (v.width || 0) * (v.height || 0);
-    return area * 1e7 + (v.bitrate || 0);
-  }
+  const pixelArea = v => v.width * v.height;
+  const compareVariants = (a,b) => pixelArea(b) - pixelArea(a) || b.bitrate - a.bitrate;
 
   function normalizedVariants(variants) {
     const byUrl = new Map();
@@ -62,10 +66,16 @@
       const variant = normalizeVideoVariant(raw);
       if (!variant) continue;
       const previous = byUrl.get(variant.url);
-      // Duplicate identity must not discard richer later quality evidence.
-      if (!previous || variantScore(variant) > variantScore(previous)) byUrl.set(variant.url, variant);
+      if (!previous) {
+        byUrl.set(variant.url, variant);
+        continue;
+      }
+      // Two observations of the exact file can complement each other. Never
+      // borrow any quality metadata from the preview or a sibling rendition.
+      const dims = pixelArea(variant) > pixelArea(previous) ? variant : previous;
+      byUrl.set(variant.url,{...dims,bitrate:Math.max(variant.bitrate,previous.bitrate)});
     }
-    return [...byUrl.values()].sort((a, b) => variantScore(b) - variantScore(a));
+    return [...byUrl.values()].sort(compareVariants);
   }
 
   function chooseBestVariant(variants) {
@@ -312,18 +322,18 @@
       }
       return { ...existing, ...attribution };
     }
-    const all = [...(existing.variants || []), ...(incoming.variants || [])];
+    const all = [existing, ...(existing.variants || []), incoming, ...(incoming.variants || [])];
     const variants = normalizedVariants(all);
-    const best = variants[0] || existing;
+    const best = variants[0] || (incoming.url ? incoming : existing);
     return {
       ...existing,
       ...incoming,
       ...attribution,
       variants,
-      url: best.url || incoming.url || existing.url,
-      width: best.width || incoming.width || existing.width || 0,
-      height: best.height || incoming.height || existing.height || 0,
-      bitrate: best.bitrate || incoming.bitrate || existing.bitrate || 0,
+      url: best.url,
+      width: best.width || 0,
+      height: best.height || 0,
+      bitrate: best.bitrate || 0,
       // Sparse duplicate entities must not erase previously discovered duration.
       durationMs: incoming.durationMs || existing.durationMs || 0,
       thumb: existing.thumb || incoming.thumb || '',
@@ -414,7 +424,6 @@
     normalizeMediaEntity,
     collectMedia,
     qualityLabel,
-    variantScore,
     xVideoAsset,
     gifConvertible,
     gifSourceCandidates,

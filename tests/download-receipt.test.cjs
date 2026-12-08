@@ -159,6 +159,23 @@ test('queued direct downloads use top observed bytes and collapse stale duplicat
  assert.deepEqual(f.calls.map(row=>row.url),[large]);
 });
 
+test('queued original downloads choose real bitrate evidence after a preview update',async()=>{
+ const f=fixture();
+ const X=require('../src/x-media.js');
+ const origin='https://video.twimg.com/ext_tw_video/12345678/pu/vid/';
+ const variants=[
+   {url:origin+'640x360/preview.mp4',bitrate:6000000},
+   {url:origin+'1920x1080/no-bitrate.mp4'},
+   {url:origin+'1920x1080/measured.mp4',bitrate:2200000}
+ ];
+ const observations=variants.map(variant=>X.normalizeMediaEntity({
+   type:'video',media_key:'7_owned',video_info:{variants:[variant]}
+ },{tweetId:'123456789'},0));
+ const observed=observations.reduce(X.mergeRecord);
+ await freshWorker().trackSelectionBatch([observed],0,0);
+ assert.deepEqual(f.calls.map(row=>row.url),[variants[2].url]);
+});
+
 test('download receipt distinguishes a completed web page from verified media',()=>{
  const row={id:5,name:'source.mp4',state:'pending'};
  const exported=require('../src/background.js').browserDownloadResult;
