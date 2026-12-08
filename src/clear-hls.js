@@ -267,22 +267,39 @@
       entry.resources=[stage ? await stage.add(name,bytes) : {name,bytes}];
     }
     for(const entry of pairs){
-      let sequence=null;
-      const {segments,durations}=entry.plan;
+      const {durations}=entry.plan;
       const target=Math.ceil(Math.max(...durations.map(Number)));
-      const map=entry.resources[0].name;
-      const playlist=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-PLAYLIST-TYPE:VOD',
-        '#EXT-X-TARGETDURATION:'+target,'#EXT-X-MAP:URI="'+map+'"'];
-      for(let i=0;i<segments.length;i++){
-        const bytes=await load(segments[i],Math.min(16*1024*1024,cap-size));
-        sequence=checkPart(bytes,false,sequence);
+      entry.playlistRows=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-PLAYLIST-TYPE:VOD',
+        '#EXT-X-TARGETDURATION:'+target,'#EXT-X-MAP:URI="'+entry.resources[0].name+'"'];
+      entry.next=0;
+      entry.sequence=null;
+    }
+    const one=16*1024*1024;
+    const pending=entry=>entry.next<entry.plan.segments.length;
+    while(pairs.some(pending)){
+      const eligible=pairs.filter(pending);
+      // Stage mode can overlap the two independently ordered tracks.
+      // Never issue two requests near the aggregate cap, and never hold
+      // more than one bounded response per track or change in-memory saves.
+      const batch=stage&&cap-size>=2*one ? eligible : eligible.slice(0,1);
+      const media=await Promise.all(batch.map(entry=>
+        load(entry.plan.segments[entry.next],Math.min(one,cap-size)).then(bytes=>
+          ({entry,bytes,sequence:checkPart(bytes,false,entry.sequence)}))));
+      signal.throwIfAborted();
+      // All bytes in this round must be verified before either track commits.
+      for(const {entry,bytes,sequence} of media){
+        signal.throwIfAborted();
+        entry.sequence=sequence;
+        const i=entry.next++;
         size+=bytes.length;
         const name='chunk-'+entry.kind+'-'+String(i+1).padStart(5,'0')+'.m4s';
         entry.resources.push(stage ? await stage.add(name,bytes) : {name,bytes});
-        playlist.push('#EXTINF:'+durations[i]+',',name);
+        entry.playlistRows.push('#EXTINF:'+entry.plan.durations[i]+',',name);
         progress(++done,total);
       }
-      entry.playlist=[...playlist,'#EXT-X-ENDLIST',''].join('\n');
+    }
+    for(const entry of pairs){
+      entry.playlist=[...entry.playlistRows,'#EXT-X-ENDLIST',''].join('\n');
       if(stage){
         const bytes=new TextEncoder().encode(entry.playlist);
         entry.manifest=await stage.add(entry.kind+'.m3u8',bytes);
@@ -359,6 +376,7 @@
       return {size,segments:plan.segments.length,
         quality:choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null};
     } catch(error) {
+      controller.abort(); // cancel any independently pending paired read
       if(deadline)fail('The stream exceeded the save time limit. Nothing was saved.');
       throw error;
     } finally { clearTimeout(timeout); signal?.removeEventListener('abort',remove); }

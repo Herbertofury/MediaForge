@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.31
+- Read one video fragment and one audio fragment at a time in parallel for disk-backed split HLS. The next fragment in either track waits for verification and staging; the memory-only and in-band download paths are unchanged. A failed response cancels a still-pending sibling request and never publishes partial output.
+
 ## 0.5.30
 - Save larger supported clear split HLS without keeping a full video in browser memory. The sidebar stages verified video and audio in temporary browser storage and writes a standard MP4 without re-encoding. The disk-backed split path supports up to 128 MiB of input, subject to browser storage limits. The 15 MiB memory-only fallback and existing in-band saves are unchanged.
 - A canceled or incomplete save does not publish an MP4 or silently substitute a lower-quality rendition.

@@ -303,3 +303,45 @@ test('split disk cancellation or an incomplete worker result removes only owned 
     assert.ok(!hits.includes('/preview.m3u8'));
   }
 });
+
+test('staged split tracks overlap at most one request per track and keep each track ordered',async()=>{
+ const {navigator}=fakeStageFolder();
+ const video=media.replace('init.mp4','video-init.mp4').replace('segment.m4s','video-segment.m4s').replace('#EXT-X-ENDLIST','#EXTINF:1,\nvideo-next.m4s\n#EXT-X-ENDLIST');
+ const audio=media.replace('init.mp4','audio-init.mp4').replace('segment.m4s','audio-segment.m4s').replace('#EXT-X-ENDLIST','#EXTINF:1,\naudio-next.m4s\n#EXT-X-ENDLIST');
+ const f=splitFixture({'/highest.m3u8':video,'/audio.m3u8':audio,'/video-next.m4s':fragment(6),'/audio-next.m4s':fragment(2)});
+ const active=new Set(), batches=[];
+ let peak=0;
+ const request=async(url,options)=>{
+  const name=new URL(url).pathname;
+  if(!/(audio|video)-(segment|next)/.test(name))return f.request(url,options);
+  const role=name.slice(1).split('-')[0];
+  assert.ok(!active.has(role));
+  active.add(role);
+  batches.push(name);
+  peak=Math.max(peak,active.size);
+  await new Promise(resolve=>setTimeout(resolve,10));
+  active.delete(role);
+  return f.request(url,options);
+ };
+ await hls.withSave(main,root+'/watch',{request,async stagedMux(stage){
+   const sink=await stage.output.createWritable();
+   await sink.write(new Uint8Array([1]));await sink.close();return 1;
+ }},()=>{},navigator);
+ assert.equal(peak,2);
+ assert.deepEqual(batches,['/video-segment.m4s','/audio-segment.m4s','/video-next.m4s','/audio-next.m4s']);
+});
+test('a malformed paired fragment aborts its still-pending sibling and saves nothing',async()=>{
+ const {navigator,files}=fakeStageFolder();
+ const f=splitFixture({'/video-segment.m4s':sample.subarray(0,10)});
+ let siblingAbort=false;
+ const request=(url,options)=>{
+  if(!url.endsWith('/audio-segment.m4s'))return f.request(url,options);
+  return new Promise((resolve,reject)=>options.signal.addEventListener('abort',()=>{
+   siblingAbort=true;
+   reject(new DOMException('Aborted','AbortError'));
+  },{once:true}));
+ };
+ await assert.rejects(hls.withSave(main,root+'/watch',{request,async stagedMux(){assert.fail('must not mux');}},()=>assert.fail('must not save'),navigator),/fragment is incomplete|outside the supported/);
+ assert.ok(siblingAbort);
+ assert.deepEqual([...files.keys()],['control.keep']);
+});
