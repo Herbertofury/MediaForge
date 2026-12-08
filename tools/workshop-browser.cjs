@@ -24,8 +24,14 @@ async function main() {
     assert.ok(origin === 'null' || origin.startsWith('chrome-extension://'));
     const prefix = 'chrome-extension://' + new URL(service.url()).hostname;
     const attempts = [];
+    // Built-in startup tabs (such as Opera's GX Corner) can load even with
+    // extensions disabled. Block them too, but don't attribute their page
+    // traffic to the extension. Unknown-frame or worker requests still count.
+    const startupPages = new Set(context.pages());
     await context.route(/^https?:\/\//, route => {
-      attempts.push(route.request().url());
+      let fromStartup = false;
+      try { fromStartup = startupPages.has(route.request().frame().page()); } catch {}
+      if (!fromStartup) attempts.push(route.request().url());
       return route.abort();
     });
     const panel = await context.newPage();
