@@ -127,3 +127,15 @@ test('ordinary web tabs cannot spoof converter outcomes',t=>{
  assert.equal(B.trustedSender({tab:{url:'https://fixture.test'}},{type:'mfgx:gifDone',jobId:'x'}),false);
  assert.equal(B.trustedSender({}, {type:'mfgx:gifSaving',jobId:'x'}),false);
 });
+
+test('GIF and ZIP queue the best observed bytes for a known X attachment',async t=>{
+ const f=fixture(t);
+ const small='https://video.twimg.com/ext_tw_video/12345678/pu/vid/640x360/a.mp4';
+ const large='https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/b.mp4';
+ const record={type:'video',url:small,variants:[{url:large}]};
+ const gif=await B.queueGif(record,{});
+ assert.equal(f.saved.get('gifJob:'+gif.jobId).sourceUrl,large);
+ const zip=await B.queueZip([record]);
+ assert.equal(f.saved.get('zipJob:'+zip.jobId).records[0].url,large);
+ assert.equal(record.url,small);
+});

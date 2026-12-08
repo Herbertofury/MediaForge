@@ -1087,7 +1087,10 @@
     button?.classList.remove('mfgx-busy');
     if (r?.ok) {
       toast('GIF conversion queued in the background', 'ok');
-      if(r.jobId)pendingGifJobs.add(r.jobId);
+      if(r.jobId){
+        if(pendingGifJobs.size>=128)pendingGifJobs.delete(pendingGifJobs.values().next().value);
+        pendingGifJobs.add(r.jobId);
+      }
     }
     else toast(r?.error || 'GIF conversion failed to start', 'error');
     return r;
@@ -1418,7 +1421,8 @@
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
-    if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.delete(message.jobId)){
+    if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.has(message.jobId)){
+      if(message.retryable!==true)pendingGifJobs.delete(message.jobId);
       if(!message.cancelled)toast(message.ok?'GIF saved':message.error||'GIF export failed',message.ok?'ok':'error');
       return false;
     }

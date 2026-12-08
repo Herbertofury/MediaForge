@@ -245,3 +245,28 @@ test('creator batch matches observed post and explicit author, not filename or p
     assert.equal(X.confirmedCreatorVideo({...own,pageUrl:'https://x.com/Creator/media',handle:'Creator',...change},'creator'),false);
   }
 });
+
+test('selects the best observed source only within the same attachment',()=>{
+ const root='https://video.twimg.com/ext_tw_video/';
+ const small=root+'12345678/pu/vid/640x360/a.mp4';
+ const large=root+'12345678/pu/vid/1920x1080/b.mp4';
+ const foreign=root+'99999999/pu/vid/3840x2160/c.mp4';
+ const r={type:'video',url:small,width:640,height:360,variants:[{url:foreign},{url:large},{url:small}],xAuthor:'owner'};
+ assert.deepEqual(X.gifSourceCandidates(small,r),[large,small]);
+ const selected=X.bestObservedRecord(r);
+ assert.equal(selected.url,large);
+ assert.deepEqual([selected.width,selected.height,selected.xAuthor],[1920,1080,'owner']);
+ assert.equal(r.url,small);
+ const external={...r,url:'https://example.test/video.mp4'};
+ assert.equal(X.bestObservedRecord(external),external);
+});
+
+test('requests the original known X photo rather than its thumbnail',()=>{
+ const small={type:'image',url:'https://pbs.twimg.com/media/Fixture.png?format=png&name=small'};
+ const original=X.bestObservedRecord(small);
+ assert.equal(new URL(original.url).searchParams.get('name'),'orig');
+ assert.equal(new URL(original.url).searchParams.get('format'),'png');
+ assert.match(small.url,/name=small/);
+ const external={type:'image',url:'https://example.test/media/Fixture.png?name=small'};
+ assert.equal(X.bestObservedRecord(external),external);
+});

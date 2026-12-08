@@ -100,12 +100,32 @@
     if(!url||!/^https?:$/.test(url.protocol)||url.username||url.password)return [];
     const first=url.href,asset=xVideoAsset(first);
     if(!asset||url.hostname!==VIDEO_HOST)return [first];
-    return [first,...normalizedVariants(record?.variants)
-      .map(v=>v.url).filter(v=>v!==first&&xVideoAsset(v)===asset)];
+    const seed={url:first,width:record?.width,height:record?.height,bitrate:record?.bitrate};
+    const variants=normalizedVariants([seed,...(Array.isArray(record?.variants)?record.variants:[])])
+      .filter(v=>xVideoAsset(v.url)===asset);
+    // Nonstandard same-asset URLs without downloadable MP4 metadata stay usable.
+    const ranked=variants.map(v=>v.url);
+    return ranked.includes(first)?ranked:[first,...ranked];
   }
 
   // Repeated API responses can enrich a selected rendition without changing
   // its URL. Include the usable variants in the observation fingerprint.
+  function bestObservedRecord(record) {
+    if(!record)return record;
+    if(record.type==='image'){
+      const url=safeUrl(record.url);
+      if(!url||url.username||url.password||url.port)return record;
+      const original=originalPhotoUrl(url.href);
+      return original&&original!==record.url?{...record,url:original}:record;
+    }
+    if(!['video','gif'].includes(record.type))return record;
+    const best=gifSourceCandidates(record.url,record)[0];
+    if(!best||best===record.url)return record;
+    const observed=normalizedVariants(record.variants).find(v=>v.url===best);
+    if(!observed)return record;
+    return {...record,url:best,width:observed.width,height:observed.height,bitrate:observed.bitrate};
+  }
+
   function mediaFingerprint(rec){
     return JSON.stringify([rec.tweetId,rec.key,rec.url,rec.type,rec.width,rec.height,rec.durationMs,rec.variants,rec.xAuthor,rec.xAuthorAmbiguous,rec.xForeignPostId]);
   }
@@ -398,6 +418,7 @@
     xVideoAsset,
     gifConvertible,
     gifSourceCandidates,
+    bestObservedRecord,
     mediaFingerprint,
     mergeRecord
   });

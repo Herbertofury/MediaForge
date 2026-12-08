@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.16
+
+- Use the best observed source for X video and GIF downloads and ZIPs, and request the original for recognized X photos. Don't recode originals.
+- GIF conversion retries the best source first and never silently uses a lower-ranked rendition. If another verified same-attachment source exists, choose it explicitly. Access refusals never trigger fallback.
+
 ## 0.5.15
 
 - A saved GIF receipt shows the primary or alternate source and the decoded video and exported GIF dimensions separately. The receipt survives a sidebar reload, without storing the source address.
