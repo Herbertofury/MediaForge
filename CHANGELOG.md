@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.23
+
+- Refuse a clear HLS download when movie fragments repeat, skip ahead, or arrive out of order, even if each URL returns a full HTTP response. No final file is saved on failure. Valid streams still keep their source bytes.
+
 ## 0.5.22
 
 - Keep reported bitrate and dimensions attached to the exact X video file they describe. A high-bitrate preview can no longer inflate another rendition and cause the wrong original to be saved.

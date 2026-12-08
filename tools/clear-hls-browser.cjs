@@ -66,6 +66,8 @@ const {chromium}=require('playwright');
       ['/offsite.m3u8',Buffer.from(selected.replace('part0.m4s','https://example.invalid/must-not-request.m4s'))],
       ['/cancel.m3u8',Buffer.from(selected.replace('part0.m4s','hold.m4s'))],
       ['/refused.m3u8',Buffer.from(selected.replace('part0.m4s','refused.m4s'))],
+      ['/repeated.m3u8',Buffer.from(selected.replace('part1.m4s','repeated.m4s'))],
+      ['/repeated.m4s',childAssets.get('/part0.m4s')],
     ]);
     if(large){
       data.set('/large.m3u8',largeList);
@@ -111,6 +113,7 @@ const {chromium}=require('playwright');
       ['short',/stream could not be read|response was incomplete|before its declared length/i,['/short.m3u8','/init.mp4','/short.m4s']],
       ['offsite',/outside the original site/,['/offsite.m3u8']],
       ['refused',/site refused or limited/,['/refused.m3u8','/init.mp4','/refused.m4s']],
+      ['repeated',/fragment sequence is missing, repeated, or out of order/,['/repeated.m3u8','/init.mp4','/part0.m4s','/repeated.m4s']],
     ]){
       await source.goto(origin+'/page-'+key);
       await source.bringToFront();
@@ -193,7 +196,7 @@ const {chromium}=require('playwright');
       assert.equal(valid.streams.find(s=>s.codec_type==='audio').codec_name,'aac');
       assert.deepEqual(await stage(),['control.keep']);
     }
-    console.log(JSON.stringify({oneClickVerified:true,originalBytes:original.length,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:4,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
+    console.log(JSON.stringify({oneClickVerified:true,originalBytes:original.length,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

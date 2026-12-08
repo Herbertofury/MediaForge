@@ -250,6 +250,8 @@ with H.264 and in-band AAC. With browser-private disk staging the bound is
 memory-only bound is 64 MiB. Keep the sidebar open until the browser
 confirms the save; cancel before saving to stop the transfer. No media is
 re-encoded, cookies are not forwarded, and the extension does not retry with a
-lower rendition. Protected, separate-audio, live, DASH, redirected, and incomplete
+lower rendition. This path requires consecutive MP4 movie-fragment sequence
+numbers, even across different URLs; a repeated, skipped, or unverified fragment
+stops the save. Protected, separate-audio, live, DASH, redirected, and incomplete
 inputs are not interchangeable with this path. For the supported playlist
 structure, see [HTTP Live Streaming (RFC 8216)](https://www.rfc-editor.org/rfc/rfc8216.html).

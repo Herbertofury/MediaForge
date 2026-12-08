@@ -116,7 +116,7 @@
     return false;
   };
 
-  function checkPart(bytes, init) {
+  function checkPart(bytes, init, previousSequence = null) {
     const view = new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
     function boxes(start,end,visitor) {
       for (let i=start; i<end;) {
@@ -131,7 +131,7 @@
         i += span;
       }
     }
-    let pending = false, done = false;
+    let pending = false, done = false, sequence = previousSequence;
     const kinds = new Set();
     boxes(0,bytes.length,(type,start,end) => {
       if (type === 'pssh') fail('Protected streams are not supported.');
@@ -151,6 +151,18 @@
       } else {
         if (type==='moof' && !pending && end-start>0 && end-start<=META) {
           if (metadataHasProtection(bytes,start,end,view)) fail('Protected streams are not supported.');
+          // Distinct playlist URLs can still send the same valid fragment or
+          // skip a fragment. Keep the movie's sequence across every resource.
+          let next = null;
+          boxes(start,end,(t,a,b) => {
+            if (t!=='mfhd') return;
+            if (next!==null || b-a!==8 || view.getUint32(a)!==0)
+              fail('The MP4 fragment sequence could not be verified. Nothing was saved.');
+            next = view.getUint32(a+4);
+          });
+          if (next===null || (sequence!==null && next!==sequence+1))
+            fail('The MP4 fragment sequence is missing, repeated, or out of order. Nothing was saved.');
+          sequence = next;
           pending = true;
         } else if (type==='mdat' && pending && end-start>0) {
           pending = false; done = true;
@@ -158,6 +170,7 @@
       }
     });
     if (!done || (init ? !kinds.has('vide') || !kinds.has('soun') : pending)) fail();
+    return sequence;
   }
 
   async function exact(url, max, signal, request) {
@@ -218,10 +231,10 @@
       const init = await load(plan.init,META);
       checkPart(init,true);
       await write(init);
-      let size = init.length, done = 0;
+      let size = init.length, done = 0, sequence = null;
       for (const segment of plan.segments) {
         const bytes = await load(segment,Math.min(16*1024*1024,cap-size));
-        checkPart(bytes,false);
+        sequence = checkPart(bytes,false,sequence);
         await write(bytes);
         size += bytes.length;
         progress(++done,plan.segments.length);
