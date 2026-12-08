@@ -171,3 +171,12 @@ metadata. MediaForge requests the selected photo's original rendition; the
 avatar stays its own URL. A thumbnail's decoded dimensions are not used for
 another file. This verifies the real hover action's requested URLs, not live
 X downloads, upstream success or comparative speed. No upstream code is bundled.
+
+### Open Graph discovery: URLs only
+
+[Open Graph structured properties](https://ogp.me/#structured) distinguish
+media URLs and alternate URLs from numeric dimensions, text labels and MIME
+types. MediaForge keeps URL-bearing properties without creating fake downloads
+from their sibling fields. The packaged Chromium fixture preserves five
+declared image/video URLs while excluding six non-URL values in two viewport
+sizes. Card assets are still metadata discoveries, not certified originals.

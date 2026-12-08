@@ -428,6 +428,22 @@
   const VIDEO_EXT_RE = /\.(?:mp4|m4v|mov|webm|mkv)(?:$|[?#])/i;
   const AUDIO_EXT_RE = /\.(?:mp3|m4a|aac|ogg|oga|opus|wav|flac)(?:$|[?#])/i;
 
+  function mediaMetaRecord(meta) {
+    const key = (meta.getAttribute('property') || meta.getAttribute('name') || '').trim().toLowerCase();
+    // Open Graph structured properties also carry dimensions, alt text and
+    // MIME types. These are not URLs, even if URL() can resolve the string.
+    const field = /(?:^|:)(image|video|audio)(?::(?:url|secure_url|src))?$|^twitter:player(?::stream)?$/.exec(key);
+    if (!field) return null;
+    const url = directMediaUrl(meta.content);
+    if (!url) return null;
+    const fallback = field[1] === 'image' ? 'photo' : (field[1] || 'video');
+    const streamingPage = fallback !== 'photo' && !looksLikeMedia(url);
+    return { type: mediaKindFromUrl(url, fallback), url,
+      ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin',
+      title: document.title, thumb: fallback === 'photo' ? url : '', source: 'metadata',
+      nonDownloadable: streamingPage, streamingPage };
+  }
+
   function mediaKindFromUrl(url, fallback = 'photo') {
     const u = String(url || '');
     if (/^data:image\/svg\+xml/i.test(u) || /\.svg(?:$|[?#])/i.test(u)) return 'svg';
@@ -789,12 +805,9 @@
     }
 
     for (const meta of document.querySelectorAll('meta[property],meta[name]')) {
-      const key = String(meta.getAttribute('property') || meta.getAttribute('name') || '').toLowerCase();
-      if (!/(?:^|:)(?:image|video|audio)(?::|$)|twitter:(?:image|player)/.test(key)) continue;
-      const url = directMediaUrl(meta.content);
-      if (!url) continue;
-      const fallback = key.includes('video') || key.includes('player') ? 'video' : key.includes('audio') ? 'audio' : 'photo';
-      add({ type: mediaKindFromUrl(url, fallback), url, ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin', title: document.title, thumb: fallback === 'photo' ? url : '', source: 'metadata', nonDownloadable: fallback !== 'photo' && !looksLikeMedia(url), streamingPage: fallback !== 'photo' && !looksLikeMedia(url) }, 'metadata');
+      const record = mediaMetaRecord(meta);
+      if (!record) continue;
+      add(record, 'metadata');
     }
 
     if (deep) {
@@ -1080,12 +1093,9 @@
 
     let metaCount = 0;
     for (const meta of document.querySelectorAll('meta[property],meta[name]')) {
-      const key = String(meta.getAttribute('property') || meta.getAttribute('name') || '').toLowerCase();
-      if (!/(?:^|:)(?:image|video|audio)(?::|$)|twitter:(?:image|player)/.test(key)) continue;
-      const url = directMediaUrl(meta.content);
-      if (!url) continue;
-      const fallback = key.includes('video') || key.includes('player') ? 'video' : key.includes('audio') ? 'audio' : 'photo';
-      add({ type: mediaKindFromUrl(url, fallback), url, ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin', title: document.title, thumb: fallback === 'photo' ? url : '', source: 'metadata', nonDownloadable: fallback !== 'photo' && !looksLikeMedia(url), streamingPage: fallback !== 'photo' && !looksLikeMedia(url) }, 'metadata');
+      const record = mediaMetaRecord(meta);
+      if (!record) continue;
+      add(record, 'metadata');
       if (++metaCount % 80 === 0) await cooperativeYield();
     }
 
