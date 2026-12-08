@@ -95,7 +95,7 @@ function isDownloadableUrl(raw) {
   }
 }
 
-const PANEL_COMMANDS = new Set(['mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:queueZip','mfgx:openPanel']);
+const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:queueZip','mfgx:openPanel']);
 const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving']);
 const GIF_LAST = 'mfgxGifLast';
 const gifTransitions = new Map();
@@ -144,6 +144,47 @@ async function startDownload(rec, options = {}) {
   });
   if (typeof downloadId !== 'number') throw new Error('The browser did not return a download ID.');
   return { downloadId, filename };
+}
+
+async function getMetOriginal(page, request=fetch) {
+  const id=sourceClassifier?.metObjectId(page);
+  if(!id)throw new Error('Open a Met collection object first.');
+  const response=await request('https://collectionapi.metmuseum.org/public/collection/v1/objects/'+id,{
+    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)
+  });
+  if(!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type')||'') || !response.body)
+    throw new Error('The Met could not verify an Open Access download for this work.');
+  const reader=response.body.getReader(), decoder=new TextDecoder();
+  let remaining=256*1024, json='';
+  try {
+    for(;;){
+      const {done,value}=await reader.read();
+      if(done)break;
+      remaining-=value.byteLength;
+      if(remaining<0){await reader.cancel().catch(()=>{});throw new Error('The Met response exceeded the catalog limit.');}
+      json+=decoder.decode(value,{stream:true});
+    }
+  }finally{reader.releaseLock();}
+  let data;
+  try{data=JSON.parse(json+decoder.decode());}
+  catch{throw new Error('The Met returned unreadable catalog data.');}
+  const record=sourceClassifier.metPublicOriginal(page,data);
+  if(!record)throw new Error('The Met did not provide a verified public-domain original for this work.');
+  return record;
+}
+
+async function downloadMetOriginal(tabId,page) {
+  const current=async()=>{
+    const tab=await chrome.tabs.get(tabId);
+    if(!tab?.active || tab.url!==page || (tab.pendingUrl&&tab.pendingUrl!==page))
+      throw new Error('The tab changed. Open the Met work again before downloading.');
+  };
+  if(!Number.isInteger(tabId)||tabId<=0)throw new Error('No active tab.');
+  await current();
+  const record=await getMetOriginal(page);
+  const settings=await getSettings();
+  await current();
+  return startDownload(record,{settings});
 }
 
 async function startBatch(items, options = {}) {
@@ -777,6 +818,13 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       return false;
     }
 
+    if(message.type==='mfgx:downloadMetOriginal'){
+      if(!isReceiptSender(sender)){sendResponse({ok:false,error:'Open Access downloads must start in the sidebar.'});return false;}
+      downloadMetOriginal(message.tabId,message.page).then(result=>sendResponse({ok:true,...result}),
+        error=>sendResponse({ok:false,error:String(error?.message||error).slice(0,180)}));
+      return true;
+    }
+
     if (message.type === 'mfgx:download') {
       startDownload(message.record, { saveAs: message.saveAs }).then((r) => sendResponse({ ok: true, ...r }), (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
       return true;
@@ -829,6 +877,7 @@ if (typeof module === 'object' && module.exports) {
     isDownloadableUrl,
     trustedSender,
     isReceiptSender,
+    getMetOriginal,
     browserDownloadResult,
     trackSelectionBatch,
     refreshDownloadReceipt,

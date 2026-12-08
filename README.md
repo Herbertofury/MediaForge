@@ -281,3 +281,7 @@ numbers, even across different URLs; a repeated, skipped, or unverified fragment
 stops the save. Protected, live, redirected, and incomplete
 inputs are not interchangeable with this path. For the supported playlist
 structure, see [HTTP Live Streaming (RFC 8216)](https://www.rfc-editor.org/rfc/rfc8216.html).
+
+### The Met Open Access
+
+On a supported Met collection-object page, choose **Download Met original** in the sidebar. MediaForge checks the exact work in the [official Met Collection API](https://metmuseum.github.io/) without using your session. It starts a browser download only when the catalog supplies a verified public-domain primary JPEG. Preview-only, restricted or unknown works produce a clear refusal instead of a fallback. This is not an entire collection or additional-image download.

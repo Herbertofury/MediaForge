@@ -15,6 +15,8 @@ const Classifier = globalThis.MediaForgeClassifier || null;
 
 let activeTabId = null;
 let activeWindowId = null;
+let activePageUrl = "";
+let metDownloadPending = false;
 let pageState = null;
 let records = [];
 let recordById = new Map();
@@ -822,6 +824,10 @@ async function loadPage() {
   if(gen!==loadGeneration)return;
   activeTabId = tab?.id ?? null;
   activeWindowId = tab?.windowId ?? null;
+  const currentUrl=tab?.url||'';
+  if (currentUrl!==activePageUrl) $('#metOriginalStatus').textContent='';
+  activePageUrl=currentUrl;
+  $('#metOriginalPanel').hidden=!Classifier?.metObjectId(activePageUrl);
   if (!activeTabId) {
     titleEl.textContent = 'No active tab'; metaEl.textContent = ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('IDLE'); return;
   }
@@ -860,6 +866,18 @@ function schedulePageLoad(delay=100){
   tabReloadTimer=setTimeout(()=>loadPage().catch(()=>{}),delay);
 }
 
+
+$('#metOriginalDownload').addEventListener('click',async()=>{
+  if(metDownloadPending||!activeTabId||!Classifier?.metObjectId(activePageUrl))return;
+  const button=$('#metOriginalDownload'), status=$('#metOriginalStatus');
+  const page=activePageUrl,tabId=activeTabId;
+  metDownloadPending=true;button.disabled=true;status.textContent='Checking The Met’s Open Access catalog…';
+  try{
+    const result=await sendRuntime({type:'mfgx:downloadMetOriginal',page,tabId});
+    if(tabId===activeTabId&&page===activePageUrl)status.textContent=result.ok?
+      'Original download requested. Check browser Downloads for completion.':result.error||'Could not start the original download.';
+  }finally{metDownloadPending=false;button.disabled=false;}
+});
 
 $('#refresh').addEventListener('click',async()=>{if(activeTabId)await sendTab(activeTabId,{type:'mfgx:rescan'});await loadPage();});
 $('#clearSearch').addEventListener('click',()=>{$('#searchInput').value='';requestRender();$('#searchInput').focus();});

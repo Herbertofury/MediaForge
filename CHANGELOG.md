@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.57
+
+- Download the verified public-domain primary JPEG of a Met collection work directly from the sidebar. The action uses the official Open Access catalog and never substitutes a preview.
+
 ## 0.5.56
 
 - Accelerate maximum-quality GIF color mapping with bundled Rust WebAssembly. Keep the original palette, frame timing and exact GIF bytes, with the existing JavaScript path as a fallback.
