@@ -109,6 +109,20 @@
         </div>
       </section>
     </div>
+
+    <details class="pane rules library" id="local-library">
+      <summary>My inactive scripts</summary>
+      <p class="section-copy">Keep exact copies of your scripts for later review. Choosing a file does not save it. Saved copies stay in this browser profile, never run, and can be removed or downloaded.</p>
+      <form class="rules-form" id="local-library-form">
+        <label for="local-script-file">Local userscript file</label>
+        <input id="local-script-file" type="file" accept=".js,.txt,text/javascript,text/plain">
+        <button type="submit" id="local-library-save" class="button button-primary" disabled>Save inactive copy</button>
+      </form>
+      <p id="local-library-preview" class="hint"></p>
+      <p id="local-library-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <p id="local-library-empty" class="hint">No inactive copies saved.</p>
+      <ul id="local-library-rows" class="local-library-rows"></ul>
+    </details>
     <details class="pane rules compare" id="compare">
       <summary>Compare script versions</summary>
       <p class="section-copy">See which declarations changed before you decide whether to update. The comparison is local and does not inspect or execute script code.</p>
