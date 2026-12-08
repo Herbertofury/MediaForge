@@ -48,3 +48,7 @@ MediaForge GX's 0.2 scanner/filter UI is independent project code; the upstream 
 - The unmodified upstream `dist/zip-core.min.js` is bundled locally in `vendor/zipjs/` next to the original license. It is used for stored ZIP/ZIP64, without remote workers or runtime assets.
 - [Published npm tarball](https://registry.npmjs.org/@zip.js/zip.js/-/zip.js-2.25.1.tgz) SHA-512 (npm): `sha512-/ZRBU5LNmnmj/4SGnvSmYe5UMavqeOg4MvfoMhAr0CRQGpRITwOJ8QD+9ppCIEkuzXJVDz0pIc8ZHCXoKCio1Q==`.
 - Bundled JS SHA-256: `d9166832dfb9309e478ed980921fd3c5f1b4a3a2ca302b654406ad2454ed80c9`.
+
+## Standalone stream helper (source only)
+
+The optional Rust helper in the source archive uses declared Cargo dependencies, including [roxmltree 0.21.2](https://docs.rs/roxmltree/0.21.2/roxmltree/) (MIT or Apache-2.0). Dependencies, compiled native code, and FFmpeg are not bundled into the browser extension ZIPs.

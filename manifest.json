@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "MediaForge GX",
   "short_name": "MediaForge GX",
-  "version": "0.5.17",
+  "version": "0.5.18",
   "description": "Instant-first, zero-lag deep media discovery with semantic content prioritization, best-quality X media, smart bulk filtering, ZIP/GIF export, and Picviewer CE+ integration.",
   "minimum_chrome_version": "114",
   "permissions": [
@@ -58,6 +58,7 @@
       ],
       "js": [
         "src/x-media.js",
+        "src/media-classifier.js",
         "src/content.js"
       ],
       "css": [

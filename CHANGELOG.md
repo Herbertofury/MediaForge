@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.18
+
+- Keep HLS playlists, DASH manifests and individual fragmented MP4 segments out of direct downloads, ZIP exports and GIF conversion. Show that they are stream metadata or partial media instead of reporting a misleading saved file.
+- Direct media still saves untouched. The separate Rust preview in the source archive can handle some clear HLS and DASH streams; it is not bundled into the browser extension.
+
 ## 0.5.17
 
 - Download the largest comparable rendition of the image the page is actually showing, instead of a different crop or a lazy placeholder.

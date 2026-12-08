@@ -315,7 +315,7 @@ function createMediaCard(rec) {
   const actions=document.createElement('div');actions.className='card-actions';
   const dl=button(rec.nonDownloadable?'Stream':'Download','download','download');
   const save=button('Save as…','save');
-  if(rec.nonDownloadable){dl.disabled=true;dl.title='This provider exposes a streamed/protected player, not a direct downloadable file.';save.disabled=true;save.title=dl.title;}
+  if(rec.nonDownloadable){dl.disabled=true;dl.title=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';save.disabled=true;save.title=dl.title;}
   actions.append(dl,save);
   if(!rec.streamingPage)actions.append(button('View','view'));
   actions.append(button('Copy','copy'),button(rec.streamingPage?'Open page':'Open','open'));
@@ -472,6 +472,9 @@ $('#zipSelected').addEventListener('click',async()=>{
   const chosen=await selectionForAction();if(!chosen.length)return;
   const eligible=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
   if(!eligible.length){setPill('ZIP NEEDS DIRECT URLs','error');return;}
+  if(chosen.some(r=>Classifier?.adaptiveSourceKind?.(r))){
+    setPill('DESELECT STREAMS TO ZIP FILES','error');return;
+  }
   const b=$('#zipSelected');b.classList.add('busy');
   const r=await sendRuntime({type:'mfgx:queueZip',records:eligible,options:{pageTitle:pageState?.page?.title||'page-media'}});
   b.classList.remove('busy');setPill(r?.ok?`ZIP ${eligible.length} QUEUED`:'ZIP ERROR',r?.ok?'success':'error');

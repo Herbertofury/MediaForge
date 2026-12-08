@@ -4,6 +4,7 @@
   window.__MEDIAFORGE_GX_CONTENT__ = true;
 
   const X = globalThis.MediaForgeX;
+  const Source = globalThis.MediaForgeClassifier;
   const X_SOURCE = 'mediaforge-gx/page/v1';
   const isX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(location.hostname);
   const pageProvider = (() => { const h=location.hostname.toLowerCase().replace(/^www\./,''); if(h==='youtube.com'||h.endsWith('.youtube.com')||h==='youtu.be')return 'youtube'; if(h==='spotify.com'||h.endsWith('.spotify.com'))return 'spotify'; if(h==='soundcloud.com'||h.endsWith('.soundcloud.com'))return 'soundcloud'; if(h==='bandcamp.com'||h.endsWith('.bandcamp.com'))return 'bandcamp'; if(isX)return 'x'; return 'web'; })();
@@ -215,6 +216,8 @@
   function decorateProviderRecord(input) {
     if (!input) return input;
     const rec = { ...input, provider: input.provider || pageProvider };
+    const adaptiveKind = Source?.adaptiveSourceKind(rec);
+    if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {
       let host = '';
       try { host = new URL(rec.url, location.href).hostname.toLowerCase(); } catch (_) {}
@@ -1079,6 +1082,12 @@
     const r = target.getBoundingClientRect();
     if (r.width < 48 || r.height < 48) return;
     b.querySelector('[data-action="gif"]').hidden = !X?.gifConvertible?.(rec);
+    for (const [action, label] of [['download', 'Download media'], ['save', 'Save as']]) {
+      const button = b.querySelector('[data-action="' + action + '"]');
+      const blocked = Source?.directMediaIssue(rec);
+      button.disabled = Boolean(blocked);
+      button.title = blocked || label;
+    }
     b.classList.add('mfgx-visible');
     const width = b.offsetWidth || 270;
     const left = Math.max(8, Math.min(innerWidth - width - 8, r.left + 10));
@@ -1094,7 +1103,7 @@
 
   async function onToolbarClick(event) {
     const btn = event.target.closest('button[data-action]');
-    if (!btn || !currentRecord) return;
+    if (!btn || btn.disabled || !currentRecord) return;
     event.preventDefault();
     event.stopPropagation();
     const action = btn.dataset.action;

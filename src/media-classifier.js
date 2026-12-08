@@ -20,6 +20,31 @@
     try { return new URL(String(raw || '')); } catch (_) { return null; }
   }
 
+  function adaptiveSourceKind(record) {
+    const mime = String(record?.mime || '').split(';',1)[0].trim().toLowerCase();
+    if (mime === 'application/dash+xml') return 'DASH';
+    if (['application/vnd.apple.mpegurl','application/x-mpegurl','audio/mpegurl','audio/x-mpegurl'].includes(mime)) return 'HLS';
+    if (mime === 'video/iso.segment') return 'stream segment';
+    const source = safeUrl(record?.url);
+    if (!source || !['http:','https:'].includes(source.protocol)) return '';
+    const suffix = source.pathname.split('/').at(-1);
+    let name = suffix;
+    try { name = decodeURIComponent(suffix); } catch (_) {}
+    if (/\.mpd$/i.test(name)) return 'DASH';
+    if (/\.m3u8$/i.test(name)) return 'HLS';
+    if (/\.m4s$/i.test(name)) return 'stream segment';
+    return '';
+  }
+
+  function directMediaIssue(record) {
+    const adaptive = adaptiveSourceKind(record);
+    if (adaptive) return adaptive === 'stream segment'
+      ? 'This is a stream segment, not a complete media file.'
+      : adaptive + ' playlist detected. It is not a complete media file.';
+    if (record?.nonDownloadable) return 'This player does not expose a direct downloadable file.';
+    return '';
+  }
+
   function providerForHost(hostname) {
     const host = String(hostname || '').toLowerCase().replace(/^www\./, '');
     if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be' || host.endsWith('.googlevideo.com') || host.endsWith('.ytimg.com')) return 'youtube';
@@ -154,5 +179,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost };
+  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue };
 });
