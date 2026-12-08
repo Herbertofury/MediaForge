@@ -119,3 +119,10 @@ gave the same byte count. The draft Rust route matched all 240 frame hashes and
 timestamps and all 194,048 decoded audio bytes. It did not fetch the preview.
 These are one authored case and one tool version, not a cross-site ranking.
 The supported subset intentionally excludes live, multi-period, and protected DASH.
+
+
+### Separate-track comparison and quality evidence
+
+- [X/Twitter Video Downloader 5.2.0](https://github.com/saintordevil/twitter-video-downloader) documents separate clear fMP4 video/audio and matches the selected HLS audio group. Its own tests cover a generated output's structure; its documented in-tab input cap is 1 GiB and peak memory can be higher. [X/Twitter Original Image & Video Downloader](https://github.com/zimza1abim/X-Twitter-Media-Downloader-Userscript) detects HLS but does not join split tracks. [X Media Downloader](https://github.com/wangsen2020/x-media-downloader) offers progressive MP4 selection. These are upstream scope comparisons, not measurements of their quality or performance.
+- [Mediabunny 1.66.5](https://mediabunny.dev/guide/packets-and-samples) was tested separately on three locally authored 720p120 DASH fixtures. Simply copying packets lost 1,024 decoded PCM samples in the 48 kHz fixture. Using a shared timeline, not shifting each track independently, matched the reference FFmpeg output's 240 decoded video frame hashes and timestamps and all PCM bytes in the original, B-frame and delayed 44.1 kHz tests. MediaForge does not bundle this candidate or enable browser split-track saves yet. Nontrivial edits, discontinuities, additional track offsets and true browser memory/disk use remain release gates.
+- Width and bitrate must describe the selected rendition URL, not the post or its preview. Duplicate observations can provide complementary evidence only for the same exact URL. Keep unmeasured bitrate unknown; reject invalid dimensions. Owned feed fixtures exercise progressive quality selection when a higher-bitrate preview and two same-size originals arrive separately.

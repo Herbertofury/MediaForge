@@ -8,13 +8,14 @@ const {chromium}=require('playwright');
  const extension=process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname,'..');
  const home='https://x.com/ClipOwner/media';
  const own='123456789', shared='987654321';
- const makeVideo=(id,size,extra={})=>({type:'video',media_key:'7_'+id,...extra,
-   video_info:{variants:[{content_type:'video/mp4',url:'https://video.twimg.com/ext_tw_video/'+id+'/pu/vid/'+size+'/test.mp4'}]}});
+ const makeVideo=(id,size,extra={},filename='test',bitrate)=>({type:'video',media_key:'7_'+id,...extra,
+   video_info:{variants:[{content_type:'video/mp4',url:'https://video.twimg.com/ext_tw_video/'+id+'/pu/vid/'+size+'/'+filename+'.mp4',bitrate}]}});
  const post=(items,user)=>({rest_id:own,...(user?{user:{screen_name:user}}:{}),
    legacy:{id_str:own,extended_entities:{media:items}}});
  const feed={
-   first:post([makeVideo('120001','640x360'),makeVideo('120002','1280x720',{source_status_id_str:shared})],'ClipOwner'),
-   better:post([makeVideo('120001','1280x720')])
+   first:post([makeVideo('120001','640x360',{},'preview',6000000),makeVideo('120002','1280x720',{source_status_id_str:shared})],'ClipOwner'),
+   better:post([makeVideo('120001','1280x720')]),
+   measured:post([makeVideo('120001','1280x720',{},'measured',2200000)])
  };
  let context;
  try{
@@ -31,10 +32,18 @@ const {chromium}=require('playwright');
    if(url.startsWith('https://x.com/i/api/graphql/fixture/') && Object.hasOwn(feed,key))return route.fulfill({json:feed[key]});
    return route.abort();
   });
-  const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:18000});
+  const match=worker=>/^chrome-extension:\/\/[a-p]{32}\/src\/background\.js$/.test(worker.url());
+  const worker=context.serviceWorkers().find(match)||await context.waitForEvent('serviceworker',{predicate:match,timeout:18000});
   const page=await context.newPage();
   await page.goto(home);
-  const tab=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0].id,home);
+  // DOM readiness and extension IPC registration can complete on different
+  // turns in a cold packaged browser. Exercise the actual worker once ready.
+  let tab;
+  for(let attempt=0;attempt<40&&tab==null;attempt++){
+   tab=await worker.evaluate(async url=>chrome.tabs?.query?(await chrome.tabs.query({url}))[0]?.id:undefined,home);
+   if(tab==null)await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.ok(Number.isInteger(tab),'The extension worker can see the isolated fixture tab');
   const state=()=>worker.evaluate(async id=>await chrome.tabs.sendMessage(id,{type:'mfgx:getFastPageState'},{frameId:0}),tab);
   const check=async fn=>{
    const until=Date.now()+10000;
@@ -61,7 +70,13 @@ const {chromium}=require('playwright');
   assert.equal(sharedRow.xForeignPostId,shared);
   assert.equal(sharedRow.handle,'x');
   assert.equal(rows.some(r=>r.handle==='NotOwner'),false);
-  console.log(JSON.stringify({knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedBothRenditions:true}));
+  await page.evaluate(async()=>await (await fetch('/i/api/graphql/fixture/measured')).json());
+  const final=await check(items=>items.some(r=>r.xAuthor==='ClipOwner'&&r.url.endsWith('/1280x720/measured.mp4')));
+  const selected=final.find(r=>r.url.endsWith('/1280x720/measured.mp4'));
+  assert.equal(selected.variants.length,3);
+  assert.equal(selected.variants[0].bitrate,2200000);
+  assert.equal(selected.variants.find(v=>v.url.endsWith('/1280x720/test.mp4')).bitrate,0);
+  console.log(JSON.stringify({knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true}));
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});

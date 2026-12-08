@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.22
+
+- Keep reported bitrate and dimensions attached to the exact X video file they describe. A high-bitrate preview can no longer inflate another rendition and cause the wrong original to be saved.
+- Combine complementary quality evidence across discoveries of the same file and ignore invalid dimensions and bitrates. Direct downloads still preserve original bytes.
+
 ## 0.5.21
 
 - Save larger supported HLS streams without keeping the full video in memory. Verified fragments move into temporary browser storage, with a 512 MiB cap when disk staging is available. The 64 MiB memory-only route is still available where the browser lacks disk staging.
