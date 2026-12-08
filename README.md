@@ -8,7 +8,8 @@ locally; use **Escape** or **Close settings** to return to the same list.
 
 ## Save a stream at source quality
 
-Choose **Save stream MP4** for supported clear same-origin HLS. MediaForge
+Choose **Save stream MP4** for supported clear same-origin HLS, or **Save as…**
+to choose the filename and destination just for that download. MediaForge
 retains the encoded video and audio without re-encoding. Separate H.264/AAC
 fragmented MP4 tracks are supported when the matching audio is unambiguous.
 The disk-backed split path accepts up to 128 MiB of input where browser

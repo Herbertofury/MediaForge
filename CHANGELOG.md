@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.34
+
+- Use **Save as…** on a supported clear stream to choose the filename and destination for that save without changing global download preferences. The regular button still follows your existing defaults. Both paths verify the original MP4 before handing it to the browser.
+
 ## 0.5.33
 
 - Save the exact original MP4 when a compatible byte-range stream server returns the entire file instead of individual ranges. MediaForge reads that response just once and validates every declared fragment before offering the download. Partial responses still require a consistent strong ETag.
