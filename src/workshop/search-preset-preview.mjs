@@ -1,7 +1,19 @@
-// Inert SearchJumper review. Nothing from a file becomes a link, script,
-// request, icon, tooltip URL, request header, or browser permission.
+// Imports never provide a navigation address. In the explicit search step
+// only recognized first-party templates can select a compiled-in provider.
 export const MAX_PRESET_BYTES = 512 * 1024;
 const MAX_GROUPS = 128, MAX_ENTRIES = 1200;
+const known=Object.freeze({
+  google:['https://www.google.com/search','q'],
+  duckduckgo:['https://duckduckgo.com/','q'],
+  wikipedia:['https://en.wikipedia.org/wiki/Special:Search','search'],
+});
+export function knownPresetTarget(id,query) {
+  if(typeof id!=='string' || !Object.hasOwn(known,id) || typeof query!=='string' ||
+      !query.trim() || query.length>240) return null;
+  const [base,key]=known[id], url=new URL(base);
+  url.searchParams.set(key,query.trim());
+  return url.href;
+}
 const GROUP_FIELDS = new Set(['type','icon','openInNewTab','sites']);
 const SITE_FIELDS = new Set(['name','url','icon','description']);
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -28,7 +40,8 @@ function classify(raw) {
   if (!field || fields.some(entry=>entry!==field && hasDynamic.test(entry))) return {state:'advanced',host};
   const pairs=[...parsed.searchParams];
   if (new Set(pairs.map(([name])=>name)).size!==pairs.length) return {state:'advanced',host};
-  return {state:'keyword',host};
+  const provider=pairs.length===1 && Object.entries(known).find(([, [base,key]])=>raw===base+'?'+key+'=%s');
+  return {state:'keyword',host,...(provider?{provider:provider[0]}:{})};
 }
 
 export function inspectSearchPresetCollection(bytes) {
@@ -49,6 +62,7 @@ export function inspectSearchPresetCollection(bytes) {
         const info=classify(site.url);
         row.state=info.state!=='invalid' && (groupAdvanced || Object.keys(site).some(key=>!SITE_FIELDS.has(key))) ? 'advanced' : info.state;
         if(info.host) row.host=info.host;
+        if(row.state==='keyword' && info.provider) row.provider=info.provider;
       }
       counts[row.state]++;
       rows.push(row);

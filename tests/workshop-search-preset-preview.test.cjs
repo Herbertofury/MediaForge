@@ -31,3 +31,18 @@ test('SearchJumper preview is bounded and distinguishes shape from advanced beha
   assert.equal(inspectSearchPresetCollection(new ArrayBuffer(MAX_PRESET_BYTES+1)).status,'too-large');
   assert.equal(inspectSearchPresetCollection(encode([{sites:Array(1201).fill(null)}])).status,'too-many');
 });
+
+test('only exact recognized imports can construct normal search targets',async()=>{
+  const {knownPresetTarget,inspectSearchPresetCollection}=await parser;
+  const templates=[
+    'https://www.google.com/search?q=%s','https://www.google.com/search?q=%s&token=private',
+    'https://www.google.com/other?q=%s','https://unknown.invalid/search?q=%s'
+  ];
+  const rows=inspectSearchPresetCollection(encode([{sites:templates.map(url=>({name:'same label',url}))}])).rows;
+  assert.deepEqual(rows.map(row=>row.provider),['google',undefined,undefined,undefined]);
+  const words='r\u00e9sum\u00e9 + & % #360';
+  assert.deepEqual([...new URL(knownPresetTarget('google',words)).searchParams],[['q',words]]);
+  assert.equal(knownPresetTarget('toString',words),null);
+  assert.equal(knownPresetTarget('google','x'.repeat(241)),null);
+  assert.equal(knownPresetTarget('google','  '),null);
+});
