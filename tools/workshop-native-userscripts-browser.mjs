@@ -80,6 +80,33 @@ try{
  await negative(sibling);
  await negative(excluded);
  await negative(other);
+ const edited=code.replace("dataset.nativeFixture='native'","dataset.nativeFixture='updated'");
+ const changedScope=edited.replace('/allowed/*','/*');
+ const transition=(current,next)=>control.evaluate(async ({scriptId,current,next})=>{
+   const {reviewNativeScript,replaceReviewedNativeScript}=await import('/runner.mjs');
+   const origin='http://127.0.0.1', encode=text=>new TextEncoder().encode(text).buffer;
+   const a=await reviewNativeScript(encode(current),origin), b=await reviewNativeScript(encode(next),origin);
+   return navigator.locks.request('mfgx-native-rehearsal',()=>replaceReviewedNativeScript({
+     api:chrome.userScripts,permissions:chrome.permissions,id:scriptId,origin,
+     expectedCurrentDigest:a.digest,expectedDigest:b.digest,bytes:encode(next),
+   }));
+ },{scriptId,current,next});
+ await assert.rejects(transition(code,changedScope),/changes the approved scope/);
+ await positive();
+ const newer=await transition(code,edited);
+ assert.equal(newer.id,scriptId);
+ assert.equal(newer.changed,true);
+ assert.equal(await marker(),'native','update must not mutate any already loaded document');
+ await assert.rejects(transition(code,edited),/registered version changed/);
+ await inert.goto(target);
+ await inert.locator('html[data-native-fixture=updated]').waitFor({state:'attached'});
+ await negative(excluded);
+ const restored=await transition(edited,code);
+ assert.equal(restored.id,scriptId);
+ assert.equal(restored.digest,expectedDigest);
+ await positive();
+ assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
+ console.log('Native Workshop: reviewed update and exact rollback use a single registration; changed scope and stale versions are refused.');
  await control.evaluate(async id=>{
    const {deactivateReviewedNativeScript}=await import('/runner.mjs');
    await deactivateReviewedNativeScript(chrome.userScripts,id);
@@ -110,6 +137,20 @@ try{
  await preview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
  await positive();
  await negative(excluded);
+ const apply=preview.getByRole('button',{name:'Apply reviewed replacement',exact:true});
+ await local.setInputFiles({name:'replacement.user.js',mimeType:'text/javascript',buffer:Buffer.from(edited)});
+ await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
+ assert.match(await preview.locator('#prior-digest').textContent(),/^[a-f0-9]{64}$/);
+ await positive();
+ await apply.click();
+ await preview.getByText('Reviewed replacement applied. Only new page loads will run it.',{exact:true}).waitFor();
+ await inert.goto(target);
+ await inert.locator('html[data-native-fixture=updated]').waitFor({state:'attached'});
+ await local.setInputFiles({name:'rollback.user.js',mimeType:'text/javascript',buffer:Buffer.from(code)});
+ await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
+ await apply.click();
+ await preview.getByText('Reviewed replacement applied. Only new page loads will run it.',{exact:true}).waitFor();
+ await positive();
  await preview.reload();
  await remove.click();
  await preview.getByText('Registration removed. New page loads will not run it.',{exact:true}).waitFor();

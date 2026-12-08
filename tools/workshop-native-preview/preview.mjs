@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 const origin='http://127.0.0.1';
@@ -6,25 +6,28 @@ const prefix='mfgx-reviewed-';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
-let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0;
+let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null;
 const status=(id,value)=>{ui(id).textContent=value;};
 function state() {
   ui('source').disabled=busy;
-  ui('activate').disabled=busy||!ready||!siteGranted||!pending||registered!==0;
+  const matching=registered===0 ? pending?.prior===null :
+    registered===1 && active && pending?.prior?.id===active.id && pending?.prior?.digest===active.digest;
+  ui('activate').textContent=registered?'Apply reviewed replacement':'Register reviewed script';
+  ui('activate').disabled=busy||!ready||!siteGranted||!pending||!matching;
   ui('grant').hidden=siteGranted;
   ui('grant').disabled=busy||!ready||!pending||registered!==0;
   ui('refresh').disabled=busy;
 }
 function clearReview() {
   pending=null;
-  for(const id of ['name','matches','excludes','digest'])status(id,'');
+  for(const id of ['name','matches','excludes','digest','prior-digest'])status(id,'');
   ui('receipt').hidden=true;
   state();
 }
 async function refresh() {
   ready=false;
   siteGranted=false;
-  registered=0;
+  registered=0; active=null;
   ui('registrations').replaceChildren();
   try {
     const scripts=await chrome.userScripts.getScripts();
@@ -32,6 +35,12 @@ async function refresh() {
     ready=true;
     const entries=scripts.filter(s=>typeof s.id==='string'&&s.id.startsWith(prefix));
     registered=entries.length;
+    if(entries.length===1 && typeof entries[0].js?.[0]?.code==='string') {
+      try {
+        const stored=await reviewNativeScript(new TextEncoder().encode(entries[0].js[0].code).buffer,origin);
+        active={id:entries[0].id,digest:stored.digest};
+      } catch { /* Existing opaque registrations can only be removed. */ }
+    }
     for(const entry of entries) {
       const row=document.createElement('li');
       const scope=document.createElement('span');
@@ -76,7 +85,7 @@ chrome.permissions.onRemoved.addListener(event=>{
   }
 });
 ui('source').addEventListener('change',async()=>{
-  const turn=++generation, file=ui('source').files[0];
+  const turn=++generation, file=ui('source').files[0], prior=active;
   clearReview();
   status('outcome','');
   if(!file){status('review-status','No file selected.');return;}
@@ -89,11 +98,12 @@ ui('source').addEventListener('change',async()=>{
     const bytes=await file.arrayBuffer();
     const plan=await reviewNativeScript(bytes,origin);
     if(turn!==generation)return;
-    pending={bytes,digest:plan.digest};
+    pending={bytes,digest:plan.digest,prior};
     status('name',plan.name);
     status('matches',plan.registration.matches.join('\n'));
     status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
     status('digest',plan.digest);
+    status('prior-digest',prior?.digest||'No registered version');
     ui('receipt').hidden=false;
     status('review-status','Ready to review. No script has been run by selecting the file.');
   } catch(error) {
@@ -102,11 +112,16 @@ ui('source').addEventListener('change',async()=>{
   state();
 });
 ui('activate').addEventListener('click',async()=>{
-  if(!pending||!ready||!siteGranted||busy||registered!==0)return;
+  if(ui('activate').disabled)return;
   busy=true;state();
   const approved=pending;
   try {
     await serial(async()=>{
+      if(approved.prior) {
+        await replaceReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+          bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest});
+        return;
+      }
       if ((await chrome.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
         throw Error('Remove the existing registration first');
       }
@@ -115,8 +130,8 @@ ui('activate').addEventListener('click',async()=>{
     });
     ui('source').value='';
     clearReview();
-    status('outcome','Registered for the approved paths. Only new page loads will run it.');
-  } catch {status('outcome','Registration could not be confirmed. Check browser access before retrying.');}
+    status('outcome',approved.prior?'Reviewed replacement applied. Only new page loads will run it.':'Registered for the approved paths. Only new page loads will run it.');
+  } catch(error) {status('outcome',error.message||'Registration could not be confirmed.');}
   finally {await refresh();busy=false;state();}
 });
 void refresh();
