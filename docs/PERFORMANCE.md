@@ -2,6 +2,22 @@
 
 MediaForge's performance rule is simple: **find everything, but never make “find everything” synonymous with “block the browser.”**
 
+## Workshop page responsiveness baseline (development)
+
+`MFGX_EXTENSION_DIR=/path/to/extracted-candidate node tools/workshop-page-performance-browser.cjs`
+compares three disposable Chromium profiles against the same loopback page:
+no extension, MediaForge running its forced deep scan, and the same scan
+alongside a 980-rule Workshop file review. It runs all six orders after
+warm-up, samples real key dispatch, browser command round trips and the
+page's long tasks, and also times discovery and review.
+
+The check fails if real key input is lost, Workshop review attempts an HTTP
+request, or the two discovery paths disagree on the complete media set. A
+working worker review must classify every input rule, not finish early.
+Latency figures are diagnostic, not hard CI budgets: this deliberately
+bounded baseline is not field INP, an equivalent upstream userscript
+comparison, or proof of site/browser-wide responsiveness.
+
 ## Zero idle tax on generic pages
 
 Generic pages do not run an eager deep scan and do not keep a full-document mutation observer alive. The live DOM is scanned cooperatively when the panel requests media. X/Twitter keeps only a targeted dirty-article observer because inline download buttons must follow its recycled post DOM.
