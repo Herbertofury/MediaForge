@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.47
+
+- Save the full uploaded file from English Wikipedia File pages that explicitly link to a shared Commons original. Local Wikipedia uploads and ordinary article pages are not treated as Commons originals.
+- Save the uploaded MIDI file from Commons rather than the player's Ogg or MP3 rendering.
+
 ## 0.5.46
 
 - Keep download buttons and keyboard focus in place while a gallery updates file sizes or dimensions. Preserve the already visible results instead of rebuilding the entire gallery on each update.

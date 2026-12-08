@@ -2,10 +2,20 @@
 const assert=require('node:assert/strict'), fs=require('node:fs/promises'), path=require('node:path'), os=require('node:os');
 const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
-const pageUrl='https://commons.wikimedia.org/wiki/File:Ex1402-dive11_fish.webm';
-const original='https://upload.wikimedia.org/wikipedia/commons/6/6f/Ex1402-dive11_fish.webm';
-const preview=original.replace('/commons/','/commons/transcoded/')+'/Ex1402-dive11_fish.webm.1080p.vp9.webm';
-const decorated=original+'?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original';
+const midi=process.env.MFGX_COMMONS_MIDI==='1';
+const wikipedia=process.env.MFGX_WIKIPEDIA_FILE==='1';
+const name=wikipedia?'The_Earth_seen_from_Apollo_17.jpg':midi?'2024.03.12-10.33.05-AM.mid':'Ex1402-dive11_fish.webm';
+const mediaType=wikipedia?'photo':midi?'audio':'video';
+const mime=wikipedia?'image/jpeg':midi?'audio/midi':'video/webm';
+const previewMime=midi?'audio/ogg':'video/webm';
+const site=wikipedia?'en.wikipedia.org':'commons.wikimedia.org';
+const pageUrl='https://'+site+'/wiki/File:'+name;
+const original='https://upload.wikimedia.org/wikipedia/commons/'+(wikipedia?'9/97/':midi?'d/d9/':'6/6f/')+name;
+const preview=wikipedia?original.replace('/commons/','/commons/thumb/')+'/960px-'+name:
+  original.replace('/commons/','/commons/transcoded/')+'/'+name+(midi?'.ogg':'.1080p.vp9.webm');
+const decorated=original+'?utm_source='+site+'&utm_campaign=index&utm_content=original';
+const player=wikipedia?'<img src="'+preview+'">':
+  '<'+mediaType+' preload="none"><source type="'+previewMime+'" src="'+preview+'"></'+mediaType+'>';
 const digest=b=>createHash('sha256').update(b).digest('hex');
 
 (async()=>{
@@ -22,8 +32,8 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
     });
     const descriptionLink=pageUrl+'#/maplink/0';
     const miniature='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    if(!live)await context.route('https://commons.wikimedia.org/**',req=>req.request().url()===pageUrl
-      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file"><video preload="none"><source type="video/webm" src="'+preview+'"></video></div><a href="'+descriptionLink+'"><img data-full="'+descriptionLink+'" src="'+miniature+'" alt="Map location"></a><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
+    if(!live)await context.route('https://'+site+'/**',req=>req.request().url()===pageUrl
+      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file">'+player+'</div><a href="'+descriptionLink+'"><img data-full="'+descriptionLink+'" src="'+miniature+'" alt="Map location"></a><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
       :req.abort());
     if(!live)await context.route('https://upload.wikimedia.org/**',req=>req.abort());
     const mediaForge=worker=>{
@@ -52,22 +62,23 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
     for(const kind of ['mfgx:getFastPageState','mfgx:getPageState']){
       const result=await get(kind);
       assert.equal(result.ok,true,result.error);
-      assert.equal(result.records.filter(rec=>rec.url===original&&rec.original&&rec.type==='video').length,1);
+      assert.equal(result.records.filter(rec=>rec.url===original&&rec.original&&rec.type===mediaType).length,1);
       assert.equal(result.records.some(rec=>rec.url===decorated),false);
       assert.equal(result.records.some(rec=>rec.url===preview&&rec.original),false);
       assert.equal(result.records.find(rec=>rec.url===original).provider,'wikimedia-commons');
       if(!live)assert.equal(result.records.some(rec=>rec.url===descriptionLink&&(rec.original||!rec.nonDownloadable)),false,
         'file description and map links cannot become downloadable originals');
 
-      if(kind==='mfgx:getPageState')assert.ok(result.records.some(rec=>rec.url===preview),'individual transcodes must remain discoverable');
+      if(kind==='mfgx:getPageState'&&!wikipedia)assert.ok(result.records.some(rec=>rec.url===preview),'individual transcodes must remain discoverable');
     }
     if(live){
       const panel=await context.newPage();
       const extensionOrigin=worker.url().split('/').slice(0,3).join('/');
       await panel.goto(extensionOrigin+'/sidepanel.html');
       await source.bringToFront();
+      if(wikipedia)await panel.locator('[data-quick=all]').click();
       const card=panel.locator('.media-card').filter({has:panel.locator('.meta-chip[title="ORIGINAL"]')})
-        .filter({hasText:'Ex1402-dive11_fish.webm'});
+        .filter({hasText:name});
       await card.getByRole('button',{name:'Download',exact:true}).click({timeout:15000});
       let saved;
       const deadline=Date.now()+26000;
@@ -80,12 +91,13 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
       const reference=await fetch(original,{
         redirect:'error',headers:{'User-Agent':'MediaForgeQA/1.0 (one public CC0 original verification; github.com/Herbertofury/MediaForge)'},
       });
-      assert.ok(reference.ok&&/video\/webm/i.test(reference.headers.get('content-type')||''));
+      assert.ok(reference.ok&&reference.headers.get('content-type')?.split(';')[0]===mime);
       const observed=await fs.readFile(saved.filename), expected=Buffer.from(await reference.arrayBuffer());
       assert.equal(digest(observed),digest(expected));
       assert.equal(observed.length,expected.length);
+      if(midi)assert.equal(observed.subarray(0,4).toString('ascii'),'MThd');
       console.log(JSON.stringify({livePublicCommons:true,bytes:observed.length,sha256:digest(observed),downloadedUrl:saved.url,previewNotSelected:true,unauthenticated:true}));
-    }else console.log(JSON.stringify({exactCanonicalOriginal:true,labelInFastAndDeep:true,transcodesRetained:true,trackingDuplicate:false}));
+    }else console.log(JSON.stringify({exactCanonicalOriginal:true,mediaType,labelInFastAndDeep:true,previewNotPromoted:true,trackingDuplicate:false}));
   }finally{
     await context?.close();
     assert.equal(path.dirname(await fs.realpath(work)),await fs.realpath(parent));

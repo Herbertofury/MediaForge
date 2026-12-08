@@ -22,7 +22,8 @@
 
   function commonsFilePage(raw){
     const url=safeUrl(raw);
-    return url?.origin==='https://commons.wikimedia.org'&&url.pathname.startsWith('/wiki/File:');
+    return Boolean(url&&['https://commons.wikimedia.org','https://en.wikipedia.org'].includes(url.origin)&&
+      url.pathname.startsWith('/wiki/File:')&&!url.username&&!url.password);
   }
 
   function commonsPreview(raw){
@@ -33,7 +34,7 @@
 
   function commonsOriginal(page, link) {
     const document=safeUrl(page), bytes=safeUrl(link);
-    if(document?.origin!=='https://commons.wikimedia.org'||!document.pathname.startsWith('/wiki/File:')||
+    if(!commonsFilePage(page)||
         bytes?.origin!=='https://upload.wikimedia.org'||document.username||document.password||
         bytes.username||bytes.password)return null;
     const path=/^\/wikipedia\/commons\/([\da-f])\/([\da-f]{2})\/([^/]+)$/i.exec(bytes.pathname);
@@ -45,12 +46,12 @@
     }catch{return null;}
     if(name!==title||!name||/[\/\\\u0000-\u001f\u007f]/.test(name))return null;
     for(const [key,value] of bytes.searchParams){
-      if(!((key==='utm_source'&&value==='commons.wikimedia.org')||
+      if(!((key==='utm_source'&&value===document.hostname)||
           (key==='utm_campaign'&&value==='index')||(key==='utm_content'&&value==='original')))return null;
     }
     const ext=/\.([A-Za-z0-9]{2,5})$/.exec(name)?.[1].toLowerCase();
     const type=/^(webm|ogv|mp4|mov|mpg|mpeg)$/.test(ext)?'video':
-      /^(ogg|oga|mp3|flac|wav|opus)$/.test(ext)?'audio':
+      /^(ogg|oga|mp3|flac|wav|opus|mid)$/.test(ext)?'audio':
       /^(avif|jpe?g|png|tiff?|webp|bmp)$/.test(ext)?'photo':
       ext==='gif'?'gif':ext==='svg'?'svg':'';
     if(!type)return null;
@@ -85,7 +86,7 @@
   }
 
   function directMediaIssue(record) {
-    if(commonsFilePage(record?.url))return 'This is a Wikimedia Commons file description page, not the uploaded media file.';
+    if(commonsFilePage(record?.url))return 'This is a Wikimedia file description page, not the uploaded media file.';
     const adaptive = adaptiveSourceKind(record);
     if (adaptive) return adaptive === 'stream segment'
       ? 'This is a stream segment, not a complete media file.'

@@ -89,3 +89,24 @@ test('Commons gallery thumbnail must be an observed thumbnail URL, not original 
   assert.equal(commonsPreview('https://upload.wikimedia.org/wikipedia/commons/6/6f/fish.webm'),false);
   assert.equal(commonsPreview('https://else.invalid/wikipedia/commons/thumb/name.jpg'),false);
 });
+
+test('Commons exposes original MIDI note data without promoting its rendered audio',()=>{
+  const {commonsOriginal}=require('../src/media-classifier.js');
+  const page='https://commons.wikimedia.org/wiki/File:0_pulse.mid';
+  const upload='https://upload.wikimedia.org/wikipedia/commons/5/55/0_pulse.mid';
+  assert.equal(commonsOriginal(page,upload)?.type,'audio');
+  assert.equal(commonsOriginal(page,upload)?.ext,'mid');
+  assert.equal(commonsOriginal(page,upload.replace('/commons/','/commons/transcoded/')+'/0_pulse.mid.mp3'),null);
+});
+
+test('An English Wikipedia file page can name the shared Commons original, not a local upload',()=>{
+  const {commonsOriginal,directMediaIssue}=require('../src/media-classifier.js');
+  const page='https://en.wikipedia.org/wiki/File:The_Earth_seen_from_Apollo_17.jpg';
+  const upload='https://upload.wikimedia.org/wikipedia/commons/9/97/The_Earth_seen_from_Apollo_17.jpg';
+  assert.equal(commonsOriginal(page,upload+'?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original')?.url,upload);
+  assert.equal(commonsOriginal(page,upload+'?utm_source=commons.wikimedia.org'),null);
+  assert.equal(commonsOriginal(page,upload.replace('/commons/','/en/')),null);
+  assert.equal(commonsOriginal(page.replace('en.wikipedia.org','en.wikipedia.org.example.com'),upload),null);
+  assert.equal(commonsOriginal(page.replace('/wiki/File:','/wiki/'),upload),null);
+  assert.match(directMediaIssue({url:page+'#/maplink/0',type:'photo'}),/description page/);
+});
