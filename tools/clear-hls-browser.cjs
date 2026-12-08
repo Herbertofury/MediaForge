@@ -72,6 +72,8 @@ const {chromium}=require('playwright');
     const hits=[];
     const data=new Map([
       ['/ranged.m3u8',Buffer.from(rangeRows.join('\n'))],
+      ['/whole-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole.mp4'))],
+      ['/whole-invalid.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole-broken.mp4'))],
       ['/stale-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','changed.mp4'))],
       ['/good.m3u8',master], ['/selected.m3u8',Buffer.from(selected)], ['/init.mp4',init],...childAssets,
       ['/locked.m3u8',Buffer.from(selected.replace('#EXTINF:','#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:'))],
@@ -131,6 +133,19 @@ const {chromium}=require('playwright');
       }
       if(name==='/favicon.ico')return res.writeHead(404).end();
       hits.push([name,req.headers.cookie||'',req.headers.referer||'',req.headers.range||'']);
+      if(name==='/whole.mp4'||name==='/whole-broken.mp4'){
+        assert.equal(req.headers.range,requestedRanges[0]);
+        const bytes=name==='/whole.mp4' ? original : Buffer.from(original);
+        if(name==='/whole-broken.mp4') {
+          // Corrupt the box at the start of the final declared MP4 slice,
+          // but keep both the advertised length and the byte count intact.
+          const [,from]=/^bytes=(\d+)-/.exec(requestedRanges[2]).map(Number);
+          bytes.fill(0,from,from+8);
+        }
+        res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':bytes.length});
+        for(let offset=0;offset<bytes.length;offset+=65521)res.write(bytes.subarray(offset,offset+65521));
+        return res.end();
+      }
       if(name==='/archive.mp4'||name==='/changed.mp4'){
         const match=/^bytes=(\d+)-(\d+)$/.exec(req.headers.range||'');
         if(!match||!requestedRanges.includes(match[0]))return res.writeHead(416).end();
@@ -223,6 +238,8 @@ const {chromium}=require('playwright');
     }
     for(const [key,message,resource,want] of [
       ['ranged',/Stream MP4 saved/, '/archive.mp4',requestedRanges],
+      ['whole-range',/Stream MP4 saved/, '/whole.mp4',requestedRanges.slice(0,1)],
+      ['whole-invalid',/An MP4 fragment is incomplete/, '/whole-broken.mp4',requestedRanges.slice(0,1)],
       ['stale-range',/byte-range response was incomplete or the source changed/, '/changed.mp4',requestedRanges.slice(0,2)],
     ]){
       await source.goto(origin+'/page-'+key);
@@ -235,7 +252,7 @@ const {chromium}=require('playwright');
       await panel.waitForFunction(regex=>new RegExp(regex,'i').test(document.querySelector('#streamStatus')?.textContent),message.source,{timeout:18000});
       assert.deepEqual(hits,[['/'+key+'.m3u8','','',''],...want.map(range=>[resource,'','',range])]);
       const rows=(await worker.evaluate(()=>chrome.downloads.search({}))).filter(x=>!before.includes(x.id));
-      if(key==='ranged'){
+      if(key==='ranged'||key==='whole-range'){
         assert.equal(rows.length,1);
         assert.equal(rows[0].state,'complete');
         for(let i=0;i<40;i++){
@@ -262,7 +279,7 @@ const {chromium}=require('playwright');
     await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
     await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
     assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
-    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,2);
+    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,3);
     let largeBytes=null;
     if(large){
       const stage=async()=>panel.evaluate(async()=>{
@@ -287,7 +304,7 @@ const {chromium}=require('playwright');
       await button.click();
       await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent==='Stream MP4 saved.',null,{timeout:45000});
       const rows=await worker.evaluate(()=>chrome.downloads.search({state:'complete'}));
-      assert.equal(rows.length,3);
+      assert.equal(rows.length,4);
       const saved=rows.find(r=>r.fileSize>64*1024*1024);
       assert.equal(saved?.fileSize,largeExpected.total);
       assert.deepEqual(hits.map(x=>x[0]),['/large.m3u8','/large-init.mp4',...largeParts.keys()]);
@@ -359,7 +376,7 @@ const {chromium}=require('playwright');
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
     }
-    console.log(JSON.stringify({splitProofs,oneClickVerified:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
+    console.log(JSON.stringify({splitProofs,oneClickVerified:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

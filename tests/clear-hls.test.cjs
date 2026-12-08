@@ -399,3 +399,42 @@ test('one clear complete MP4 can be saved from ordered byte ranges with no chang
     assert.ok(attempt.hits.length<=3);
   }
 });
+
+test('an origin returning the complete range source in one response saves only a verified movie',async()=>{
+  const last=fragment(2,'end');
+  const full=Buffer.concat([init,sample,last]);
+  const playlist=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-TARGETDURATION:1',
+    '#EXT-X-MAP:URI="complete.mp4",BYTERANGE="'+init.length+'@0"',
+    '#EXTINF:1,','#EXT-X-BYTERANGE:'+sample.length+'@'+init.length,'complete.mp4',
+    '#EXTINF:1,','#EXT-X-BYTERANGE:'+last.length,'complete.mp4','#EXT-X-ENDLIST'].join('\n');
+  async function run(bytes=full, headers={}){
+    const hits=[], progress=[];
+    const request=async(url,opts)=>{
+      hits.push([new URL(url).pathname,opts.headers?.Range]);
+      assert.equal(opts.credentials,'omit');
+      assert.equal(opts.redirect,'error');
+      if(hits.length===1)return new Response(playlist,{headers:{'Content-Length':Buffer.byteLength(playlist)}});
+      assert.equal(hits.length,2);
+      const stream=new ReadableStream({start(controller){
+        for(let i=0;i<bytes.length;i+=17)controller.enqueue(bytes.subarray(i,i+17));
+        controller.close();
+      }});
+      return new Response(stream,{headers:{'Content-Length':full.length,...headers}});
+    };
+    return {hits,progress,result:hls.assemble(main,root+'/watch',{request,progress:(done,total)=>progress.push([done,total])})};
+  }
+  const pass=await run();
+  assert.deepEqual(Buffer.from(await (await pass.result).blob.arrayBuffer()),full);
+  assert.deepEqual(pass.hits,[['/best.m3u8',undefined],['/complete.mp4','bytes=0-'+(init.length-1)]]);
+  assert.deepEqual(pass.progress,[[1,2],[2,2]]);
+  for(const [bytes,headers] of [
+    [full.subarray(0,-1),{}], [Buffer.concat([full,Buffer.of(1)]),{}],
+    [Buffer.concat([init,sample,fragment(4,'end')]),{}],
+    [full,{'Content-Length':full.length+1}], [full,{'Content-Range':'bytes 0-5/'+full.length}],
+    [full,{'Content-Encoding':'gzip'}], [full,{'Content-Type':'multipart/byteranges; boundary=bad'}],
+  ]){
+    const bad=await run(bytes,headers);
+    await assert.rejects(bad.result);
+    assert.equal(bad.hits.length,2);
+  }
+});

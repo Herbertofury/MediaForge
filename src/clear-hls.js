@@ -242,12 +242,48 @@
     return sequence;
   }
 
-  async function exact(url, max, signal, request, span, representation) {
+  async function verifyWhole(reader, plan, write, progress, signal) {
+    const ends=[plan.initRange.end,...plan.ranges.map(span=>span.end)];
+    let part=0, filled=0, sequence=null, bytes=new Uint8Array(ends[0]);
+    try {
+      for(;;){
+        const {value,done}=await reader.read();
+        signal.throwIfAborted();
+        if(done)break;
+        for(let offset=0;offset<value.byteLength;){
+          if(!bytes)fail('The stream exceeded its declared length.');
+          const n=Math.min(bytes.length-filled,value.byteLength-offset);
+          bytes.set(value.subarray(offset,offset+n),filled);
+          offset+=n;
+          filled+=n;
+          if(filled===bytes.length){
+            sequence=checkPart(bytes,part===0,sequence);
+            await write(bytes);
+            signal.throwIfAborted();
+            if(part)progress(part,plan.ranges.length);
+            const previous=ends[part++];
+            bytes=part<ends.length ? new Uint8Array(ends[part]-previous) : null;
+            filled=0;
+          }
+        }
+      }
+      if(bytes)fail('The stream ended before its declared length.');
+      return {size:plan.rangeLength,segments:plan.segments.length};
+    }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
+  }
+
+  async function exact(url, max, signal, request, span, representation, whole) {
     const first=span?.offset, end=span?.end, last=end-1;
     const response = await request(url.href,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,
       ...(span?{headers:{Range:'bytes='+first+'-'+last}}:{})});
     const count = response.headers.get('Content-Length') || '';
     const encoding = response.headers.get('Content-Encoding') || 'identity';
+    // A server may ignore Range and return the complete representation. Only
+    // the initial request can use it: never combine a 200 with previous 206s.
+    if(whole&&response.status===200&&response.body&&!response.headers.has('Content-Range')&&
+        count===String(representation.length)&&encoding.toLowerCase()==='identity'&&
+        !/^multipart\//i.test((response.headers.get('Content-Type')||'').trim()))
+      return whole(response.body.getReader());
     const etag=span?response.headers.get('ETag'):null;
     const rangeMatches=span ?
       response.headers.get('Content-Range')==='bytes '+first+'-'+last+'/'+representation.length &&
@@ -354,13 +390,18 @@
     signal?.addEventListener('abort',remove,{once:true});
     let deadline = false;
     const timeout = setTimeout(()=>{deadline=true;remove();},cap===DISK_MAX?300000:120000);
-    const load = async(url,max,span,representation) => {
+    const load = async(url,max,span,representation,whole) => {
       controller.signal.throwIfAborted();
       const receive = new AbortController();
       const stop = () => receive.abort();
       const pieceTimeout = setTimeout(stop,30000);
       controller.signal.addEventListener('abort',stop,{once:true});
-      try{return await exact(url,max,receive.signal,request,span,representation);}
+      try{return await exact(url,max,receive.signal,request,span,representation,whole&&((reader)=>{
+        // Headers have arrived. The full body remains under the overall job
+        // deadline and the same cancellation signal as ordinary staging.
+        clearTimeout(pieceTimeout);
+        return whole(reader);
+      }));}
       catch(error){
         if(receive.signal.aborted && !controller.signal.aborted)fail('A stream response timed out. Nothing was saved.');
         throw error;
@@ -399,7 +440,10 @@
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at,true);
       const representation=plan.initRange ? {length:plan.rangeLength,etag:null} : null;
       if(representation&&representation.length>cap) fail('The byte-range stream exceeds the save limit. Nothing was saved.');
-      const init = await load(plan.init,META,plan.initRange,representation);
+      const whole=representation ? reader=>verifyWhole(reader,plan,write,progress,controller.signal) : undefined;
+      const init = await load(plan.init,META,plan.initRange,representation,whole);
+      const quality=choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null;
+      if (!(init instanceof Uint8Array)) return {...init,quality};
       checkPart(init,true);
       await write(init);
       let size = init.length, done = 0, sequence = null;
@@ -411,8 +455,7 @@
         progress(++done,plan.segments.length);
       }
       controller.signal.throwIfAborted();
-      return {size,segments:plan.segments.length,
-        quality:choice ? {width:choice.width,height:choice.height,fps:choice.fps} : null};
+      return {size,segments:plan.segments.length,quality};
     } catch(error) {
       controller.abort(); // cancel any independently pending paired read
       if(deadline)fail('The stream exceeded the save time limit. Nothing was saved.');
