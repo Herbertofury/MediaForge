@@ -81,3 +81,11 @@ test('Commons File page fragments are never downloadable media',()=>{
   assert.equal(directMediaIssue({url:original,type:'photo',original:true}),'');
   assert.equal(directMediaIssue({url:'https://example.net/wiki/File:Photo.jpg',type:'photo'}),'');
 });
+
+
+test('Commons gallery thumbnail must be an observed thumbnail URL, not original bytes',()=>{
+  const {commonsPreview}=require('../src/media-classifier.js');
+  assert.equal(commonsPreview('https://thumb.wikimedia.org/wikipedia/commons/thumb/6/6f/fish.webm/960px-fish.webm.jpg'),true);
+  assert.equal(commonsPreview('https://upload.wikimedia.org/wikipedia/commons/6/6f/fish.webm'),false);
+  assert.equal(commonsPreview('https://else.invalid/wikipedia/commons/thumb/name.jpg'),false);
+});

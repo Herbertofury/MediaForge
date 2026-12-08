@@ -246,8 +246,9 @@
       const original=document.querySelector('.fullMedia a.internal[href]');
       const full=Source?.commonsOriginal(location.href,original?.href);
       if(full){
-        const player=document.querySelector('#file video');
-        return {...full,title:full.filename,thumb:directMediaUrl(player?.poster)||'',
+        const preview=document.querySelector('#file video,#file img');
+        const thumb=directMediaUrl(preview?.poster||preview?.currentSrc||preview?.src);
+        return {...full,title:full.filename,thumb:Source?.commonsPreview(thumb)?thumb:'',
           contentPriority:1350,visible:true,viewportDistance:0};
       }
     }

@@ -25,6 +25,12 @@
     return url?.origin==='https://commons.wikimedia.org'&&url.pathname.startsWith('/wiki/File:');
   }
 
+  function commonsPreview(raw){
+    const url=safeUrl(raw);
+    return Boolean((url?.origin==='https://thumb.wikimedia.org'||url?.origin==='https://upload.wikimedia.org')&&
+      url.pathname.startsWith('/wikipedia/commons/thumb/')&&!url.username&&!url.password);
+  }
+
   function commonsOriginal(page, link) {
     const document=safeUrl(page), bytes=safeUrl(link);
     if(document?.origin!=='https://commons.wikimedia.org'||!document.pathname.startsWith('/wiki/File:')||
@@ -231,5 +237,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsFilePage, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsFilePage, commonsPreview, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

@@ -115,7 +115,9 @@ function displayUrl(raw) {
   if (/^blob:/i.test(raw || '')) return 'blob: local page media';
   try { const u = new URL(raw); return `${u.hostname}${u.pathname}${u.search}`; } catch { return raw || ''; }
 }
+function isCommonsUpload(rec){return rec?.provider==='wikimedia-commons'&&rec.original;}
 function thumbUrl(rec) {
+  if(isCommonsUpload(rec))return Classifier?.commonsPreview(rec.thumb)?rec.thumb:'';
   if (rec.thumb && /^(https?:|data:|blob:)/i.test(rec.thumb)) return rec.thumb;
   if (isImage(rec) && /^(https?:|data:|blob:)/i.test(rec.url || '')) return rec.url;
   return '';
@@ -287,12 +289,56 @@ function syncSelectionUi() {
   for(const id of ['downloadSelected','zipSelected','copySelected','exportManifest']) $("#"+id).disabled=!chosen.length||(id==='downloadSelected'&&startingDownloadBatch);
 }
 
-function createMediaCard(rec) {
+// Media metadata can arrive while someone is pointing at a control. Keep
+// mounted cards and their action buttons alive when only labels change.
+const cardStates=new WeakMap();
+function cardPresentation(rec){
+  const stream=canSaveStream(rec),gif=isGifConvertible(rec)&&!rec.nonDownloadable;
+  const thumb=thumbUrl(rec);
+  const explanation=rec.nonDownloadable?(Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.'):'';
+  return {stream,gif,thumb,explanation,key:JSON.stringify([
+    thumb,rec.type,rec.frameId||0,Boolean(rec.streamingPage),Boolean(rec.nonDownloadable),stream,gif,explanation
+  ])};
+}
+
+function syncCardSelection(card,id){
+  const on=selected.has(id);
+  card.classList.toggle('selected',on);
+  card.querySelector('input[data-select]').checked=on;
+}
+
+function describeCard(card,rec){
+  const title=rec._file||rec.title||rec.type||'Media';
+  const source=(rec.source||rec.sources?.[0]||'page').replace(/^network:/,'');
+  const ext=(rec.ext||rec.mime||'').toUpperCase(),size=formatBytes(rec.sizeBytes),pixels=megapixels(rec),detail=quality(rec);
+  const bucket=rec._class?.bucket||'',content=Boolean(rec._class?.likelyContent);
+  const values=[title,rec.title||rec._file,size,pixels,ext,source,Boolean(rec.original),rec.provider,bucket,content,detail];
+  const state=cardStates.get(card),key=JSON.stringify(values);
+  if(state.description===key)return;
+  state.description=key;
+  state.title.textContent=title;state.title.title=rec.title||rec._file;
+  state.detail.textContent=detail;
+  const chips=state.chips;
+  const add=(text,cls='')=>{
+    if(!text)return;
+    const chip=document.createElement('span');chip.className='meta-chip'+(cls?' '+cls:'');
+    chip.textContent=text;chip.title=text;chips.appendChild(chip);
+  };
+  chips.replaceChildren();
+  add(size,'size');add(pixels);add(ext);add(source,'source');
+  if(rec.original)add('ORIGINAL');
+  if(rec.provider&&rec.provider!=='web'&&rec.provider!=='local')add(rec.provider.toUpperCase(),'provider');
+  if(bucket&&bucket!=='content')add(Classifier?.bucketLabel?.(bucket)||bucket.toUpperCase(),'class-'+bucket);
+  else if(content)add('CONTENT','class-content');
+  if(rec.streamingPage)add('STREAM PAGE','stream');
+}
+
+function createMediaCard(rec,presentation=cardPresentation(rec)) {
   const id=recordId(rec);
   const card=document.createElement('article'); card.className=`media-card${selected.has(id)?' selected':''}`; card.dataset.id=id;
   const check=document.createElement('label'); check.className='card-check'; const input=document.createElement('input'); input.type='checkbox'; input.checked=selected.has(id); input.dataset.select=id; const fake=document.createElement('span'); check.append(input,fake);
   const thumb=document.createElement('div'); thumb.className='thumb'; thumb.dataset.action=rec.streamingPage?'open':'view';
-  const tu=thumbUrl(rec);
+  const tu=presentation.thumb;
   if(tu){
     const img=document.createElement('img');img.dataset.src=tu;img.alt='';img.loading='lazy';img.decoding='async';img.referrerPolicy='no-referrer';img.onerror=()=>thumb.classList.add('noimg');thumb.appendChild(img);
     if(thumbObserver)thumbObserver.observe(img);else img.src=tu;
@@ -302,22 +348,18 @@ function createMediaCard(rec) {
 
   const info=document.createElement('div');info.className='media-info';
   const top=document.createElement('div');top.className='media-top';
-  const mt=document.createElement('div');mt.className='media-title';mt.textContent=rec._file||rec.title||rec.type||'Media';mt.title=rec.title||rec._file;
-  const q=document.createElement('div');q.className='quality';q.textContent=quality(rec);top.append(mt,q);
+  const mt=document.createElement('div');mt.className='media-title';
+  const q=document.createElement('div');q.className='quality';top.append(mt,q);
   const chips=document.createElement('div');chips.className='meta-line';
-  const addChip=(text,cls='')=>{if(!text)return;const x=document.createElement('span');x.className=`meta-chip${cls?` ${cls}`:''}`;x.textContent=text;x.title=text;chips.appendChild(x);};
-  addChip(formatBytes(rec.sizeBytes),'size'); addChip(megapixels(rec)); addChip((rec.ext||rec.mime||'').toUpperCase()); addChip((rec.source||rec.sources?.[0]||'page').replace(/^network:/,''),'source'); if(rec.original)addChip('ORIGINAL');
-  if(rec.provider&&rec.provider!=='web'&&rec.provider!=='local')addChip(rec.provider.toUpperCase(),'provider');
-  if(rec._class?.bucket&&rec._class.bucket!=='content')addChip(Classifier?.bucketLabel?.(rec._class.bucket)||rec._class.bucket.toUpperCase(),`class-${rec._class.bucket}`);
-  else if(rec._class?.likelyContent)addChip('CONTENT','class-content');
-  if(rec.streamingPage)addChip('STREAM PAGE','stream');
+  cardStates.set(card,{key:presentation.key,title:mt,detail:q,chips,description:null});
+  describeCard(card,rec);
   const url=document.createElement('div');url.className='media-url';url.textContent=displayUrl(rec.url);url.title=rec.url;
   const actions=document.createElement('div');actions.className='card-actions';
-  const canStream=canSaveStream(rec);
+  const canStream=presentation.stream;
   const dl=button(canStream?'Save stream MP4':rec.nonDownloadable?'Stream':'Download',canStream?'stream':'download','download');
   const save=button('Save as…',canStream?'stream-save':'save');
   if(rec.nonDownloadable){
-    const explanation=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';
+    const explanation=presentation.explanation;
     dl.disabled=!canStream;
     dl.title=canStream?'Save supported clear streams without re-encoding. Keep the sidebar open.':explanation;
     save.disabled=!canStream;
@@ -326,7 +368,7 @@ function createMediaCard(rec) {
   actions.append(dl,save);
   if(!rec.streamingPage)actions.append(button('View','view'));
   actions.append(button('Copy','copy'),button(rec.streamingPage?'Open page':'Open','open'));
-  if(isGifConvertible(rec)&&!rec.nonDownloadable){
+  if(presentation.gif){
     const clip=button('Clip GIF','gif-clip','gif');clip.title='Preview and choose a time range before exporting';
     actions.append(button('GIF','gif','gif'),clip);
   }
@@ -342,10 +384,39 @@ function appendRenderBatch(gen) {
   const frag=document.createDocumentFragment();
   for(;renderCursor<end;renderCursor++)frag.appendChild(createMediaCard(visibleRecords[renderCursor]));
   list.appendChild(frag);
-  if(renderCursor<visibleRecords.length){
-    renderSentinel=document.createElement('div');renderSentinel.className='render-sentinel';renderSentinel.setAttribute('aria-hidden','true');list.appendChild(renderSentinel);
-    loadMoreObserver?.observe(renderSentinel);
+  if(renderCursor<visibleRecords.length)mountRenderSentinel();
+}
+
+function mountRenderSentinel(){
+  renderSentinel=document.createElement('div');renderSentinel.className='render-sentinel';renderSentinel.setAttribute('aria-hidden','true');list.appendChild(renderSentinel);
+  loadMoreObserver?.observe(renderSentinel);
+}
+
+function reconcileRenderedCards(count){
+  if(renderSentinel){loadMoreObserver?.unobserve(renderSentinel);renderSentinel.remove();renderSentinel=null;}
+  const mounted=new Map([...list.children].map(node=>[node.dataset.id,node]));
+  let cursor=list.firstElementChild;
+  const limit=Math.min(count,visibleRecords.length);
+  for(let index=0;index<limit;index++){
+    const rec=visibleRecords[index],id=recordId(rec);
+    const old=mounted.get(id),presentation=cardPresentation(rec);
+    let node=old;
+    if(!old||cardStates.get(old)?.key!==presentation.key){
+      node=createMediaCard(rec,presentation);
+    }else{
+      mounted.delete(id);
+      syncCardSelection(node,id);
+      describeCard(node,rec);
+    }
+    if(node!==cursor)list.insertBefore(node,cursor);
+    cursor=node.nextElementSibling;
   }
+  for(const outdated of mounted.values()){
+    const image=outdated.querySelector('img[data-src]');
+    if(image)thumbObserver?.unobserve(image);
+    outdated.remove();
+  }
+  renderCursor=limit;
 }
 
 function render() {
@@ -354,10 +425,10 @@ function render() {
   const filters=readFilterState();
   visibleRecords=sortRecords(records.filter((rec)=>match(rec)&&passesFilters(rec,filters)));
   list.classList.toggle('compact',layout==='compact');
-  if(thumbObserver)for(const img of list.querySelectorAll('img[data-src]'))thumbObserver.unobserve(img);
-  if(renderSentinel)loadMoreObserver?.unobserve(renderSentinel);
-  list.replaceChildren();renderCursor=0;renderSentinel=null;
-  appendRenderBatch(gen);
+  if(renderCursor){
+    reconcileRenderedCards(renderCursor);
+    if(renderCursor<visibleRecords.length)mountRenderSentinel();
+  }else appendRenderBatch(gen);
   countEl.textContent=String(records.length);
   updateQuickCounts();
   empty.classList.toggle('visible',!visibleRecords.length);
@@ -617,8 +688,11 @@ function updateProgress(done,total,label='Reading file sizes…') {
   metadataProgress.hidden=!total||done>=total;
   metadataLabel.textContent=label;metadataNumbers.textContent=`${done} / ${total}`;metadataFill.style.width=`${total?Math.min(100,done/total*100):0}%`;
 }
+function needsImageDimensions(rec){
+  return isImage(rec)&&!isCommonsUpload(rec)&&(!Number(rec.width)||!Number(rec.height));
+}
 function loadImageDimensions(rec,timeout=7000) {
-  if(!isImage(rec)||(rec.width&&rec.height)||!/^https?:|^data:/i.test(rec.url||''))return Promise.resolve(null);
+  if(!needsImageDimensions(rec)||!/^https?:|^data:/i.test(rec.url||''))return Promise.resolve(null);
   return new Promise((resolve)=>{
     const img=new Image();let done=false;const finish=(v)=>{if(done)return;done=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(v);};
     const timer=setTimeout(()=>finish(null),timeout);img.onload=()=>finish({width:img.naturalWidth||0,height:img.naturalHeight||0});img.onerror=()=>finish(null);img.referrerPolicy='no-referrer';img.decoding='async';img.src=rec.url;
@@ -633,7 +707,7 @@ async function mapLimit(items,limit,fn) {
 }
 
 async function probeAllMetadata(source,gen) {
-  const candidates=source.filter(r=>!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||(isImage(r)&&(!Number(r.width)||!Number(r.height)))));
+  const candidates=source.filter(r=>!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||needsImageDimensions(r)));
   // Preserve complete probing, but put likely user-content first so meaningful
   // media reaches accurate size/resolution state before page chrome and junk.
   candidates.sort((a,b)=>(Number(Boolean(b._class?.likelyContent))-Number(Boolean(a._class?.likelyContent))) || ((Number(b._class?.score)||0)-(Number(a._class?.score)||0)));
@@ -644,7 +718,7 @@ async function probeAllMetadata(source,gen) {
   for(let i=0;i<candidates.length;i+=32){
     if(gen!==probeGeneration)return;
     const chunk=candidates.slice(i,i+32);
-    const dimCandidates=chunk.map((rec,index)=>({rec,index})).filter(x=>isImage(x.rec)&&(!x.rec.width||!x.rec.height));
+    const dimCandidates=chunk.map((rec,index)=>({rec,index})).filter(x=>needsImageDimensions(x.rec));
     const [sizeResult,dimPairs]=await Promise.all([
       sendRuntime({type:'mfgx:probeMediaBatch',records:chunk,concurrency:networkConcurrency}),
       mapLimit(dimCandidates,dimensionConcurrency,async(x)=>({index:x.index,value:await loadImageDimensions(x.rec)}))
@@ -667,6 +741,7 @@ function mergeStateIntoPanel(state, tab, phase = 'deep') {
   const resetCreator=pageChanged && quickMode==='creator';
   if (resetCreator) quickMode='smart';
   currentPageKey = newKey;
+  if(pageChanged)reconcileRenderedCards(0);
 
   const merged = new Map(phase === 'deep' ? oldByKey : []);
   for (const raw of state.records || []) {
