@@ -312,7 +312,7 @@ const {chromium}=require('playwright');
       assert.deepEqual(left,[]);
     }
     const originalCodecProofs=[];
-    for(const {codec,file} of inband){
+    for(const {codec,file,top} of inband){
       await source.goto(origin+'/page-'+codec+'-top');
       await source.bringToFront();
       const action=panel.locator('.media-card').filter({hasText:codec+'-top.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
@@ -320,7 +320,20 @@ const {chromium}=require('playwright');
       const before=(await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id);
       hits.length=0;
       await action.click();
-      await panel.waitForFunction(()=>/320x180 \(frame rate not reported\)/.test(document.querySelector('#streamStatus').textContent),null,{timeout:18000});
+      const topPath='/'+codec+'-top.m3u8';
+      for(let tries=0;tries<150&&!hits.some(([name])=>name===topPath);tries++)
+        await new Promise(resolve=>setTimeout(resolve,50));
+      assert.ok(hits.some(([name])=>name===topPath),codec+' did not request its own playlist');
+      const fps=/(?:^|,)FRAME-RATE=(\d+(?:\.\d+)?)(?:[\r\n,]|$)/m.exec(top.toString());
+      const expected='Stream MP4 saved  /  320x180'+(fps?' at '+Number(fps[1])+' fps.':' (frame rate not reported).');
+      try {
+        await panel.waitForFunction(value=>document.querySelector('#streamStatus').textContent===value,
+          expected,{timeout:18000});
+      } catch(error) {
+        throw new Error(codec+' stream diagnostic: expected '+expected+'; status '+await status.textContent()+
+          '; observed paths '+JSON.stringify(hits.map(([name])=>name))+'; authored manifest '+ JSON.stringify(top.toString()),
+          {cause:error});
+      }
       const saved=(await worker.evaluate(()=>chrome.downloads.search({state:'complete'}))).find(x=>!before.includes(x.id));
       assert.ok(saved?.filename);
       assert.deepEqual(hits.map(x=>x[0]),['/'+codec+'-top.m3u8','/'+codec+'-child.m3u8','/'+codec+'-source.mp4']);
