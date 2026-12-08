@@ -1,6 +1,5 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
-const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
 (async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-gif-tail-'));
@@ -9,9 +8,10 @@ const {chromium}=require('playwright');
  const fixtures=new Map();
  let browser,server;
  try{
+  // Original lossless VP9 fixtures contain a one-luma-step grayscale ramp
+  // at 100 fps. Keep them in Git so browser CI needs no FFmpeg installation.
   for(const [ms] of cases){
-   const name=path.join(dir,`motion-${ms}.webm`);
-   execFileSync('ffmpeg',['-v','error','-f','lavfi','-i',`nullsrc=s=16x16:r=100:d=${ms/1000},geq=lum='32+N':cb=128:cr=128`,'-c:v','libvpx-vp9','-lossless','1',name],{timeout:12000});
+   const name=path.join(__dirname,`../tests/fixtures/gif-tail-${ms}.webm`);
    fixtures.set(`/motion-${ms}.webm`,await fs.readFile(name));
   }
   server=http.createServer((req,res)=>{
