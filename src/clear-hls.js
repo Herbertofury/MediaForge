@@ -12,13 +12,13 @@
   const UNSUPPORTED = 'This playlist is outside the supported clear MP4 format. Nothing was saved.';
   const fail = reason => { throw new Error(reason || UNSUPPORTED); };
 
-  function source(raw, page) {
+  function source(raw, page, format='HLS') {
     if (typeof raw !== 'string' || raw.length > 4096) fail();
     const url = new URL(raw);
     const approved = new URL(page);
     if (url.origin !== approved.origin || url.username || url.password || url.hash ||
         !(url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1','[::1]'].includes(url.hostname))) ||
-        !/\.m3u8$/i.test(url.pathname)) fail('Only a playlist from the open pageâ€™s own origin can be saved here.');
+        !(format==='HLS'?/\.m3u8$/i:format==='DASH'?/\.mpd$/i:/a^/).test(url.pathname)) fail('Only a playlist from the open pageâ€™s own origin can be saved here.');
     return url;
   }
 
@@ -393,15 +393,43 @@
     } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
   }
 
+  function dashChoice(raw,anchor){
+    const {width,height,fps,video,audio}=raw||{};
+    if(![width,height].every(n=>Number.isInteger(n)&&n>=1&&n<=16384)||
+      !Number.isFinite(fps)||fps<1||fps>480)fail();
+    const relative=(raw)=>{
+      if(typeof raw!=='string'||!/^([a-z0-9_-][a-z0-9_.-]*\/)*[a-z0-9_-][a-z0-9_.-]*\.(?:m4s|mp4)$/i.test(raw))fail();
+      return child(raw,anchor);
+    };
+    const plans=[video,audio].map(t=>{
+      if(!t||!Array.isArray(t.media)||!Array.isArray(t.timeline)||!t.media.length||t.media.length>LIMIT||
+        !Number.isSafeInteger(t.scale)||t.scale<1||t.scale>1e9)fail();
+      const durations=[];
+      let cursor=0;
+      for(const entry of t.timeline){
+        if(!Array.isArray(entry)||entry.length!==3||!entry.every(Number.isSafeInteger))fail();
+        const [start,delta,repeats]=entry;
+        if(start!==cursor||delta<1||delta/t.scale>120||repeats<0||
+          durations.length+repeats+1>t.media.length)fail();
+        cursor+=delta*(repeats+1);
+        if(!Number.isSafeInteger(cursor))fail();
+        for(let i=0;i<=repeats;i++)durations.push((delta/t.scale).toFixed(9));
+      }
+      if(durations.length!==t.media.length)fail();
+      return {init:relative(t.init),segments:t.media.map(relative),durations};
+    });
+    return {width,height,fps,plans};
+  }
+
   async function acquireSplit(choice,load,decode,cap,progress,signal,stage) {
-    if (!choice.audioUrl) fail('The highest-quality stream does not declare separate audio.');
+    if (!choice.audioUrl&&!choice.plans) fail('The highest-quality stream does not declare separate audio.');
     const pairs = [
-      {kind:'video',role:'vide',url:choice.url},
-      {kind:'audio',role:'soun',url:choice.audioUrl}
+      {kind:'video',role:'vide',url:choice.url,plan:choice.plans?.[0]},
+      {kind:'audio',role:'soun',url:choice.audioUrl,plan:choice.plans?.[1]}
     ];
     const seen=new Set();
     for (const entry of pairs) {
-      entry.plan=media(decode(await load(entry.url,256*1024)),entry.url);
+      entry.plan??=media(decode(await load(entry.url,256*1024)),entry.url);
       for(const url of [entry.plan.init,...entry.plan.segments]){
         if(seen.has(url.href))fail('The selected tracks reuse a media resource. Nothing was saved.');
         seen.add(url.href);
@@ -462,7 +490,7 @@
       tracks:pairs.map(({kind,resources,playlist,manifest})=>stage ? {kind,resources,manifest} : {kind,resources,playlist})};
   }
 
-  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit, stageSplit}={}, split=false) {
+  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit, stageSplit, planDash, format='HLS'}={}, split=false) {
     const controller = new AbortController();
     const remove = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -491,11 +519,21 @@
     };
     const decode = bytes => lines(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     try {
-      const url = source(raw,page);
-      const top = decode(await load(url,256*1024));
+      const url = source(raw,page,format);
+      const manifest=await load(url,256*1024);
+      const top = format==='HLS'?decode(manifest):null;
       if (split) return await acquireSplit(master(top,url,true),load,decode,cap,progress,controller.signal);
-      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url,typeof muxSplit==='function'||typeof stageSplit==='function') : null;
-      if (choice?.audioUrl) {
+      const canMux=typeof muxSplit==='function'||typeof stageSplit==='function';
+      let choice;
+      if(format==='DASH'){
+        if(typeof planDash!=='function'||!canMux)fail();
+        let parsed;
+        try{parsed=await planDash(manifest);}
+        catch{fail('This DASH playlist is not a supported clear, complete MP4 presentation. Nothing was saved.');}
+        controller.signal.throwIfAborted();
+        choice=dashChoice(parsed,url);
+      }else choice=top.some(row=>row.startsWith('#EXT-X-STREAM-INF:'))?master(top,url,canMux):null;
+      if (choice?.audioUrl||choice?.plans) {
         if(typeof stageSplit==='function'){
           const stage=await stageSplit(controller.signal);
           const prepared=await acquireSplit(choice,load,decode,Math.min(cap,DISK_SPLIT_MAX)-128*1024,progress,controller.signal,stage);

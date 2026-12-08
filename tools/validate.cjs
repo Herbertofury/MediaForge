@@ -46,6 +46,15 @@ for(const row of fs.readFileSync(path.join(muxRoot,'SHA256.txt'),'utf8').trim().
   check(digest===found[1],'stream mux digest mismatch: '+found[2]);
 }
 check(muxExpected.size===0,'stream mux manifest is incomplete');
+const dashRoot=path.join(root,'vendor/dash-plan');
+const dashExpected=new Set(['mediaforge_dash_browser_plan.mjs','mediaforge_dash_browser_plan_bg.wasm','DEPENDENCY-LICENSES.txt']);
+for(const row of fs.readFileSync(path.join(dashRoot,'SHA256.txt'),'utf8').trim().split(/\r?\n/)){
+  const found=/^([0-9a-f]{64})  ([\w.-]+)$/.exec(row);
+  if(!found||!dashExpected.delete(found[2])){check(false,'unexpected or duplicate DASH planner entry');continue;}
+  const digest=require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(dashRoot,found[2]))).digest('hex');
+  check(digest===found[1],'DASH planner digest mismatch: '+found[2]);
+}
+check(dashExpected.size===0,'DASH planner manifest is incomplete');
 
 const allowedPerms=new Set(['downloads','storage','tabs','sidePanel','scripting']);
 for(const p of manifest.permissions||[])check(allowedPerms.has(p),`unexpected permission: ${p}`);

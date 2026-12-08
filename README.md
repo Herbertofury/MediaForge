@@ -26,7 +26,9 @@ responses with a consistent strong ETag. No re-encoding,
 extra host permission, preview fallback, or split byte-range tracks. For larger
 compatible clear streams,
 the separately published [native Windows tool](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.28)
-is available. Unsupported, access-restricted, and incomplete streams do not
+is available. The browser can also save supported clear same-origin DASH
+(static single-period H.264/AAC with explicit segment timelines). Unsupported,
+access-restricted, and incomplete streams do not
 silently save a preview or a partial file.
 
 ## 0.5.3 release candidate
@@ -275,6 +277,6 @@ confirms the save; cancel before saving to stop the transfer. No media is
 re-encoded, cookies are not forwarded, and the extension does not retry with a
 lower rendition. This path requires consecutive MP4 movie-fragment sequence
 numbers, even across different URLs; a repeated, skipped, or unverified fragment
-stops the save. Protected, separate-audio, live, DASH, redirected, and incomplete
+stops the save. Protected, live, redirected, and incomplete
 inputs are not interchangeable with this path. For the supported playlist
 structure, see [HTTP Live Streaming (RFC 8216)](https://www.rfc-editor.org/rfc/rfc8216.html).

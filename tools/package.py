@@ -19,6 +19,8 @@ RUNTIME = (
     'src/stream-mux.js', 'src/stream-mux-worker.mjs', 'src/stream-disk-mux-worker.mjs',
     'vendor/hls-mux/mediaforge_hls_browser_mux.mjs', 'vendor/hls-mux/mediaforge_hls_browser_mux_bg.wasm',
     'vendor/hls-mux/DEPENDENCY-LICENSES.txt', 'vendor/hls-mux/SHA256.txt',
+    'vendor/dash-plan/mediaforge_dash_browser_plan.mjs', 'vendor/dash-plan/mediaforge_dash_browser_plan_bg.wasm',
+    'vendor/dash-plan/DEPENDENCY-LICENSES.txt', 'vendor/dash-plan/SHA256.txt',
     *(f'icons/icon{i}.png' for i in (16, 32, 48, 128)),
 )
 
