@@ -255,6 +255,28 @@
     return document.querySelector(`meta[property="${name}"],meta[name="${name}"]`)?.content || '';
   }
 
+  function tiktokCurrentPost() {
+    const post=Source?.tiktokPost?.(location.href);
+    if(!post)return null;
+    const cards=window.top===window?[...document.querySelectorAll('[id^="media-card-"]')].slice(0,20):[];
+    const card=cards.find(node=>[...node.querySelectorAll('a[href]')].slice(0,32)
+      .some(link=>Source.tiktokPost(link.href)?.url===post.url));
+    const title=pageMeta('og:title') || document.title;
+    const thumb=directMediaUrl(pageMeta('og:image')) || '';
+    const base={title,thumb,provider:'tiktok',pageUrl:post.url,hostname:location.hostname,visible:true,
+      contentPriority:1300,viewportDistance:0,original:false};
+    const declared=new Map();
+    // A playable feed URL is not a download permission. Use only visible,
+    // explicit download links belonging to the selected card, unchanged.
+    for(const a of [...(card?.querySelectorAll('a[download][href]')||[])].slice(0,32)){
+      if(!a.getClientRects().length || getComputedStyle(a).visibility!=='visible' || a.closest('[hidden],[aria-hidden="true"]'))continue;
+      const file=Source.tiktokDownloadFile(post,a.href);
+      if(file && !declared.has(file.url)){
+        declared.set(file.url,{...base,...file,source:'provider:tiktok-download',filename:fileNameFromUrl(file.url)});
+      }
+    }
+    return [...declared.values(),{...base,...post,source:'provider:tiktok',streamingPage:true,nonDownloadable:true}];
+  }
   function providerPageRecord() {
     if(Source?.commonsFilePage(location.href)){
       // File pages identify the uploaded original separately from the player
@@ -695,6 +717,7 @@
   }
 
   function recordFromElement(el) {
+    if (Source?.tiktokPost?.(location.href)) return null;
     if (!(el instanceof Element)) return null;
     const article = el.closest('article');
     if (isX && article) {
@@ -971,6 +994,7 @@
   }
 
   function collectPriorityMedia() {
+    const tiktok=tiktokCurrentPost(); if(tiktok)return tiktok;
     const map = new Map();
     let position = 0;
     const providerRec = providerPageRecord();
@@ -1058,6 +1082,7 @@
   }
 
   async function collectPageMediaYielding(deep = true) {
+    const tiktok=tiktokCurrentPost(); if(tiktok)return tiktok;
     if (shadowRootsDirty) {
       await discoverShadowRoots(document);
       shadowRootsDirty = false;
