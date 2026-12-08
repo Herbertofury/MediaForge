@@ -1,0 +1,13 @@
+# Firefox Workshop smoke check (internal only)
+
+The public package matrix has not changed. This test derives a temporary, unsigned Firefox XPI from an exact held Chromium Workshop candidate, preserving its runtime files byte-for-byte. It substitutes Firefox's background-script list and sidebar manifest entries, removes the Chromium-only sidebar permission, and adds a fixed test add-on ID and an isolated self-test page. It does not add native userscript permission.
+
+Use a [Mozilla geckodriver release](https://github.com/mozilla/geckodriver/releases) and a supported Firefox binary. Run:
+
+```text
+python -B tools/workshop_firefox_smoke.py <held-Chromium.zip> <new-test-output> <geckodriver> <firefox>
+```
+
+Geckodriver uses the [temporary add-on workflow](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) and a fresh fixture-owned headless profile. The harness stays within the add-on's own documents, reports only a synthetic receipt to loopback, and does not ask WebDriver for browser-level privileges. No existing browser profile or security settings are used or modified.
+
+Verified on Windows with Firefox **162.0** and geckodriver **0.37.1**. The test exercises actual background settings through the sidebar document, the seven-entry catalog, and a local worker preview of three synthetic SearchJumper entries without echoing a fixture header or adding link/icon elements. It does not qualify Firefox's toolbar or sidebar chrome, live userscripts, installation from a store, all media workflows, or a public Firefox release.
