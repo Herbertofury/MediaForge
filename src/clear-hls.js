@@ -351,10 +351,25 @@
     }finally{await reader.cancel().catch(()=>{});reader.releaseLock();}
   }
 
-  async function exact(url, max, signal, request, span, representation, whole) {
+  async function exact(url, max, signal, request, span, representation, whole, takeRetry) {
     const first=span?.offset, end=span?.end, last=end-1;
-    const response = await request(url.href,{credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,
-      ...(span?{headers:{Range:'bytes='+first+'-'+last}}:{})});
+    const options={credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',signal,
+      ...(span?{headers:{Range:'bytes='+first+'-'+last}}:{})};
+    let response=await request(url.href,options);
+    // Retry only an uncommitted whole media segment, never a manifest, an
+    // initialization or a range response. Explicit back-off wins over retry.
+    if(takeRetry&&!span&&[502,503,504].includes(response.status)&&
+        !response.headers.has('Retry-After')&&takeRetry()){
+      await response.body?.cancel().catch(()=>{});
+      signal.throwIfAborted();
+      await new Promise((resolve,reject)=>{
+        const stop=()=>{ clearTimeout(timer); reject(signal.reason); };
+        const timer=setTimeout(()=>{ signal.removeEventListener('abort',stop); resolve(); },150);
+        signal.addEventListener('abort',stop,{once:true});
+      });
+      signal.throwIfAborted();
+      response=await request(url.href,options);
+    }
     const count = response.headers.get('Content-Length') || '';
     const encoding = response.headers.get('Content-Encoding') || 'identity';
     // A server may ignore Range and return the complete representation. Only
@@ -462,7 +477,7 @@
       // more than one bounded response per track or change in-memory saves.
       const batch=stage&&cap-size>=2*one ? eligible : eligible.slice(0,1);
       const media=await Promise.all(batch.map(entry=>
-        load(entry.plan.segments[entry.next],Math.min(one,cap-size)).then(bytes=>
+        load.segment(entry.plan.segments[entry.next],Math.min(one,cap-size)).then(bytes=>
           ({entry,bytes,sequence:checkPart(bytes,false,entry.sequence)}))));
       signal.throwIfAborted();
       // All bytes in this round must be verified before either track commits.
@@ -497,7 +512,13 @@
     signal?.addEventListener('abort',remove,{once:true});
     let deadline = false;
     const timeout = setTimeout(()=>{deadline=true;remove();},cap===DISK_MAX?300000:120000);
-    const load = async(url,max,span,representation,whole) => {
+    let retryAvailable=true;
+    const takeRetry=()=>{
+      if(!retryAvailable)return false;
+      retryAvailable=false;
+      return true;
+    };
+    const load = async(url,max,span,representation,whole,retry) => {
       controller.signal.throwIfAborted();
       const receive = new AbortController();
       const stop = () => receive.abort();
@@ -508,7 +529,7 @@
         // deadline and the same cancellation signal as ordinary staging.
         clearTimeout(pieceTimeout);
         return whole(reader);
-      }));}
+      }),retry);}
       catch(error){
         if(receive.signal.aborted && !controller.signal.aborted)fail('A stream response timed out. Nothing was saved.');
         throw error;
@@ -517,6 +538,7 @@
         controller.signal.removeEventListener('abort',stop);
       }
     };
+    load.segment=(url,max,span,representation)=>load(url,max,span,representation,undefined,span?undefined:takeRetry);
     const decode = bytes => lines(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
     try {
       const url = source(raw,page,format);
@@ -566,7 +588,7 @@
       await write(init);
       let size = init.length, done = 0, sequence = null;
       for (const segment of plan.segments) {
-        const bytes = await load(segment,Math.min(16*1024*1024,cap-size),plan.ranges[done],representation);
+        const bytes = await load.segment(segment,Math.min(16*1024*1024,cap-size),plan.ranges[done],representation);
         sequence = checkPart(bytes,false,sequence);
         await write(bytes);
         size += bytes.length;

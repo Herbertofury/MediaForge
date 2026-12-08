@@ -43,6 +43,59 @@ test('browser worker acquires one authorized clear MP4 byte-for-byte',async()=>{
   assert.equal(report.segments,1);
   assert.deepEqual(Buffer.from(await report.blob.arrayBuffer()),Buffer.concat([init,sample]));
 });
+test('one temporary media failure retries the same original and preserves every byte',async()=>{
+  const {request}=fixture();
+  const hits=[];
+  const result=await hls.assemble(main,root+'/watch',{request:async(url,options)=>{
+    hits.push(new URL(url).pathname);
+    if(url.endsWith('segment.m4s')&&hits.length===3)return new Response('busy',{status:503});
+    return request(url,options);
+  }});
+  assert.deepEqual(hits,['/best.m3u8','/init.mp4','/segment.m4s','/segment.m4s']);
+  assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
+});
+test('stream retry is bounded and respects access denial, back-off, and manifest failure',async()=>{
+  const playlist=media.replace('#EXT-X-ENDLIST','#EXTINF:1,\nnext.m4s\n#EXT-X-ENDLIST');
+  for(const [target,status,headers,wanted] of [
+    ['/segment.m4s',503,{},2],
+    ['/segment.m4s',403,{},1],
+    ['/segment.m4s',429,{},1],
+    ['/segment.m4s',503,{'Retry-After':'2'},1],
+    ['/best.m3u8',503,{},1],
+    ['/init.mp4',502,{},1],
+  ]){
+    const {request}=fixture();
+    let hits=0;
+    await assert.rejects(hls.assemble(main,root+'/watch',{request:(url,options)=>{
+      if(new URL(url).pathname===target){hits++;return new Response('not available',{status,headers});}
+      return request(url,options);
+    }}));
+    assert.equal(hits,wanted,target+' HTTP '+status);
+  }
+  const {request}=fixture({'/best.m3u8':playlist});
+  const paths=[];
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:(url,options)=>{
+    const name=new URL(url).pathname;
+    paths.push(name);
+    if((name==='/segment.m4s'&&paths.length===3)||name==='/next.m4s')return new Response('',{status:504});
+    return request(url,options);
+  }}));
+  assert.deepEqual(paths,['/best.m3u8','/init.mp4','/segment.m4s','/segment.m4s','/next.m4s']);
+});
+test('cancel during the transient pause never attempts the second request',async()=>{
+  const controller=new AbortController();
+  const {request}=fixture();
+  let hits=0;
+  await assert.rejects(hls.assemble(main,root+'/watch',{signal:controller.signal,request:(url,options)=>{
+    if(url.endsWith('segment.m4s')){
+      hits++;
+      setTimeout(()=>controller.abort(),20);
+      return new Response('',{status:503});
+    }
+    return request(url,options);
+  }}),/abort/i);
+  assert.equal(hits,1);
+});
 test('no protected or incomplete movie can be silently published',async()=>{
   const session = [
     [media.replace('#EXTINF:','#EXT-X-KEY:METHOD=AES-128,URI="secret"\n#EXTINF:'),init,sample,1],

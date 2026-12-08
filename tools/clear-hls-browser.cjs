@@ -178,6 +178,10 @@ const {chromium}=require('playwright');
       data.set('/held-split-video.m3u8',Buffer.from(video.replace(firstVideo,'hold.m4s')));
 
     }
+    for(const name of ['once','always','after']){
+      data.set('/retry-'+name+'.m3u8',Buffer.from(selected.replace('part0.m4s','retry-'+name+'.m4s')));
+      data.set('/retry-'+name+'.m4s',childAssets.get('/part0.m4s'));
+    }
     server=http.createServer((req,res)=>{
       const name=new URL(req.url,'http://localhost').pathname;
       if(name.startsWith('/page-')){
@@ -209,6 +213,11 @@ const {chromium}=require('playwright');
         return res.writeHead(206,{'Content-Type':'video/mp4','Content-Length':to-from+1,
           'Content-Range':'bytes '+from+'-'+to+'/'+original.length,ETag:etag}).end(original.subarray(from,to+1));
       }
+      if(name==='/retry-always.m4s'||
+          name==='/retry-once.m4s'&&hits.filter(([path])=>path===name).length===1){
+        return res.writeHead(503,{'Content-Length':0}).end();
+      }
+      if(name==='/retry-after.m4s')return res.writeHead(503,{'Content-Length':0,'Retry-After':'2'}).end();
       if(name==='/refused.m4s')return res.writeHead(403,{'Content-Length':0}).end();
       if(name==='/short.m4s')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':16,'Connection':'close'}).end('short');
       if(name==='/hold.m4s')return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':100}).write('waiting');
@@ -433,6 +442,36 @@ const {chromium}=require('playwright');
       dashProof[key]={frames:video.length,pcmBytes:audio.length,sourceRequests:paths.length};
     }
     assert.equal(dashHashes.length,2);assert.equal(dashHashes[0],dashHashes[1]);
+    const retryProof={};
+    for(const [name,count,saves] of [['once',2,true],['always',2,false],['after',1,false]]){
+      const key='retry-'+name;
+      await source.goto(origin+'/page-'+key);
+      await source.bringToFront();
+      const control=panel.locator('.media-card').filter({hasText:key+'.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+      await control.waitFor({timeout:10000});
+      const before=(await worker.evaluate(()=>chrome.downloads.search({}))).map(row=>row.id);
+      hits.length=0;
+      await control.click();
+      for(let n=0;n<150&&!hits.some(([path])=>path==='/'+key+'.m3u8');n++)
+        await new Promise(resolve=>setTimeout(resolve,40));
+      assert.ok(hits.some(([path])=>path==='/'+key+'.m3u8'));
+      const message=(saves?/Stream MP4 saved/:/stream response was incomplete or too large/i).source;
+      await panel.waitForFunction(pattern=>new RegExp(pattern,'i').test(document.querySelector('#streamStatus').textContent),message,{timeout:18000});
+      const rows=(await worker.evaluate(()=>chrome.downloads.search({}))).filter(row=>!before.includes(row.id));
+      assert.equal(rows.length,Number(saves));
+      assert.deepEqual(hits.map(([path])=>path),['/'+key+'.m3u8','/init.mp4',
+        ...Array(count).fill('/'+key+'.m4s'),...(saves?['/part1.m4s']:[])]);
+      assert.ok(hits.every(([,cookie,referer])=>!cookie&&!referer));
+      if(saves){
+        let bytes;
+        for(let i=0;i<40;i++){
+          try{bytes=await fs.readFile(rows[0].filename);break;}catch(error){if(error.code!=='ENOENT')throw error;}
+          await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        assert.deepEqual(bytes,original);
+      }
+      retryProof[name]={attempts:count,saved:saves};
+    }
     const completedBeforeCancel=(await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id).sort();
     await source.goto(origin+'/page-cancel');
     await source.bringToFront();
@@ -543,7 +582,7 @@ const {chromium}=require('playwright');
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
     }
-    console.log(JSON.stringify({dashProof,splitProofs,oneClickVerified:true,perItemSaveAs:true,unreportedFpsKept:true,originalCodecProofs,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
+    console.log(JSON.stringify({dashProof,retryProof,splitProofs,oneClickVerified:true,perItemSaveAs:true,unreportedFpsKept:true,originalCodecProofs,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
