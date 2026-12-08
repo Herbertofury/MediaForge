@@ -58,7 +58,20 @@ def compare(work,saved):
     actual_frames,actual_pcm=fixture.probe(work,saved)
     assert actual_frames==reference_frames and actual_pcm==reference_pcm
     starts,reference=packets(work,'expected.mp4')
-    assert (starts,reference)==packets(work,saved)
+    actual_starts,actual=packets(work,saved)
+    if (starts,reference)!=(actual_starts,actual):
+        reasons={'referenceStarts':starts,'actualStarts':actual_starts,'tracks':{}}
+        for kind in sorted(set(reference)|set(actual)):
+            wanted,got=reference.get(kind,[]),actual.get(kind,[])
+            differences={}
+            for i,(left,right) in enumerate(zip(wanted,got)):
+                for field,expected,value in zip(('hash','pts','dts','duration'),left,right):
+                    if expected!=value:
+                        differences.setdefault(field,{'packet':i,'expected':str(expected),'actual':str(value)})
+            reasons['tracks'][kind]={'expectedPackets':len(wanted),'actualPackets':len(got),'firstDifferences':differences}
+        ffprobe=fixture.run('ffprobe','-version',root=work).decode('utf-8').splitlines()[0]
+        raise AssertionError(json.dumps({'probe':ffprobe,**reasons},sort_keys=True))
+
     print(json.dumps({'frames':len(actual_frames),'pcmBytes':len(actual_pcm),'encodedPacketsExact':True,'originalTimelineExact':True}))
 
 if __name__=='__main__':
