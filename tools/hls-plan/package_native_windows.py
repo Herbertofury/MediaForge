@@ -149,9 +149,14 @@ def main():
             capabilities.get("version")) != (1, "capabilities", True, builtin["version"]):
         raise ValueError("Unexpected binary capability receipt")
     notices, packages = dependency_notices(metadata)
+
+    def committed(path):
+        # Source archives use Git blob bytes, not the checkout's newline policy.
+        return subprocess.check_output(["git", "show", f"{actual}:{path}"], cwd=REPO, timeout=15)
+
     receipt = {
         "format": 1, "source_commit": actual, "target": TARGET,
-        "crate_lock_sha256": digest((CRATE / "Cargo.lock").read_bytes()),
+        "crate_lock_sha256": digest(committed("tools/hls-plan/Cargo.lock")),
         "binary_sha256": digest(binary), "capabilities": capabilities,
         "windows_system_imports": imports,
         "dependency_notices": packages, "bundled_ffmpeg": False,
@@ -159,8 +164,8 @@ def main():
     entries = {
         **notices,
         executable.name: binary,
-        "README.md": (CRATE / "WINDOWS-PORTABLE.md").read_bytes(),
-        "LICENSE": (REPO / "LICENSE").read_bytes(),
+        "README.md": committed("tools/hls-plan/WINDOWS-PORTABLE.md"),
+        "LICENSE": committed("LICENSE"),
         "BUILD-RECEIPT.json": (json.dumps(receipt, sort_keys=True, indent=2) + "\n").encode(),
     }
     args.out.mkdir(parents=True, exist_ok=True)
