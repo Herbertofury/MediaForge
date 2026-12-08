@@ -126,6 +126,20 @@ function ditherPaletteIndex(palette) {
   };
 }
 
+let lastDitherAmplitude = NaN, lastDitherBytes = null;
+function ditherBytes(amplitude) {
+  if(lastDitherAmplitude===amplitude)return lastDitherBytes;
+  const table=new Uint8Array(64*256);
+  for(let i=0;i<64;i++){
+    const delta=(BAYER8[i]-31.5)/31.5*amplitude;
+    for(let byte=0;byte<256;byte++)
+      table[i*256+byte]=Math.max(0,Math.min(255,Math.round(byte+delta)));
+  }
+  lastDitherAmplitude=amplitude;
+  lastDitherBytes=table;
+  return table;
+}
+
 export function applyPaletteDither(rgba, palette, width, amount = 6) {
   if (!Number.isFinite(width) || width <= 0) return applyPalette(rgba, palette);
   const out = new Uint8Array(rgba.length / 4);
@@ -134,14 +148,24 @@ export function applyPaletteDither(rgba, palette, width, amount = 6) {
   const cachedColors = new Uint32Array(cache.length);
   const amp = Math.max(0, Math.min(18, Number(amount) || 0));
   const nearest = out.length>=32768 ? ditherPaletteIndex(palette) : null;
+  const lookup=Number.isSafeInteger(width)&&rgba.length%4===0&&
+    (rgba instanceof Uint8Array||rgba instanceof Uint8ClampedArray)?ditherBytes(amp):null;
+  let x=0,y=0;
   for (let p = 0, i = 0; p < rgba.length; p += 4, i++) {
-    const x = i % width;
-    const y = (i / width) | 0;
-    const threshold = (BAYER8[(y & 7) * 8 + (x & 7)] - 31.5) / 31.5;
-    const delta = threshold * amp;
-    const r = Math.max(0, Math.min(255, Math.round(rgba[p] + delta)));
-    const g = Math.max(0, Math.min(255, Math.round(rgba[p + 1] + delta)));
-    const b = Math.max(0, Math.min(255, Math.round(rgba[p + 2] + delta)));
+    let r,g,b;
+    if(lookup){
+      const phase=((y&7)*8+(x&7))*256;
+      r=lookup[phase+rgba[p]];
+      g=lookup[phase+rgba[p+1]];
+      b=lookup[phase+rgba[p+2]];
+      if(++x===width){x=0;y++;}
+    }else{
+      const px=i%width,py=(i/width)|0;
+      const delta=(BAYER8[(py&7)*8+(px&7)]-31.5)/31.5*amp;
+      r=Math.max(0,Math.min(255,Math.round(rgba[p]+delta)));
+      g=Math.max(0,Math.min(255,Math.round(rgba[p+1]+delta)));
+      b=Math.max(0,Math.min(255,Math.round(rgba[p+2]+delta)));
+    }
     const key = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     let idx = cache[key];
     const color = (r << 16) | (g << 8) | b;
