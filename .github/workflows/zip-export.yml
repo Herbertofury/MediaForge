@@ -2,7 +2,8 @@ name: Complete ZIP export
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, release/mediaforge-0.5.0]
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
@@ -17,6 +18,14 @@ jobs:
         with:
           node-version: 24.19.0
       - run: npm run qa
+      - name: Check Workshop evidence and public-release hold
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_workshop_release_gate.py'
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            python3 -B tools/workshop_release_gate.py --public
+          else
+            python3 -B tools/workshop_release_gate.py
+          fi
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - name: Use the official Ubuntu archive on EC2 runners
         run: |
@@ -56,6 +65,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/media-response-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
           MFGX_COMMONS_MIDI=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
           MFGX_WIKIPEDIA_FILE=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs

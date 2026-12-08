@@ -78,7 +78,7 @@ for(const f of Object.values(manifest.icons||{}))refs.add(f);
 for(const f of Object.values(manifest.action?.default_icon||{}))refs.add(f);
 for(const f of Object.values(manifest.sidebar_action?.default_icon||{}))refs.add(f);
 for(const f of refs)check(fs.existsSync(path.join(root,f)),`manifest reference missing: ${f}`);
-for(const html of ['sidepanel.html','converter.html','zipper.html']){
+for(const html of ['sidepanel.html','converter.html','zipper.html','workshop.html']){
   const s=fs.readFileSync(path.join(root,html),'utf8');
   for(const m of s.matchAll(/<script[^>]+src=["']([^"']+)["']/gi))check(fs.existsSync(path.join(root,m[1])),`${html}: script is missing: ${m[1]}`);
   check(!/<script[^>]+src=["']https?:/i.test(s),`${html}: remote script is forbidden`);
@@ -88,7 +88,7 @@ for(const p of files.filter(p=>p.endsWith('.js')||p.endsWith('.mjs')||p.endsWith
   const s=fs.readFileSync(p,'utf8');
   if(!p.endsWith('validate.cjs')){check(!/\beval\s*\(/.test(s),`${path.relative(root,p)}: eval forbidden`);check(!/new\s+Function\s*\(/.test(s),`${path.relative(root,p)}: new Function forbidden`);}
 }
-const modules=new Set(['converter.js','src/quantize.mjs','vendor/gifenc/gifenc.mjs']);
+const modules=new Set(['converter.js','src/quantize.mjs','vendor/gifenc/gifenc.mjs','workshop.js','src/workshop/script-metadata.js']);
 for(const p of files.filter(p=>p.endsWith('.js')||p.endsWith('.mjs')||p.endsWith('.cjs'))){
   const rel=path.relative(root,p).replaceAll('\\','/');
   const r=modules.has(rel)

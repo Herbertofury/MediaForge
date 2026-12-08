@@ -1,0 +1,120 @@
+import { inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
+
+const modeKey = 'mediaforge.workshop.layout.v1';
+const search = document.getElementById('catalog-search');
+const empty = document.getElementById('empty-state');
+const listing = document.getElementById('picviewer-card');
+const catalog = document.querySelector('.catalog');
+const count = document.getElementById('result-count');
+const layouts = Array.from(document.querySelectorAll('input[name="layout"]'));
+const searchable = (listing.textContent + ' gallery picture original-resolution preview image media github viewer').toLowerCase();
+
+function renderCatalog() {
+  const words = search.value.toLowerCase().trim().split(/\s+/u).filter(Boolean);
+  const matches = words.every(word => searchable.includes(word));
+  count.textContent = matches ? '1 local listing' : '0 matching listings';
+  listing.hidden = !matches;
+  empty.hidden = matches;
+}
+
+function setLayout(value) {
+  const layout = value === 'list' ? 'list' : 'gallery';
+  catalog.dataset.layout = layout;
+  for (const option of layouts) option.checked = option.value === layout;
+}
+
+try {
+  setLayout(localStorage.getItem(modeKey));
+} catch {
+  setLayout('gallery');
+}
+
+for (const option of layouts) option.addEventListener('change', () => {
+  setLayout(option.value);
+  try { localStorage.setItem(modeKey, option.value); } catch { /* layout still works */ }
+});
+search.addEventListener('input', renderCatalog);
+document.getElementById('reset-search').addEventListener('click', () => {
+  search.value = '';
+  renderCatalog();
+  search.focus();
+});
+document.addEventListener('keydown', event => {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (event.target instanceof Element && (event.target.closest('input,textarea,select') || event.target.isContentEditable)) return;
+  event.preventDefault();
+  search.focus();
+});
+
+const script = document.getElementById('script-text');
+const result = document.getElementById('inspection-result');
+const fieldsList = document.getElementById('inspected-fields');
+const warningsList = document.getElementById('inspected-warnings');
+const status = document.getElementById('inspection-state');
+const messages = {
+  ok: 'Metadata found. Review the declarations below.',
+  missing: 'No userscript metadata header found. Include the // ==UserScript== lines.',
+  malformed: 'The metadata header is incomplete or malformed. Check its opening and closing markers.',
+  'too-large': 'That input exceeds the local inspection limit. Paste just the metadata header.'
+};
+
+function element(tag, text) {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  return node;
+}
+function clearResult() {
+  status.textContent = '';
+  fieldsList.replaceChildren();
+  warningsList.replaceChildren();
+  result.hidden = true;
+  warningsList.hidden = true;
+}
+script.addEventListener('input', clearResult);
+script.addEventListener('paste', event => {
+  if (!event.clipboardData) return;
+  const pasted = event.clipboardData.getData('text/plain');
+  const replaced = script.selectionEnd - script.selectionStart;
+  if (script.value.length - replaced + pasted.length <= MAX_USERSCRIPT_LENGTH) return;
+  event.preventDefault();
+  clearResult();
+  status.textContent = messages['too-large'];
+});
+document.getElementById('clear-script').addEventListener('click', () => {
+  script.value = '';
+  clearResult();
+  script.focus();
+});
+document.getElementById('inspect-form').addEventListener('submit', event => {
+  event.preventDefault();
+  clearResult();
+  if (!script.value) {
+    status.textContent = 'Paste a userscript header first.';
+    script.focus();
+    return;
+  }
+  if (script.value.length > MAX_USERSCRIPT_LENGTH) {
+    status.textContent = messages['too-large'];
+    status.focus();
+    return;
+  }
+  const report = inspectUserscriptMetadata(script.value);
+  status.textContent = messages[report.status] || 'The metadata could not be inspected.';
+  for (const [key, values] of Object.entries(report.fields || {})) {
+    const dt = element('dt', '@' + key);
+    const dd = document.createElement('dd');
+    if (values.length === 1) dd.textContent = values[0] || 'Flag present';
+    else {
+      const list = document.createElement('ul');
+      for (const value of values) list.append(element('li', value || 'Flag present'));
+      dd.append(list);
+    }
+    fieldsList.append(dt, dd);
+  }
+  const warnings = [...(report.warnings || [])];
+  if (report.unknown?.length) warnings.push('Unrecognized directives: ' + report.unknown.map(key => '@' + key).join(', '));
+  for (const warning of warnings) warningsList.append(element('li', warning));
+  warningsList.hidden = warnings.length === 0;
+  result.hidden = !fieldsList.childElementCount && !warnings.length;
+  status.focus();
+});

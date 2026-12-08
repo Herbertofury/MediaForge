@@ -1,0 +1,52 @@
+# MediaForge Workshop: acceptance and architecture
+
+**Next public release: held.** [Milestone and acceptance tracker](https://github.com/Herbertofury/MediaForge/issues/98).
+The last published version remains [0.5.71](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.71).
+A WorkshopTest ZIP is an evaluation build, not a versioned public release. Passing catalog or metadata fixtures does not establish userscript execution, parity, or page acceleration.
+
+## First user path
+
+Open **Script Workshop** in the existing sidebar. The local preview supports browsing and inspecting its curated entry and checking the declared metadata in a pasted userscript without executing, downloading, or persisting that script. The linked upstream documentation is separate from in-extension execution. Existing media discovery, GIF, source selection, and ZIP remain on their current path. No manifest grant, injected userscript, background catalog request, or remote code is introduced by this preview.
+
+## Verified source inventory, not a feature-completion verdict
+
+The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.
+
+| Source | Reference and reuse boundary | Native / Original / Hybrid acceptance |
+| --- | --- | --- |
+| Picviewer CE+ | [Exact readme](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/Picviewer%20CE%2B/README.md), [rule types](https://pv.hoothin.com/rules/overview.html); confirm individual redistribution rights before copying. | Existing media viewer and narrow optional bridge are not full upstream parity. Original listing only. Hybrid visible toolbar coexistence is not original execution inside Workshop. |
+| Pagetual | [Exact readme](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/Pagetual/README.md), MPL-2.0 script; [pinned rule blob](https://api.github.com/repos/hoothin/UserScripts/git/blobs/61939f1ee46669847ddb1176237530fb026373f4). | No new runtime. 181 of 682 rows have nonempty string in at least one of eight named script-hook fields. Data-only rules must use an allowlisted schema; never silently drop executable hooks or treat remaining rows as proven compatible. |
+| SearchJumper | [Separate source](https://github.com/hoothin/SearchJumper/tree/1d58de1ccd563c54f9fa72a7d38515af65aac34b); top-level GPL-3.0 and script MPL-2.0 boundary needs license review. | Compare context actions and configuration migration; all three modes pending. |
+| DownloadAllContent | [Exact readme](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/DownloadAllContent/README.md); main MIT header, separately assess add-ons. | Chapter extraction, ordered batch, format parity and mode acceptance pending. |
+| X-Downloader | [Exact source](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/X-Downloader/X-Downloader.user.js), MIT header. | Existing MediaForge X source selection is separately tested; no parity claim across media types, signed-in routes or upstream mode. |
+| Easy Offline and True URL downloads | [Easy Offline](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/Easy%20offline/Easy%20offline.user.js), [True URL](https://github.com/hoothin/UserScripts/blob/e12c9192996c81451c88a85d47950e38104f9b1d/True%20URL%20downloads/True%20URL%20downloads.user.js), main MIT headers; do not assume add-on terms. | Authorized services and exact direct-file workflow need independent tests. Permission and source checks remain intact. |
+
+Chinese language conversion, Select All Checkboxes, and mouse gestures are outside dedicated native parity. Generic compatibility is a separate future test, not a promise that these run today.
+
+## Foundation comparison
+
+- [Violentmonkey v2.50.0](https://github.com/violentmonkey/violentmonkey/tree/f3f4e7f50e92f84e83076046171e042ecce6c4ff), MIT: first candidate for selective re-use. Its [metadata reference](https://github.com/violentmonkey/violentmonkey/blob/6244c05d8e7699ff0eb23f761cf3011cfeebe37f/src/common/userscript-meta.js) is useful for comparisons, not a scope authorization boundary.
+- [ScriptCat v1.5.2](https://github.com/scriptscat/scriptcat/tree/45ab315afe43e9e4042b762829763cc4c6cb703e), GPL-3.0: compare its editor and Chromium MV3/Firefox MV2 behavior; no dependency or copyleft import chosen.
+- [Greasemonkey 4.14](https://github.com/greasemonkey/greasemonkey/tree/6080f9161d8f87780a1fc652e8418f9fd4627974), and [FireMonkey v3.12](https://github.com/erosman/firemonkey/releases/tag/v3.12), Firefox behavioral references. [Current Tampermonkey changelog](https://www.tampermonkey.net/changelog.php) is separate from its old [public source](https://github.com/Tampermonkey/tampermonkey).
+- Catalog discovery: [Greasy Fork JSON API](https://greasyfork.org/en/help/api) for read-only discovery, [OpenUserJS terms](https://openuserjs.org/about/Terms-of-Service) and [ScriptCat official discovery docs](https://docs.scriptcat.org/en/docs/use/use/) for separate provider contracts. Proof of a catalog listing is not proof of permission to redistribute or safe installation.
+- [Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts) starts at Chrome 120, above baseline MediaForge's Chrome 114 floor. Keep media available; runtime is a separately permissioned feature where supported. [Firefox documentation](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts) is not evidence for Opera GX/Noxviola. Registrations and permission expansion need real update and rollback testing. No injection fallback is authorized by existing media permissions.
+
+## Control boundaries and speed
+
+- Discovery, approval, execution and updating are separate. Treat pasted content and catalog metadata as inert data; never silently expand site scope or load declared dependencies during inspection.
+- Separate pinned input bytes/hash from mutable upstream URLs. Distinguish source identity from user trust. Keep user-initiated original installs and first-party native work separate.
+- Worker or isolated work applies to compatible tasks; a JavaScript isolated world alone cannot preempt a noncooperative DOM task. Do not promise automatic prevention of every page freeze. Measure only work with credible attribution and provide safe rollback.
+- Compare baseline with no extension, MediaForge with no Workshop opened, native equivalent and original equivalent on pinned browsers, same inputs and independently verified outputs. Keep cold/warm, memory and idle measurements separate. The current preview's no-page-injection evidence is not a performance benchmark.
+
+An unshipped first-party scheduling primitive preserves complete results and yields only between work slices. Run the pinned synthetic Windows fixture with `node tools/workshop-budget-bench.mjs`. In 12 paired Node 26.13.1 runs over 18,000 equal-output records, median queued-timer delay changed from 49.37 ms to 9.03 ms and total completion from 49.32 ms to 52.37 ms. This is a responsiveness/throughput trade-off in a local fixture, not browser INP, a speed guarantee, or proof for a complete governor. The primitive is not in the extension startup path.
+
+## Next release contract
+
+The machine-readable [release rows](workshop-release-gate.json) track the full 20-section acceptance. A validated candidate may have local or CI proof but remains unverified until scope and receipt are reviewed. A fully verified row needs exact commit, hosted run, and a human-readable tested scope. Automated syntax checks cannot independently prove those external claims. The public package command supports an explicit preflight:
+
+```sh
+python3 -B tools/workshop_release_gate.py --public
+bash tools/package.sh artifacts/release HEAD --public
+```
+
+A version bump cannot silently become a new test ZIP while the hold remains. Do not use direct release or tag tools to bypass the checkpoint. Browser runtime parity, meaningful performance budgets, data migration, and Noxviola acceptance remain open; keep media issue #1 independent. Work items and their exact accepted evidence stay in the tracker, not in release marketing.

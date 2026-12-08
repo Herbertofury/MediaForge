@@ -6,6 +6,13 @@ Open **Settings** from the top of the sidebar to change download, GIF and
 appearance behavior without scrolling past the media list. Preferences save
 locally; use **Escape** or **Close settings** to return to the same list.
 
+## Script Workshop evaluation
+
+On the current development branch, **Script Workshop** opens a local,
+read-only catalog and userscript metadata inspector. It does not install
+or run scripts. The [acceptance matrix](docs/WORKSHOP-ACCEPTANCE.md)
+explains the preview, existing media behavior, and the next-release hold.
+
 ## Save a stream at source quality
 
 Choose **Save stream MP4** for supported clear same-origin HLS, or **Save as…**

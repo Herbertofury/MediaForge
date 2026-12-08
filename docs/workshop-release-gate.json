@@ -1,0 +1,128 @@
+{
+  "schema": 1,
+  "baseline": "0.5.71",
+  "state": "hold",
+  "tracker": "https://github.com/Herbertofury/MediaForge/issues/98",
+  "requirements": [
+    {
+      "key": "upstream",
+      "acceptance": "Research and license all named upstream foundations; pin source and limits.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "parity",
+      "acceptance": "Verify relevant Hoothin capabilities, rule sets and supported sites; record exclusions.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "modes",
+      "acceptance": "Prove native, original and hybrid modes, updates, permission review, rollback and preserved edits.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "marketplace",
+      "acceptance": "Ship accessible, responsive discovery with real catalog providers, views, provenance and deduplication.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "health",
+      "acceptance": "Verify script compatibility, health, conflict and alternative evidence without guessing.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "governor",
+      "acceptance": "Prove scheduling, attribution, budgets, isolation, recovery, DOM limits and visible controls.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "acceleration",
+      "acceptance": "Qualify opt-in web acceleration against same-function baselines and breakage fixtures.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "performance-center",
+      "acceptance": "Verify local performance visibility, instrument availability and useful controls.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "manager",
+      "acceptance": "Verify required metadata and GM APIs with declared browser support.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "media",
+      "acceptance": "Retain all existing media functions and measure original quality and transparent failure paths.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "interface",
+      "acceptance": "Verify true-black default, responsive customization, keyboard workflows and accessibility.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "studio",
+      "acceptance": "Prove local editing, debugging, diagnostics, preview and compatibility tools.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "security",
+      "acceptance": "Verify permissions, provenance, review, containment, rollback and no hidden collection.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "migration",
+      "acceptance": "Prove nondestructive import/export, recovery, profiles and cross-manager migration.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "architecture",
+      "acceptance": "Review reusable engine adoption, bounds, idle cost, dependencies and compatibility.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "benchmarks",
+      "acceptance": "Run equivalent and repeated workload benchmarks on supported shipped browsers.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "upstream-maintenance",
+      "acceptance": "Prove upstream version discovery, change review and no needless polling.",
+      "status": "pending",
+      "evidence": []
+    },
+    {
+      "key": "coordination",
+      "acceptance": "Maintain ownership, coverage matrix, acceptance history and conflict-free integration.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "release-acceptance",
+      "acceptance": "Verify actual packaged artifacts, CI, real browsers, visual review, and no regressions.",
+      "status": "candidate",
+      "evidence": []
+    },
+    {
+      "key": "parity-verdict",
+      "acceptance": "Confirm overall feature and performance claims only against linked verified receipts.",
+      "status": "pending",
+      "evidence": []
+    }
+  ]
+}
