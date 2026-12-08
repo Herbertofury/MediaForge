@@ -15,6 +15,8 @@ await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify({
   background:{service_worker:'fixture.js'}
 }));
 await fs.writeFile(path.join(extension,'fixture.js'),"chrome.runtime.onInstalled.addListener(()=>{});\n");
+await fs.copyFile(new URL('../src/workshop/native-script-runner.mjs',import.meta.url),path.join(extension,'runner.mjs'));
+await fs.copyFile(new URL('../src/workshop/script-metadata.js',import.meta.url),path.join(extension,'script-metadata.js'));
 await fs.writeFile(path.join(extension,'control.html'),'<!doctype html><meta charset="utf-8"><title>MediaForge fixture</title>');
 const server=http.createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end('<!doctype html><title>Local fixture</title>'));
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
@@ -38,6 +40,7 @@ try{
  const port=server.address().port;
  const target='http://127.0.0.1:'+port+'/allowed/page';
  const sibling='http://127.0.0.1:'+port+'/denied/page';
+ const excluded='http://127.0.0.1:'+port+'/allowed/private';
  const other='http://localhost:'+port+'/allowed/page';
  const marker=()=>inert.locator('html').getAttribute('data-native-fixture');
  const negative=async url=>{
@@ -46,11 +49,18 @@ try{
    await inert.waitForTimeout(100);
    assert.equal(await marker(),null,url);
  };
- const register=()=>control.evaluate(()=>chrome.userScripts.register([{
-    id:'local-fixture',world:'USER_SCRIPT',matches:['http://127.0.0.1/allowed/*'],
-    allFrames:false,runAt:'document_end',
-    js:[{code:"document.documentElement.dataset.nativeFixture='native';"}]
- }]));
+ const code=['// ==UserScript==','// @name Native loopback fixture','// @match http://127.0.0.1/allowed/*',
+   '// @exclude-match http://127.0.0.1/allowed/private','// @grant none','// @run-at document-end','// ==/UserScript==',
+   "document.documentElement.dataset.nativeFixture='native';"].join('\n');
+ const expectedDigest=await control.evaluate(async code=>{
+   const {reviewNativeScript}=await import('/runner.mjs');
+   return (await reviewNativeScript(new TextEncoder().encode(code).buffer,'http://127.0.0.1')).digest;
+ },code);
+ const register=(source=code)=>control.evaluate(async ({code,expectedDigest})=>{
+   const {activateReviewedNativeScript}=await import('/runner.mjs');
+   return activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+     bytes:new TextEncoder().encode(code).buffer,expectedDigest,origin:'http://127.0.0.1'});
+ },{code:source,expectedDigest});
  const positive=async()=>{
    await inert.goto(target);
    await inert.locator('html[data-native-fixture=native]').waitFor({state:'attached',timeout:3500});
@@ -61,11 +71,16 @@ try{
  await toggle.click();
  await control.reload();
  assert.equal(await capability(),true);
- await register();
+ await assert.rejects(register(code+'\n// changed after review'),/reviewed script bytes changed/);
+ const scriptId=await register();
  await positive();
  await negative(sibling);
+ await negative(excluded);
  await negative(other);
- await control.evaluate(()=>chrome.userScripts.unregister({ids:['local-fixture']}));
+ await control.evaluate(async id=>{
+   const {deactivateReviewedNativeScript}=await import('/runner.mjs');
+   await deactivateReviewedNativeScript(chrome.userScripts,id);
+ },scriptId);
  await negative(target);
  await register();
  await positive();
