@@ -126,6 +126,22 @@ def reference(root, yt_dlp, helper, ffmpeg):
                 self.send_header('Content-Length', str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
+            elif self.path == '/repeat.mpd':
+                data = (root/'crowded.mpd').read_bytes().replace(
+                    b'chunk-stream$RepresentationID$-', b'repeat-stream$RepresentationID$-')
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            elif self.path.startswith('/repeat-stream'):
+                name = self.path.removeprefix('/repeat-stream')
+                if name == f'{high}-00002.m4s':
+                    name = f'{high}-00001.m4s'
+                data = (root/('chunk-stream' + name)).read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
             elif self.path.startswith('/denied-stream'):
                 self.send_error(403)
             else:
@@ -150,6 +166,10 @@ def reference(root, yt_dlp, helper, ffmpeg):
             assert probe(root, 'candidate.mp4') == (expected_frames, expected_pcm)
             expected = {
                 '/protected.mpd': ('unsupported_dash_structure', ['/protected.mpd']),
+                '/repeat.mpd': ('unverified_fragment_sequence', ['/repeat.mpd',
+                    f'/init-stream{high}.m4s', f'/init-stream{audio}.m4s',
+                    f'/repeat-stream{high}-00001.m4s', f'/repeat-stream{high}-00002.m4s']),
+
                 '/denied.mpd': ('server_denied_access', ['/denied.mpd',
                     f'/init-stream{high}.m4s', f'/init-stream{audio}.m4s', f'/denied-stream{high}-00001.m4s']),
             }
