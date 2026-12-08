@@ -185,3 +185,21 @@ footer { display:flex; justify-content:center; align-items:center; gap:6px; marg
 .meta-chip.stream { color:#ffbfe9; border-color:rgba(255,43,214,.13); }
 
 .gif-result{flex:1 0 100%;display:flex;align-items:center;flex-wrap:wrap;gap:8px;border:1px solid #fa6f9166;border-radius:8px;padding:8px}.gif-result[hidden],.gif-result button[hidden]{display:none}.gif-result span{flex:1 0 100%;overflow-wrap:anywhere;color:#ffb6c8}
+
+
+.download-receipt:not([hidden]) {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: .65rem .75rem;
+  margin-block: .5rem;
+  border: 1px solid var(--border, #555);
+  border-radius: 8px;
+  font-size: .78rem;
+  overflow-wrap: anywhere;
+}
+.download-receipt strong { display: block; margin-bottom: .2rem; }
+.download-receipt summary { margin-top: .25rem; cursor: pointer; }
+.download-receipt ul { padding-inline-start: 1.2rem; margin-block: .35rem; }
+.download-receipt button { flex-shrink: 0; }

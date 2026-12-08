@@ -33,6 +33,7 @@ const RENDER_BATCH = 72;
 const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 let tabReloadTimer = 0;
 let quickMode = 'smart';
+let startingDownloadBatch = false;
 
 function cooperativeYield() {
   if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
@@ -248,7 +249,7 @@ function syncSelectionUi() {
   const known=chosen.reduce((sum,r)=>sum+(Number(r.sizeBytes)||0),0);
   const unknown=chosen.filter(r=>!Number(r.sizeBytes)).length;
   $('#selectionStats').textContent=`${chosen.length} selected · ${visibleRecords.length} shown${known?` · ${formatBytes(known)}${unknown?' + ?':''}`:''}`;
-  for(const id of ['downloadSelected','zipSelected','copySelected','exportManifest']) $("#"+id).disabled=!chosen.length;
+  for(const id of ['downloadSelected','zipSelected','copySelected','exportManifest']) $("#"+id).disabled=!chosen.length||(id==='downloadSelected'&&startingDownloadBatch);
 }
 
 function createMediaCard(rec) {
@@ -372,15 +373,61 @@ $('#selectVisible').addEventListener('click',()=>{for(const r of visibleRecords)
 $('#clearSelection').addEventListener('click',()=>{selected.clear();requestRender();});
 $('#invertVisible').addEventListener('click',()=>{for(const r of visibleRecords){const id=recordId(r);selected.has(id)?selected.delete(id):selected.add(id);}requestRender();});
 
+const receiptSection=$('#downloadReceipt'), receiptMessage=$('#downloadReceiptMessage');
+const receiptDetails=$('#downloadReceiptDetails'), receiptIssues=$('#downloadReceiptIssues');
+function showDownloadReceipt(receipt) {
+  if(!receiptSection)return;
+  receiptSection.hidden=!receipt;
+  if(!receipt)return;
+  const rows=Array.isArray(receipt.items)?receipt.items:[];
+  const counts={saved:0,pending:0,failed:0,missing:0,unconfirmed:0};
+  for(const row of rows)if(Object.hasOwn(counts,row.state))counts[row.state]++;
+  const parts=[`${counts.saved} saved`];
+  if(receipt.phase==='queueing')parts.push(startingDownloadBatch
+    ? `queueing ${receipt.planned}` : `${receipt.planned} start(s) unconfirmed; check browser Downloads`);
+  for(const [num,label] of [[counts.pending,'in progress'],[(receipt.failedToStart||0)+counts.failed,'failed'],
+    [counts.missing,'missing'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
+    [receipt.skipped,'skipped'],[receipt.duplicate,'duplicate(s) skipped']]) {
+    if(num)parts.push(`${num} ${label}`);
+  }
+  if(receipt.error)parts.push(String(receipt.error).slice(0,200));
+  receiptMessage.textContent=parts.join(' · ');
+  const problematic=rows.filter(row=>['failed','missing','unconfirmed'].includes(row.state));
+  receiptDetails.hidden=!problematic.length;
+  const issues=problematic.slice(0,30).map(row=>{
+    const li=document.createElement('li');
+    const reason=row.reason?.toLowerCase().replaceAll('_',' ');
+    li.textContent=`${row.name || 'File'}: ${reason || row.state}`;
+    return li;
+  });
+  if(problematic.length>30){
+    const more=document.createElement('li');
+    more.textContent=`${problematic.length-30} more in browser Downloads.`;
+    issues.push(more);
+  }
+  receiptIssues.replaceChildren(...issues);
+}
+$('#dismissDownloadReceipt')?.addEventListener('click',async()=>{
+  await sendRuntime({type:'mfgx:dismissDownloadReceipt'});
+  showDownloadReceipt(null);
+});
+
 $('#downloadSelected').addEventListener('click',async()=>{
-  const chosen=currentSelection(); if(!chosen.length)return;
-  const btn=$('#downloadSelected');btn.classList.add('busy');setPill('DOWNLOADING');
+  const chosen=currentSelection(); if(!chosen.length||startingDownloadBatch)return;
+  const btn=$('#downloadSelected'), tabId=activeTabId;
+  startingDownloadBatch=true; btn.classList.add('busy'); syncSelectionUi();
   const regular=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
   const blobs=chosen.filter(r=>!r.nonDownloadable&&/^blob:/i.test(r.url||''));
-  let started=0,failed=0;
-  if(regular.length){const rr=await sendRuntime({type:'mfgx:downloadBatch',records:regular,saveAs:false});started+=rr?.started||0;failed+=rr?.failed||0;}
-  for(const rec of blobs){const rr=await sendTab(activeTabId,{type:'mfgx:downloadLocal',record:rec,saveAs:false},rec.frameId);if(rr?.ok)started++;else failed++;}
-  btn.classList.remove('busy');setPill(started?`${started} STARTED${failed?` · ${failed} FAILED`:''}`:'DOWNLOAD ERROR',started?'success':'error');setTimeout(requestRender,1600);
+  try {
+    const response=await sendRuntime({type:'mfgx:trackSelectionBatch',records:regular,
+      skipped:chosen.length-regular.length-blobs.length,pageLocal:blobs.length});
+    if(!response?.ok){
+      showDownloadReceipt({phase:'tracking',items:[],error:(response?.error||'Batch could not be verified.')+' Check browser Downloads before retrying.'});
+      return;
+    }
+    showDownloadReceipt(response.receipt);
+    for(const rec of blobs) await sendTab(tabId,{type:'mfgx:downloadLocal',record:rec,saveAs:false},rec.frameId);
+  } finally {startingDownloadBatch=false;btn.classList.remove('busy');syncSelectionUi();}
 });
 
 $('#zipSelected').addEventListener('click',async()=>{
@@ -593,6 +640,7 @@ $('#gif-result-dismiss')?.addEventListener('click',async()=>{
   await gifArea?.remove('mfgxGifLast').catch(()=>{});
 });
 chrome.storage?.onChanged?.addListener((changes,scope)=>{
+  if(scope==='session'&&changes.mfgxDownloadBatchLast)showDownloadReceipt(changes.mfgxDownloadBatchLast.newValue);
   if(scope===(chrome.storage.session?'session':'local')&&changes.mfgxGifLast){
     showGifResult(changes.mfgxGifLast.newValue);
   }
@@ -605,4 +653,7 @@ chrome.runtime.onMessage.addListener((message)=>{
   if(message?.type==='mfgx:zipDone'){setPill(message.ok?'ZIP SAVED':'ZIP ERROR',message.ok?'success':'error');setTimeout(()=>setPill(`${visibleRecords.length}/${records.length}`),1800);}
 });
 
+if(receiptSection)sendRuntime({type:'mfgx:downloadReceipt'}).then(r=>{
+  if(r?.ok&&!startingDownloadBatch)showDownloadReceipt(r.receipt);
+}).catch(()=>{});
 (async()=>{await loadSettings();await loadPage();})();

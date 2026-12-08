@@ -146,7 +146,7 @@ async function getSettings() {
 
 async function startDownload(rec, options = {}) {
   if (!rec || !isDownloadableUrl(rec.url)) throw new Error('No direct downloadable media URL is available.');
-  const settings = await getSettings();
+  const settings = options.settings || await getSettings();
   const filename = options.filename || buildFilename(rec, settings, options.forceExt);
   const downloadId = await chrome.downloads.download({
     url: rec.url,
@@ -174,6 +174,112 @@ async function startBatch(items, options = {}) {
   }
   const started = results.filter((x) => x.ok).length;
   return { ok: started > 0 && started === results.length, started, failed: results.length - started, results };
+}
+
+const DOWNLOAD_BATCH_LAST = 'mfgxDownloadBatchLast';
+const TRACK_BATCH_LIMIT = 1000;
+let downloadReceiptQueue = Promise.resolve();
+let activeBatch = false;
+
+function serializeDownloadReceipt(run) {
+  const next = downloadReceiptQueue.catch(() => {}).then(run);
+  downloadReceiptQueue = next;
+  return next;
+}
+function browserDownloadResult(previous, item) {
+  const {reason:_priorReason,...row}=previous;
+  if (!item || item.id !== row.id) return {...row, state:'unconfirmed'};
+  if (item.state === 'complete') return {...row, state:item.exists === false ? 'missing' : 'saved'};
+  if (item.state === 'interrupted') return {...row, state:'failed',
+    reason:/^[A-Z_]{1,60}$/.test(item.error || '') ? item.error : 'INTERRUPTED'};
+  return item.state === 'in_progress' ? {...row,state:'pending'} : {...row,state:'unconfirmed'};
+}
+async function lookupDownload(row) {
+  try {
+    const item = (await chrome.downloads.search({id:row.id}))[0];
+    return browserDownloadResult(row,item);
+  } catch {
+    return {...row,state:'unconfirmed'};
+  }
+}
+async function readDownloadReceipt() {
+  // No durable browsing history: track only this session's most recent batch.
+  const area = chrome.storage.session;
+  if (!area) return null;
+  return (await area.get(DOWNLOAD_BATCH_LAST))[DOWNLOAD_BATCH_LAST] || null;
+}
+async function trackSelectionBatch(records, skipped, pageLocal) {
+  if (!Array.isArray(records) || records.length + (Number.isSafeInteger(pageLocal) && pageLocal>0 ? pageLocal : 0) > TRACK_BATCH_LIMIT) {
+    throw new Error('Choose up to 1,000 files per batch.');
+  }
+  if (!chrome.storage.session) throw new Error('This browser cannot track batch downloads.');
+  if (activeBatch) throw new Error('A batch is still being queued. Check its result first.');
+  activeBatch = true;
+  const count = n => Math.max(0,Math.min(100000,Number.isInteger(n) ? n : 0));
+  try {
+    return await serializeDownloadReceipt(async () => {
+      const unique = new Map();
+      let duplicate = 0, rejected = 0;
+      for (const rec of records) {
+        if (!rec?.url || !isDownloadableUrl(rec.url)) rejected++;
+        else if (unique.has(rec.url)) duplicate++;
+        else unique.set(rec.url,rec);
+      }
+      const receipt = {
+        phase:'queueing', items:[], planned:unique.size,
+        skipped:count(skipped)+rejected, pageLocal:count(pageLocal), duplicate, failedToStart:0
+      };
+      // Persist the intent before invoking Chrome. After a worker stop, do
+      // not rerun unconfirmed side effects or imply nothing was started.
+      await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
+      const settings=await getSettings();
+      for (const rec of unique.values()) {
+        try {
+          const result=await startDownload(rec,{saveAs:false, settings});
+          const name=result.filename.split('/').at(-1);
+          receipt.items.push({id:result.downloadId,name,state:'pending'});
+        } catch { receipt.failedToStart++; }
+      }
+      receipt.phase='tracking';
+      for(let i=0;i<receipt.items.length;i+=12) {
+        const outcomes=await Promise.all(receipt.items.slice(i,i+12).map(lookupDownload));
+        receipt.items.splice(i,outcomes.length,...outcomes);
+      }
+      await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
+      return receipt;
+    });
+  } finally { activeBatch=false; }
+}
+async function refreshDownloadReceipt() {
+  return serializeDownloadReceipt(async()=>{
+    const receipt=await readDownloadReceipt();
+    if(!receipt||receipt.phase!=='tracking')return receipt;
+    for(let i=0;i<receipt.items.length;i+=12){
+      const results=await Promise.all(receipt.items.slice(i,i+12).map(lookupDownload));
+      receipt.items.splice(i,results.length,...results);
+    }
+    await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
+    return receipt;
+  });
+}
+function changeTrackedDownload(id) {
+  return serializeDownloadReceipt(async()=>{
+    const receipt=await readDownloadReceipt();
+    if(!receipt||receipt.phase!=='tracking')return;
+    const i=receipt.items.findIndex(row=>row.id===id);
+    if(i<0)return;
+    const row=receipt.items[i], current=await lookupDownload(row);
+    if(row.state===current.state&&row.reason===current.reason)return;
+    receipt.items[i]=current;
+    await chrome.storage.session.set({[DOWNLOAD_BATCH_LAST]:receipt});
+  });
+}
+function isReceiptSender(sender) {
+  const runtime = globalThis.chrome?.runtime;
+  if (!runtime?.id || sender?.id!==runtime.id) return false;
+  const shell=runtime.getURL('sidepanel.html');
+  return sender.url===shell && (!sender.tab?.url || sender.tab.url===shell) &&
+    (!Number.isInteger(sender.frameId)||sender.frameId===0);
 }
 
 function dataUrlMeta(raw) {
@@ -525,6 +631,11 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
   });
 
   chrome.tabs.onRemoved?.addListener(tabId=>void closedGif(tabId).catch(()=>{}));
+  chrome.downloads?.onChanged?.addListener(delta=>{
+    if(delta?.state?.current==='complete'||delta?.state?.current==='interrupted'||delta?.exists?.current===false)
+      void changeTrackedDownload(delta.id).catch(()=>{});
+  });
+  chrome.downloads?.onErased?.addListener(id=>void changeTrackedDownload(id).catch(()=>{}));
 
   chrome.action.onClicked.addListener((tab) => { openPanelFor(tab?.id).catch(() => {}); });
 
@@ -551,6 +662,20 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
     if (message.type === 'mfgx:probeMediaBatch') {
       probeBatch(message.records, message.concurrency).then((items) => sendResponse({ ok: true, items }), (e) => sendResponse({ ok: false, error: String(e?.message || e), items: [] }));
+      return true;
+    }
+
+    if (['mfgx:trackSelectionBatch','mfgx:downloadReceipt','mfgx:dismissDownloadReceipt'].includes(message.type)) {
+      if (!isReceiptSender(sender)) {
+        sendResponse({ok:false,error:'The download report is available only in the MediaForge sidebar.'});
+        return false;
+      }
+      const action=message.type==='mfgx:trackSelectionBatch'
+        ? trackSelectionBatch(message.records,message.skipped,message.pageLocal)
+        : message.type==='mfgx:downloadReceipt' ? refreshDownloadReceipt()
+        : serializeDownloadReceipt(async()=>{await chrome.storage.session?.remove(DOWNLOAD_BATCH_LAST);return null;});
+      action.then(receipt=>sendResponse({ok:true,receipt}),
+        error=>sendResponse({ok:false,error:String(error?.message||error).slice(0,180)}));
       return true;
     }
 
@@ -610,6 +735,11 @@ if (typeof module === 'object' && module.exports) {
     buildFilename,
     isDownloadableUrl,
     trustedSender,
+    isReceiptSender,
+    browserDownloadResult,
+    trackSelectionBatch,
+    refreshDownloadReceipt,
+    changeTrackedDownload,
     dataUrlMeta,
     parseRemoteMeta,
     probeMedia,

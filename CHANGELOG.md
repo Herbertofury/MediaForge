@@ -1,4 +1,10 @@
 # Changelog
+## 0.5.7
+
+- Keep a sidebar receipt for the latest batch, with browser-confirmed saves, pending downloads, interruptions, and skipped items.
+- Preserve the receipt across sidebar reloads and distinguish page-local or unverified transfers from saved files.
+- Read download settings once per batch instead of before each direct file.
+
 ## 0.5.6
 
 - Show a persistent GIF error and actionable retry, instead of closing the converter after failure.
