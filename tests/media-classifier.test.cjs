@@ -121,3 +121,21 @@ test('Archive revisions remain accessible in All but are not picked by Best cont
   assert.equal(quickFilterPass(rec,'smart'),false);
   assert.equal(quickFilterPass(rec,'all'),true);
 });
+
+test('NASA originals require an explicit matching official detail link; derivatives never substitute',()=>{
+  const {nasaDetailId,nasaOriginal,nasaPreview}=require('../src/media-classifier.js');
+  const page='https://images.nasa.gov/details/as11-40-5874';
+  const official='https://images-assets.nasa.gov/image/as11-40-5874/as11-40-5874~orig.jpg';
+  const preview=official.replace('~orig','~thumb');
+  assert.equal(nasaDetailId(page+'?q=old'),'as11-40-5874');
+  assert.equal(nasaOriginal(page,[preview,official,official])?.url,official);
+  assert.equal(nasaOriginal(page,[official,official.replace('.jpg','.tiff')]),null);
+  for(const suspect of [preview,official.replace('/as11-40-5874~','/other~'),
+    official.replace('https://','http://'),official.replace('images-assets.nasa.gov','images-assets.nasa.gov.example.org'),
+    official+'?signature=no',official.replace('.jpg','.html'),official.replace('/image/','/audio/')]){
+    assert.equal(nasaOriginal(page,[suspect]),null,suspect);
+  }
+  assert.equal(nasaOriginal(page.replace('/details/','/search/'),[official]),null);
+  assert.equal(nasaPreview(preview,page),true);
+  assert.equal(nasaPreview(official,page),false);
+});

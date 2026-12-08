@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.48
+
+- Save the original file exposed by a NASA Image and Video Library item without pulling original bytes just to show the gallery.
+- Keep NASA's recognized preview copies visible in All without mistaking them for the original or including them in the default selection.
+
 ## 0.5.47
 
 - Save the full uploaded file from English Wikipedia File pages that explicitly link to a shared Commons original. Local Wikipedia uploads and ordinary article pages are not treated as Commons originals.

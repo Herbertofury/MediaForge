@@ -65,6 +65,51 @@
     return {type,ext,url:bytes.href,filename:name,original:true,provider:'wikimedia-commons',source:'provider:commons-original'};
   }
 
+  function nasaDetailId(raw){
+    const url=safeUrl(raw);
+    if(url?.origin!=='https://images.nasa.gov'||url.username||url.password)return '';
+    return /^\/details\/([A-Za-z0-9][A-Za-z0-9_.-]{0,119})\/?$/.exec(url.pathname)?.[1]||'';
+  }
+
+  function nasaAsset(raw){
+    const url=safeUrl(raw);
+    if(url?.origin!=='https://images-assets.nasa.gov'||url.username||url.password||url.search||url.hash)return null;
+    const match=/^\/(image|video|audio)\/([A-Za-z0-9][A-Za-z0-9_.-]{0,119})\/([^/]+)$/.exec(url.pathname);
+    if(!match)return null;
+    const [,kind,id,filename]=match;
+    if(!filename.startsWith(id+'~'))return null;
+    const variant=/^(orig|large|medium|small|thumb|preview)\.([A-Za-z0-9]{2,5})$/.exec(filename.slice(id.length+1));
+    if(!variant)return null;
+    return {kind,id,filename,variant:variant[1],ext:variant[2].toLowerCase(),url:url.href};
+  }
+
+  function nasaOriginal(page, links){
+    const id=nasaDetailId(page);
+    if(!id||!Array.isArray(links))return null;
+    const matches=new Map();
+    for(const link of links.slice(0,24)){
+      const asset=nasaAsset(link);
+      if(asset?.id!==id||asset.variant!=='orig')continue;
+      const type=asset.kind==='image'&&/^(jpe?g|png|webp|avif|tiff?|bmp)$/.test(asset.ext)?'photo':
+        asset.kind==='video'&&/^(mp4|m4v|mov|webm|ogv|mpg|mpeg)$/.test(asset.ext)?'video':
+        asset.kind==='audio'&&/^(wav|mp3|m4a|flac|ogg|oga|opus)$/.test(asset.ext)?'audio':'';
+      if(type)matches.set(asset.url,{type,ext:asset.ext,url:asset.url,filename:asset.filename,
+        original:true,provider:'nasa-library',source:'provider:nasa-original'});
+    }
+    return matches.size===1?matches.values().next().value:null;
+  }
+
+  function nasaDerivative(raw,page){
+    const asset=nasaAsset(raw);
+    return Boolean(asset&&asset.id===nasaDetailId(page)&&asset.variant!=='orig');
+  }
+
+  function nasaPreview(raw,page){
+    const asset=nasaAsset(raw);
+    return Boolean(asset?.id===nasaDetailId(page)&&asset.kind==='image'&&asset.variant!=='orig'&&
+      /^(jpe?g|png|webp|avif)$/.test(asset.ext));
+  }
+
   function expectedMedia(record) {
     return record?.expectedMedia === true || ['photo','video','audio','gif','svg'].includes(record?.type) ||
       /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
@@ -227,7 +272,7 @@
   function quickFilterPass(rec, mode) {
     const bucket = rec?._class?.bucket || 'content';
     switch (mode) {
-      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision;
+      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision&&!rec?.nasaDerivative;
       case 'photos': return rec?.type === 'photo' || rec?.type === 'gif' || rec?.type === 'svg';
       case 'video': return rec?.type === 'video' || rec?.type === 'gif';
       case 'audio': return rec?.type === 'audio';
@@ -244,5 +289,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });
