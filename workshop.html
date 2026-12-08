@@ -162,7 +162,8 @@
       <form class="rules-form" id="rule-form">
         <label for="rule-file">Rule collection JSON</label>
         <input id="rule-file" type="file" accept=".json,application/json" required>
-        <button type="submit" class="button button-primary">Review rules</button>
+        <button type="submit" class="button button-primary" id="run-rule-review">Review rules</button>
+        <button type="button" class="button button-quiet" id="cancel-rule-review" hidden>Cancel review</button>
       </form>
       <p id="rule-status" class="inspection-state" role="status" tabindex="-1"></p>
       <div id="rule-results" hidden>
