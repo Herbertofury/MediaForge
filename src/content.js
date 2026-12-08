@@ -171,24 +171,38 @@
     // A blob/MSE player or a poster alone is not a downloadable video URL.
     for(const video of article.querySelectorAll('video')){
       if(video.closest('article')!==article)continue;
-      const clip = xDomVideo(video,id,records);
-      if(clip&&!records.some(r=>r.url===clip.url||
-        (X.xVideoAsset(clip.url)&&X.xVideoAsset(r.url)===X.xVideoAsset(clip.url))))records.push(clip);
+      const result = xDomVideo(video,id,records);
+      if (!result) continue;
+      if (result.index >= 0) records[result.index] = result.clip;
+      else records.push(result.clip);
     }
     return records;
   }
 
   function xDomVideo(video,id,known){
-    const poster=video.poster||'';
-    const sources=[{url:video.currentSrc||video.src},...Array.from(video.querySelectorAll('source[src]'),el=>({url:el.src,content_type:el.type}))];
-    const best=X.chooseBestVariant(sources);
-    if(!best)return null;
-    const asset=X.xVideoAsset(best.url);
-    const exact=known.find(r=>r.url===best.url)||known.find(r=>asset&&X.xVideoAsset(r.url)===asset);
-    if(exact)return exact;
-    return {type:/\/tweet_video\//u.test(best.url)?'gif':'video',url:best.url,ext:'mp4',
-      tweetId:id.tweetId,mediaId:X.xVideoAsset(best.url)||best.url,handle:id.handle,thumb:poster,source:'x-dom',
-      width:video.videoWidth||best.width,height:video.videoHeight||best.height};
+    const poster = video.poster || '';
+    const active = directMediaUrl(video.currentSrc || video.src);
+    const inputs = [{url:active,...decodedVideoDimensions(video,active)},
+      ...Array.from(video.querySelectorAll('source[src]'),el=>({url:el.src,content_type:el.type}))];
+    const all = inputs.map(X.normalizeVideoVariant).filter(Boolean);
+    const asset = X.xVideoAsset(active) || (!active || active.startsWith('blob:') ? X.xVideoAsset(poster) : null);
+    // A bigger file in the same player need not be the same attachment.
+    // Without a stable asset ID, use the active URL or one unambiguous group.
+    const candidates = asset ? all.filter(v=>X.xVideoAsset(v.url)===asset) :
+      !active && all.length && all.every(v=>(X.xVideoAsset(v.url)||v.url)===(X.xVideoAsset(all[0].url)||all[0].url)) ? all : all.filter(v=>v.url===active);
+    const best = X.chooseBestVariant(candidates);
+    if (!best) return null;
+    const observedAsset = X.xVideoAsset(best.url);
+    const hits = known.flatMap((record,index)=>record.url===best.url ||
+      (observedAsset && X.xVideoAsset(record.url)===observedAsset) ? [index] : []);
+    if (hits.length > 1) return null;
+    if (hits.length) {
+      const index = hits[0], record = known[index];
+      return {index,clip:X.mergeRecord(record,{...record,variants:candidates})};
+    }
+    return {index:-1,clip:{type:/\/tweet_video\//u.test(best.url)?'gif':'video',url:best.url,ext:'mp4',
+      tweetId:id.tweetId,mediaId:observedAsset||best.url,handle:id.handle,thumb:poster,source:'x-dom',
+      width:best.width,height:best.height,variants:candidates}};
   }
 
   function xRecordForVideo(records,video,article){
@@ -804,6 +818,9 @@
 
     if (isX) {
       for (const bucket of xByTweet.values()) for (const rec of bucket.values()) add({ ...rec, source: 'x-api', pageUrl: location.href, hostname: location.hostname }, 'x-api');
+      for (const article of document.querySelectorAll('article')) {
+        for (const rec of xMediaForArticle(article)) add({ ...rec, pageUrl: location.href, hostname: location.hostname }, rec.source || 'x-api');
+      }
     }
 
     return [...map.values()].sort((a, b) => (a.position || 0) - (b.position || 0));
@@ -1071,6 +1088,9 @@
     }
     if (isX) {
       for (const bucket of xByTweet.values()) for (const rec of bucket.values()) add({ ...rec, source: 'x-api', pageUrl: location.href, hostname: location.hostname }, 'x-api');
+      for (const article of document.querySelectorAll('article')) {
+        for (const rec of xMediaForArticle(article)) add({ ...rec, pageUrl: location.href, hostname: location.hostname }, rec.source || 'x-api');
+      }
     }
     for(const rec of map.values()){
       if(!['photo','svg','gif'].includes(rec.type))continue;
