@@ -17,6 +17,11 @@ mediaforge-hls-plan --inspect-media < selected-clear-vod.m3u8
 mediaforge-hls-plan --assemble-ts /private/local-segments output.ts < selected-clear-vod.m3u8
 ```
 
+Use `mediaforge-hls-plan --help` to see the exact options supported by your
+binary. `--version` identifies the CLI build, and `--capabilities` prints
+schema-1 JSON listing whether network acquisition is enabled and which commands
+are available. These commands do not read stdin, contact any site, or open a file.
+
 An example result is
 `{"schema":1,"kind":"hls_plan","variant_index":1,"width":1280,"height":720,"fps":120,"audio":"in_band","audio_index":null}`.
 Dimensions and cadence are manifest declarations, not output measurements.
