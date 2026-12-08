@@ -316,7 +316,7 @@
   function quickFilterPass(rec, mode) {
     const bucket = rec?._class?.bucket || 'content';
     switch (mode) {
-      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision&&!rec?.nasaDerivative;
+      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision&&!rec?.nasaDerivative&&!rec?.responsivePreview;
       case 'photos': return rec?.type === 'photo' || rec?.type === 'gif' || rec?.type === 'svg';
       case 'video': return rec?.type === 'video' || rec?.type === 'gif';
       case 'audio': return rec?.type === 'audio';

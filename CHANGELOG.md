@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.52
+
+- Keep a linked responsive preview out of the default bulk selection when its larger image is available. All still shows the preview for manual selection, and an image used independently on the page is not hidden.
+
 ## 0.5.51
 
 - Do not mistake a link to a known responsive preview for a full-size original. Save the largest declared version of the image crop the browser is showing, unless the page names a separate original.
