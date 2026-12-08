@@ -333,6 +333,32 @@
     return Array.isArray(value) ? value.slice(0, 16) : [value];
   }
 
+  // A single declared format can identify opaque media endpoints. Conflicting
+  // formats are not tied to individual URLs; keep the existing URL/type result.
+  const structuredMimeFormats = new Map([
+    ['audio/aac', ['audio', 'aac']], ['audio/flac', ['audio', 'flac']],
+    ['audio/x-flac', ['audio', 'flac']], ['audio/mp4', ['audio', 'm4a']],
+    ['audio/mpeg', ['audio', 'mp3']], ['audio/ogg', ['audio', 'ogg']],
+    ['audio/wav', ['audio', 'wav']], ['audio/webm', ['audio', 'webm']],
+    ['image/avif', ['photo', 'avif']], ['image/gif', ['gif', 'gif']],
+    ['image/jpeg', ['photo', 'jpg']], ['image/png', ['photo', 'png']],
+    ['image/svg+xml', ['svg', 'svg']], ['image/webp', ['photo', 'webp']],
+    ['video/mp4', ['video', 'mp4']], ['video/webm', ['video', 'webm']]
+  ]);
+
+  function jsonLdFormat(value) {
+    const mimes = new Set(jsonLdValues(value).map(item => typeof item === 'string'
+      ? item.split(';', 1)[0].trim().toLowerCase() : '').filter(Boolean));
+    if (mimes.size !== 1) return null;
+    const [mime] = mimes;
+    const known = structuredMimeFormats.get(mime);
+    if (known) return { mime, type: known[0], ext: known[1] };
+    const adaptive = Source?.adaptiveSourceKind?.({ mime });
+    if (adaptive === 'HLS') return { mime, type: 'video', ext: 'm3u8' };
+    if (adaptive === 'DASH') return { mime, type: 'video', ext: 'mpd' };
+    return null;
+  }
+
   function jsonLdMediaRecords() {
     const out = [];
     let scripts = 0;
@@ -367,12 +393,16 @@
             if (thumb) break;
           }
         }
+        const declaredFormat = mediaUrls.size ? jsonLdFormat(obj.encodingFormat) : null;
         for (const contentUrl of mediaUrls) {
           let fallback = 'photo';
           if (/video|movie|clip/.test(lowerType)) fallback = 'video';
           else if (/audio|music|podcast|episode|track/.test(lowerType)) fallback = 'audio';
-          const type = mediaKindFromUrl(contentUrl, fallback);
-          out.push(decorateProviderRecord({ type, url: contentUrl, thumb: thumb || (type === 'photo' ? contentUrl : ''), title, source: 'jsonld', ext: X?.fileExt?.(contentUrl, type === 'audio' ? 'mp3' : type === 'video' ? 'mp4' : 'jpg') || 'bin', pageUrl: location.href, hostname: location.hostname }));
+          const explicitExt = X?.fileExt?.(contentUrl, 'unknown-extension');
+          const hint = (!explicitExt || explicitExt === 'unknown-extension') ? declaredFormat : null;
+          const type = mediaKindFromUrl(contentUrl, hint?.type || fallback);
+          const ext = hint?.ext || X?.fileExt?.(contentUrl, type === 'audio' ? 'mp3' : type === 'video' ? 'mp4' : 'jpg') || 'bin';
+          out.push(decorateProviderRecord({ type, url: contentUrl, thumb: thumb || (type === 'photo' ? contentUrl : ''), title, source: 'jsonld', ext, ...(hint ? { mime: hint.mime } : {}), pageUrl: location.href, hostname: location.hostname }));
         }
         if (thumb) out.push(decorateProviderRecord({ type: mediaKindFromUrl(thumb,'photo'), url: thumb, thumb, title: `${title} artwork`, source: 'jsonld-thumbnail', ext: X?.fileExt?.(thumb,'jpg') || 'jpg', pageUrl: location.href, hostname: location.hostname }));
       }

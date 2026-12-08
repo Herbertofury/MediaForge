@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.69
+
+- Use an unambiguous declared media format for extensionless URLs. Lossless FLAC keeps its filename and bytes, and opaque adaptive playlists are not saved as complete direct files.
+
 ## 0.5.68
 
 - Resolve structured media links against the page base and reject placeholder objects, numbers, and same-document references as files.
