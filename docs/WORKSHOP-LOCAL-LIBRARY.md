@@ -13,8 +13,9 @@ you need to keep it. Removing a library copy does not affect its source file.
 
 To review a proposed update, choose **Use as current header** on a saved copy.
 The version comparison opens with the declared header only, leaving the proposed
-side intact. Paste the proposed header and compare; neither file is installed
-or changed by reviewing it.
+side intact. Paste the proposed header or choose a local UTF-8 userscript
+file (up to 256 KiB), then compare. The file picker loads declarations only;
+neither file is installed, changed, saved, or executed by comparing it.
 
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.
