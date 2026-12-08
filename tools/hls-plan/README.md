@@ -12,6 +12,7 @@ Build and test with Rust 1.99.0:
 cargo test --locked --manifest-path tools/hls-plan/Cargo.toml
 cargo build --locked --release --manifest-path tools/hls-plan/Cargo.toml
 mediaforge-hls-plan < authorized-master.m3u8
+mediaforge-hls-plan --inspect-media < selected-clear-vod.m3u8
 ```
 
 An example result is
@@ -23,7 +24,12 @@ variants. Missing evidence, unsupported indirection, keyed input, and ambiguous
 same-resolution color range fail explicitly rather than falling back. An audio
 group with several non-default choices requires a choice; codecs without a
 declared audio track leave audio unverified. Any future download layer must
-separately verify clear child playlists, actual output tracks and job completion.
+verify every selected child playlist and independently check actual output tracks
+and job completion. The opt-in child inspection mode verifies a narrow class of
+simple, complete, clear VOD manifests and reports the declared duration and
+expected segment count. It rejects open live playlists, encryption, declared
+gaps, byte ranges, fragmented-MP4 maps, discontinuities, and other unsupported
+child tags. Passing this gate does not say segment files were downloaded.
 
 ## Fixture comparison
 

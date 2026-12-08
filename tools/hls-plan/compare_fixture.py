@@ -44,6 +44,9 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         assert hashes(ref)==hashes(out) and len(hashes(out))==240
         native = root/'selected-with-ffmpeg.mp4'
         variant = ['preview.m3u8', 'best.m3u8'][choice['variant_index']]
+        child = json.loads(subprocess.check_output([helper, "--inspect-media"], input=(root/variant).read_bytes()))
+        assert child == {"schema": 1, "kind": "media_playlist", "segments": 2, "media_sequence": 0,
+                         "declared_duration_ms": 2000}, child
         run('ffmpeg','-v','error','-i',str(root/variant),'-map','0:v:0','-map','0:a:0','-c','copy',str(native))
         native_frames=run('ffmpeg','-v','error','-i',str(native),'-map','0:v:0','-f','framemd5','-')
         assert hashes(native_frames)==hashes(out), 'decoded video frames changed'
@@ -55,5 +58,5 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         assert pcm(native)==pcm(dst), 'decoded audio changed'
         assert len([p for p in Handler.requested if p.startswith('/best-')])==2
         assert not any(p.startswith('/preview-') for p in Handler.requested)
-        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True}))
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True}))
         srv.shutdown()

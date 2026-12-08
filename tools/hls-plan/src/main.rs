@@ -1,4 +1,4 @@
-use m3u8_rs::{AlternativeMediaType, VariantStream, parse_master_playlist};
+use m3u8_rs::{AlternativeMediaType, VariantStream, parse_master_playlist, parse_media_playlist};
 use std::{
     cmp::Ordering,
     io::{self, Read},
@@ -36,7 +36,7 @@ fn visual_quality(a: &VariantStream, b: &VariantStream) -> Ordering {
     })
 }
 
-fn plan(bytes: &[u8]) -> Result<Plan, &'static str> {
+fn clear_playlist_text(bytes: &[u8]) -> Result<&str, &'static str> {
     if bytes.len() > MAX_BYTES {
         return Err("manifest_too_large");
     }
@@ -56,6 +56,87 @@ fn plan(bytes: &[u8]) -> Result<Plan, &'static str> {
     }) {
         return Err("unsupported_manifest_indirection");
     }
+    Ok(text)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct MediaReceipt {
+    segments: usize,
+    sequence: u64,
+    duration_ms: u64,
+}
+
+fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
+    let text = clear_playlist_text(bytes)?;
+    let mut declared = 0;
+    let mut ended = false;
+    let mut waiting_for_uri = false;
+    for line in text
+        .lines()
+        .map(str::trim)
+        .skip(1)
+        .filter(|line| !line.is_empty())
+    {
+        if ended {
+            return Err("content_after_endlist");
+        }
+        match line.split(':').next().unwrap_or("") {
+            "#EXT-X-ENDLIST" if line == "#EXT-X-ENDLIST" && !waiting_for_uri => ended = true,
+            "#EXTINF" if !waiting_for_uri && line.starts_with("#EXTINF:") => waiting_for_uri = true,
+            "#EXT-X-VERSION"
+            | "#EXT-X-TARGETDURATION"
+            | "#EXT-X-MEDIA-SEQUENCE"
+            | "#EXT-X-PLAYLIST-TYPE"
+            | "#EXT-X-INDEPENDENT-SEGMENTS"
+            | "#EXT-X-PROGRAM-DATE-TIME" => {}
+            tag if tag.starts_with("#EXT") => return Err("unsupported_media_playlist_tag"),
+            tag if tag.starts_with('#') => {}
+            _ if waiting_for_uri => {
+                declared += 1;
+                waiting_for_uri = false;
+            }
+            _ => return Err("malformed_manifest"),
+        }
+    }
+    if !ended || waiting_for_uri {
+        return Err("incomplete_or_live_media_playlist");
+    }
+    let (rest, media) = parse_media_playlist(bytes).map_err(|_| "malformed_manifest")?;
+    if !rest.iter().all(u8::is_ascii_whitespace)
+        || !media.end_list
+        || media.target_duration == 0
+        || declared == 0
+        || media.segments.len() != declared
+        || media
+            .media_sequence
+            .checked_add((declared - 1) as u64)
+            .is_none()
+    {
+        return Err("malformed_manifest");
+    }
+    let mut duration_ms = 0u64;
+    for segment in &media.segments {
+        let duration = f64::from(segment.duration) * 1000.0;
+        if !duration.is_finite()
+            || duration < 0.5
+            || duration >= u64::MAX as f64
+            || segment.uri.is_empty()
+        {
+            return Err("invalid_segment");
+        }
+        duration_ms = duration_ms
+            .checked_add(duration.round() as u64)
+            .ok_or("invalid_segment")?;
+    }
+    Ok(MediaReceipt {
+        segments: declared,
+        sequence: media.media_sequence,
+        duration_ms,
+    })
+}
+
+fn plan(bytes: &[u8]) -> Result<Plan, &'static str> {
+    let text = clear_playlist_text(bytes)?;
     let mut declared = 0;
     let mut lines = text.lines();
     while let Some(line) = lines.next() {
@@ -204,16 +285,36 @@ fn is_audio_codec(raw: &str) -> bool {
 }
 
 fn main() -> ExitCode {
-    if std::env::args_os().len() != 1 {
-        eprintln!("Usage: supply a local HLS master playlist on stdin (no URLs or credentials).");
-        return ExitCode::from(2);
-    }
+    let mut args = std::env::args_os().skip(1);
+    let media_mode = match (args.next(), args.next()) {
+        (None, None) => false,
+        (Some(flag), None) if flag == "--inspect-media" => true,
+        _ => {
+            eprintln!("Usage: mediaforge-hls-plan [--inspect-media] < local playlist");
+            return ExitCode::from(2);
+        }
+    };
     let mut bytes = Vec::new();
-    let status = io::stdin()
+    if io::stdin()
         .take((MAX_BYTES + 1) as u64)
         .read_to_end(&mut bytes)
-        .map_err(|_| "unable_to_read_manifest")
-        .and_then(|_| plan(&bytes));
+        .is_err()
+    {
+        return unavailable("unable_to_read_manifest");
+    }
+    if media_mode {
+        return match inspect_media(&bytes) {
+            Ok(m) => {
+                println!(
+                    "{{\"schema\":1,\"kind\":\"media_playlist\",\"segments\":{},\"media_sequence\":{},\"declared_duration_ms\":{}}}",
+                    m.segments, m.sequence, m.duration_ms
+                );
+                ExitCode::SUCCESS
+            }
+            Err(code) => unavailable(code),
+        };
+    }
+    let status = plan(&bytes);
     match status {
         Ok(p) => {
             let (kind, idx) = match p.audio {
@@ -233,11 +334,13 @@ fn main() -> ExitCode {
             );
             ExitCode::SUCCESS
         }
-        Err(code) => {
-            println!("{{\"schema\":1,\"kind\":\"unavailable\",\"reason\":\"{code}\"}}");
-            ExitCode::from(1)
-        }
+        Err(code) => unavailable(code),
     }
+}
+
+fn unavailable(code: &str) -> ExitCode {
+    println!("{{\"schema\":1,\"kind\":\"unavailable\",\"reason\":\"{code}\"}}");
+    ExitCode::from(1)
 }
 
 #[cfg(test)]
@@ -248,6 +351,42 @@ mod tests {
     }
     const LOW: &str = "#EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=320x180,FRAME-RATE=30.000,CODECS=\"avc1.42e01e,mp4a.40.2\"\npreview.m3u8";
     const BEST: &str = "#EXT-X-STREAM-INF:BANDWIDTH=1700000,RESOLUTION=1280x720,FRAME-RATE=120.000,CODECS=\"avc1.42e01e,mp4a.40.2\"\nbest.m3u8?token=secret-like";
+    #[test]
+    fn inspects_only_complete_simple_clear_child_playlists() {
+        let clean = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:5\n#EXTINF:1.5,\none.ts\n#EXTINF:2,\ntwo.ts\n#EXT-X-ENDLIST\n";
+        assert_eq!(
+            inspect_media(clean.as_bytes()),
+            Ok(MediaReceipt {
+                segments: 2,
+                sequence: 5,
+                duration_ms: 3500
+            })
+        );
+        assert_eq!(
+            inspect_media(clean.replace("#EXT-X-ENDLIST", "").as_bytes()),
+            Err("incomplete_or_live_media_playlist")
+        );
+        assert_eq!(
+            inspect_media(
+                clean
+                    .replace(
+                        "#EXTINF:2,",
+                        "#EXT-X-KEY:METHOD=AES-128,URI=\"local.key\"\n#EXTINF:2,"
+                    )
+                    .as_bytes()
+            ),
+            Err("protected_or_keyed_manifest")
+        );
+        assert_eq!(
+            inspect_media(clean.replace("two.ts", "#EXT-X-GAP\ntwo.ts").as_bytes()),
+            Err("unsupported_media_playlist_tag")
+        );
+        assert_eq!(
+            inspect_media(format!("{clean}three.ts\n").as_bytes()),
+            Err("content_after_endlist")
+        );
+    }
+
     #[test]
     fn ranks_by_evidence_not_peak_bitrate() {
         let p = pick(&format!("{LOW}\n{BEST}")).unwrap();
