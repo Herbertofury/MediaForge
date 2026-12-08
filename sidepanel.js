@@ -14,11 +14,14 @@ const metadataNumbers = $('#metadataNumbers');
 const Classifier = globalThis.MediaForgeClassifier || null;
 
 let activeTabId = null;
+let activeWindowId = null;
 let pageState = null;
 let records = [];
 let recordById = new Map();
 let visibleRecords = [];
 let selected = new Set();
+const reviewedSelection = new Map();
+let allowAutoSelection = true;
 let settings = {};
 let refreshTimer = 0;
 let loadGeneration = 0;
@@ -249,15 +252,22 @@ function currentSelection() {
   return out;
 }
 async function selectionForAction() {
-  if (quickMode!=='creator') return currentSelection();
-  const owner=creatorOwner(), tabId=activeTabId, generation=loadGeneration;
+  const owner=creatorOwner(), mode=quickMode, tabId=activeTabId, generation=loadGeneration, source=pageState?.page?.url;
   try {
     const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
-    if (owner && quickMode==='creator' && tab?.id===tabId && tabId===activeTabId && generation===loadGeneration &&
-        owner===creatorOwner() && owner===globalThis.MediaForgeX?.creatorMediaHandle(tab?.url)) return currentSelection();
-  } catch (_) {}
-  setPill('CREATOR PAGE CHANGED','error');
+    if(tabId!=null&&tab?.id===tabId&&tabId===activeTabId&&generation===loadGeneration&&source===tab.url&&quickMode===mode&&
+        (mode!=='creator'||(owner&&owner===creatorOwner()&&owner===globalThis.MediaForgeX?.creatorMediaHandle(tab?.url))))
+      return currentSelection();
+  }catch(_){}
+  setPill(mode==='creator'?'CREATOR PAGE CHANGED':'PAGE CHANGED','error');
   return [];
+}
+function setSelection(id,checked){
+  reviewedSelection.set(id,checked);
+  if(checked)selected.add(id);else selected.delete(id);
+}
+function clearPageSelection(){
+  selected.clear(); reviewedSelection.clear(); allowAutoSelection=false;
 }
 function visibleSelectionCount() { let n=0; for(const r of visibleRecords) if(selected.has(recordId(r))) n++; return n; }
 function updateQuickCounts() {
@@ -565,7 +575,7 @@ async function saveStream(rec,requestSaveAs=false){
 
 list.addEventListener('change',(event)=>{
   const input=event.target.closest('input[data-select]'); if(!input)return;
-  if(input.checked)selected.add(input.dataset.select);else selected.delete(input.dataset.select);
+  setSelection(input.dataset.select,input.checked);
   input.closest('.media-card')?.classList.toggle('selected',input.checked);syncSelectionUi();
 });
 list.addEventListener('click',async(event)=>{
@@ -591,10 +601,10 @@ list.addEventListener('click',async(event)=>{
   }
 });
 
-$('#masterSelect').addEventListener('change',(e)=>{for(const rec of visibleRecords){const id=recordId(rec);if(e.target.checked)selected.add(id);else selected.delete(id);}requestRender();});
-$('#selectVisible').addEventListener('click',()=>{for(const r of visibleRecords)selected.add(recordId(r));requestRender();});
-$('#clearSelection').addEventListener('click',()=>{selected.clear();requestRender();});
-$('#invertVisible').addEventListener('click',()=>{for(const r of visibleRecords){const id=recordId(r);selected.has(id)?selected.delete(id):selected.add(id);}requestRender();});
+$('#masterSelect').addEventListener('change',(e)=>{for(const rec of visibleRecords){const id=recordId(rec);setSelection(id,e.target.checked);}requestRender();});
+$('#selectVisible').addEventListener('click',()=>{for(const r of visibleRecords)setSelection(recordId(r),true);requestRender();});
+$('#clearSelection').addEventListener('click',()=>{clearPageSelection();requestRender();});
+$('#invertVisible').addEventListener('click',()=>{for(const r of visibleRecords){const id=recordId(r);setSelection(id,!selected.has(id));}requestRender();});
 
 const receiptSection=$('#downloadReceipt'), receiptMessage=$('#downloadReceiptMessage');
 const receiptDetails=$('#downloadReceiptDetails'), receiptIssues=$('#downloadReceiptIssues');
@@ -741,14 +751,18 @@ async function probeAllMetadata(source,gen) {
 }
 
 function mergeStateIntoPanel(state, tab, phase = 'deep') {
-  const oldByKey = new Map(records.map((r) => [`${r.type}|${r.url}`, r]));
-  pageState = state;
-  const newKey = state.page?.url || tab?.url || String(activeTabId);
+  const newKey = JSON.stringify([tab?.id??activeTabId,state.page?.url||tab?.url||'',state.documentKey||null]);
   const pageChanged = currentPageKey !== newKey;
-  const resetCreator=pageChanged && quickMode==='creator';
-  if (resetCreator) quickMode='smart';
-  currentPageKey = newKey;
-  if(pageChanged)reconcileRenderedCards(0);
+  const oldByKey = new Map((pageChanged?[]:records).map(r=>[r.type+'|'+r.url,r]));
+  const resetCreator=pageChanged&&quickMode==='creator';
+  if(resetCreator)quickMode='smart';
+  pageState=state; currentPageKey=newKey;
+  if(pageChanged){
+    reviewedSelection.clear();
+    selected.clear();
+    allowAutoSelection=!resetCreator;
+    reconcileRenderedCards(0);
+  }
 
   const merged = new Map(phase === 'deep' ? oldByKey : []);
   for (const raw of state.records || []) {
@@ -779,15 +793,14 @@ function mergeStateIntoPanel(state, tab, phase = 'deep') {
   records = [...merged.values()];
   recordById = new Map(records.map((r) => [recordId(r), r]));
 
-  if (pageChanged) {
-    selected = resetCreator ? new Set() : new Set(records.filter((r) => (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable).map(recordId));
-  } else {
-    const valid = new Set(records.map(recordId));
-    selected = new Set([...selected].filter((id) => valid.has(id)));
-    for (const r of records) {
-      const key = `${r.type}|${r.url}`;
-      if (quickMode!=='creator' && !oldByKey.has(key) && (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable) selected.add(recordId(r));
-    }
+  const valid = new Set(records.map(recordId));
+  selected = new Set([...selected].filter(id=>valid.has(id)));
+  for(const r of records){
+    const id=recordId(r), choice=reviewedSelection.get(id);
+    if(choice!==undefined){
+      if(choice)selected.add(id);else selected.delete(id);
+    }else if(allowAutoSelection&&quickMode!=='creator'&&!oldByKey.has(r.type+'|'+r.url)&&
+        (!Classifier?.quickFilterPass||Classifier.quickFilterPass(r,'smart'))&&!r.nonDownloadable)selected.add(id);
   }
 
   titleEl.textContent = state.page?.title || tab?.title || 'Untitled page';
@@ -804,7 +817,9 @@ async function loadPage() {
   setPill('FINDING CONTENT');
   const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
   const tab = tabs[0];
+  if(gen!==loadGeneration)return;
   activeTabId = tab?.id ?? null;
+  activeWindowId = tab?.windowId ?? null;
   if (!activeTabId) {
     titleEl.textContent = 'No active tab'; metaEl.textContent = ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('IDLE'); return;
   }
@@ -821,13 +836,14 @@ async function loadPage() {
     await new Promise((resolve) => requestAnimationFrame(() => resolve()));
   }
 
-  const state = await sendRuntime({ type: 'mfgx:scanTab', tabId: activeTabId });
+  const state = await sendRuntime({ type: 'mfgx:scanTab', tabId: activeTabId, documentKey: fast?.documentKey });
   if (gen !== loadGeneration) return;
   if (!state?.ok) {
     if (fast?.ok) { setPill('INSTANT ONLY', 'error'); return; }
     titleEl.textContent = tab.title || 'Unsupported page'; metaEl.textContent = tab.url || ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('NO ACCESS', 'error'); return;
   }
 
+  if(fast?.documentKey&&state.documentKey!==fast.documentKey)return;
   mergeStateIntoPanel(state, tab, 'deep');
   setPill(`${visibleRecords.length}/${records.length}`, 'success');
   if (settings.autoProbeSizes !== false) {
@@ -849,7 +865,7 @@ $('#quickFilters')?.addEventListener('click',(event)=>{
   const btn=event.target.closest('[data-quick]');if(!btn)return;
   const next=btn.dataset.quick||'all';
   if (next==='creator' && !creatorOwner())return;
-  if (next!==quickMode && (next==='creator'||quickMode==='creator')) selected.clear();
+  if (next!==quickMode && (next==='creator'||quickMode==='creator')) clearPageSelection();
   quickMode=next;requestRender();
 });
 let searchTimer=0;
@@ -897,8 +913,28 @@ async function savePreferencePatch(patch){const r=await sendRuntime({type:'mfgx:
 async function saveSettings(){if(settingsFields.disabled)return;const patch={};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;let value=el.type==='checkbox'?el.checked:el.value;if(id==='gifFps'||id==='gifMaxWidth')value=Number(value)||0;patch[id]=value;}const wasAuto=settings.autoProbeSizes;const r=await savePreferencePatch(patch);if(r?.ok&&activeTabId)sendTab(activeTabId,{type:'mfgx:rescan'});if(!wasAuto&&settings.autoProbeSizes){const pg=++probeGeneration;probeAllMetadata(records,pg).catch(()=>{});}}
 for(const id of settingIds){const el=$(`#${id}`);el?.addEventListener(id==='folder'?'change':'input',()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(saveSettings,140);});}
 
-chrome.tabs.onActivated?.addListener(()=>schedulePageLoad(0));
-chrome.tabs.onUpdated?.addListener((tabId,info)=>{if(tabId===activeTabId&&(info.status==='complete'||info.url))schedulePageLoad(info.status==='complete'?40:120);});
+function invalidatePage(){
+  loadGeneration++; probeGeneration++;
+  pageState=null; currentPageKey=''; records=[]; recordById=new Map();
+  clearPageSelection();
+  reconcileRenderedCards(0);
+  metadataProgress.hidden=true;
+  render();
+}
+chrome.tabs.onActivated?.addListener(info=>{
+  if(activeWindowId!=null&&info.windowId!==activeWindowId)return;
+  if(info.tabId!==activeTabId)invalidatePage();
+  schedulePageLoad(0);
+});
+chrome.tabs.onUpdated?.addListener((tabId,info)=>{
+  if(tabId!==activeTabId)return;
+  if(info.status==='loading'||info.url){
+    invalidatePage();
+    if(info.url&&info.status!=='loading')schedulePageLoad(120);
+    return;
+  }
+  if(info.status==='complete')schedulePageLoad(40);
+});
 const gifResult=$('#gif-result'), gifOpen=$('#gif-result-open'), gifMessage=$('#gif-result-message');
 let lastGifReport=null;
 const gifArea=chrome.storage?.session||chrome.storage?.local;

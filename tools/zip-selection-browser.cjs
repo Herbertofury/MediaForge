@@ -11,6 +11,7 @@ const {chromium}=require('playwright');
  let context,server,hits=0;
  try{
    server=http.createServer((req,res)=>{
+     if(req.url==='/fixture')return res.writeHead(200,{'Content-Type':'text/html'}).end('<title>ZIP fixture</title>');
      if(req.url!=='/original.mp4')return res.writeHead(404).end();
      hits++;
      res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':media.length}).end(media);
@@ -24,9 +25,13 @@ const {chromium}=require('playwright');
    });
    const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:18000});
    const id=new URL(worker.url()).host;
+   const source=await context.newPage();
+   await source.goto(origin+'/fixture');
    const panel=await context.newPage();
    await panel.goto('chrome-extension://'+id+'/sidepanel.html');
-   await panel.waitForFunction(()=>/^(?:NO ACCESS|IDLE|0\/0)$/.test(document.querySelector('#statusPill').textContent),null,{timeout:10000});
+   await source.bringToFront();
+   await panel.waitForFunction(url=>pageState?.page?.url===url&&document.querySelector('#pageMeta')?.textContent.includes('deep scan complete'),
+     origin+'/fixture',{timeout:10000});
    const cdp=await context.newCDPSession(panel);
    await cdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:path.join(temp,'downloads')});
    await panel.evaluate(async origin=>{
