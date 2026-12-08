@@ -197,7 +197,7 @@ async function fetchSource(url){
     try{return await completeGifVideoBlob(await fetch(url,options()));}
     catch(error){
       if(attempt||!(error?.retryableSource||error?.name==='TimeoutError'||error instanceof TypeError))throw error;
-      setProgress(1,'The video server did not respond. Retrying the same source once…');
+      setProgress(1,'The source did not finish loading. Retrying the same rendition once…');
       await new Promise(resolve=>setTimeout(resolve,500));
     }
   }

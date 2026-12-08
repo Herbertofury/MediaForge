@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.12
+
+- If the highest-quality GIF source transfer ends before the promised length, retry that rendition once before checking another. Incomplete bytes never reach the encoder. If every source fails, the converter reports the error and offers Retry.
+
 ## 0.5.11
 
 - On an X profile’s Media tab, filter loaded videos and GIFs to that creator before selecting a batch. Unattributed, copied and unobserved posts are excluded from this filter only. Other discovery modes stay unchanged.
