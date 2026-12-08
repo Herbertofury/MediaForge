@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.50
+
+- Keep explicit checkboxes and Clear choices during a rescan of the current document. Items found later do not undo a Clear.
+- Keep separate tabs and reloads separate even at identical URLs. Bulk actions recheck the active source before starting.
+
 ## 0.5.49
 
 - Read JPEG, PNG, GIF, and WebP dimensions from at most 32 KiB of encoded headers instead of loading the entire remote image to measure it. If a host ignores the range request, leave dimensions unknown rather than downloading it in the background.

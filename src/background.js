@@ -531,11 +531,12 @@ async function scanTabDeep(tabId) {
 
   const merged = new Map();
   let page = null;
-  let frameCount = 0;
+  let frameCount = 0, documentKey = null;
   for (const item of injections || []) {
     if (!item?.result) continue;
     frameCount++;
     if (item.frameId === 0 || !page) page = item.result.page || page;
+    if(item.frameId===0)documentKey=item.result.documentKey||null;
     for (const raw of item.result.records || []) {
       if (!raw?.url) continue;
       const rec = { ...raw, frameId: item.frameId, frameUrl: item.result.page?.url || raw.frameUrl || '' };
@@ -550,17 +551,19 @@ async function scanTabDeep(tabId) {
     page: page || { title: tab.title || '', url: tab.url || '', hostname: (() => { try { return new URL(tab.url).hostname; } catch (_) { return ''; } })(), isX: false },
     tab: { id: tabId, title: tab.title || '', url: tab.url || '' },
     frameCount,
+    documentKey,
     records: [...merged.values()].sort((a, b) => (a.globalPosition || 0) - (b.globalPosition || 0))
   };
 }
 
-async function scanTab(tabId) {
-  const existing = tabScanInflight.get(tabId);
+async function scanTab(tabId, documentKey) {
+  const key=tabId+':'+(typeof documentKey==='string'?documentKey.slice(0,80):'');
+  const existing = tabScanInflight.get(key);
   if (existing) return existing;
   const task = scanTabDeep(tabId);
-  tabScanInflight.set(tabId, task);
+  tabScanInflight.set(key, task);
   try { return await task; }
-  finally { if (tabScanInflight.get(tabId) === task) tabScanInflight.delete(tabId); }
+  finally { if (tabScanInflight.get(key) === task) tabScanInflight.delete(key); }
 }
 
 async function openJob(prefix, job, page, { active = false } = {}) {
@@ -746,7 +749,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     }
 
     if (message.type === 'mfgx:scanTab') {
-      scanTab(Number(message.tabId)).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+      scanTab(Number(message.tabId),message.documentKey).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
       return true;
     }
 

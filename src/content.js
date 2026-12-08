@@ -1455,6 +1455,8 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove('mfgx-toast-show'), 2600);
   }
 
+  const documentKey=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
+
   function fastFrameSnapshot() {
     return {
       page: {
@@ -1465,6 +1467,7 @@
         provider: pageProvider,
         top: window.top === window
       },
+      documentKey,
       records: collectPriorityMedia(),
       phase: 'priority'
     };
@@ -1488,6 +1491,7 @@
         provider: pageProvider,
         top: window.top === window
       },
+      documentKey,
       records: await pageMediaSnapshot(mustRefresh)
     };
   }
