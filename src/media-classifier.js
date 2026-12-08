@@ -20,6 +20,11 @@
     try { return new URL(String(raw || '')); } catch (_) { return null; }
   }
 
+  function commonsFilePage(raw){
+    const url=safeUrl(raw);
+    return url?.origin==='https://commons.wikimedia.org'&&url.pathname.startsWith('/wiki/File:');
+  }
+
   function commonsOriginal(page, link) {
     const document=safeUrl(page), bytes=safeUrl(link);
     if(document?.origin!=='https://commons.wikimedia.org'||!document.pathname.startsWith('/wiki/File:')||
@@ -74,6 +79,7 @@
   }
 
   function directMediaIssue(record) {
+    if(commonsFilePage(record?.url))return 'This is a Wikimedia Commons file description page, not the uploaded media file.';
     const adaptive = adaptiveSourceKind(record);
     if (adaptive) return adaptive === 'stream segment'
       ? 'This is a stream segment, not a complete media file.'
@@ -225,5 +231,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsFilePage, commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

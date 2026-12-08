@@ -216,6 +216,7 @@
   function decorateProviderRecord(input) {
     if (!input) return input;
     const rec = { ...input, provider: input.provider || pageProvider };
+    if(Source?.commonsFilePage(rec.url))return {...rec,nonDownloadable:true,streamingPage:true,original:false};
     const adaptiveKind = Source?.adaptiveSourceKind(rec);
     if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {
@@ -402,6 +403,7 @@
     const a = el?.closest?.('a[href]');
     if (!a) return null;
     const href = a.href;
+    if(Source?.commonsFilePage(href))return null;
     if (IMAGE_EXT_RE.test(href) || /^data:image\//i.test(href)) return href;
     return null;
   }
@@ -453,7 +455,7 @@
       if (!raw) continue;
       let url;
       try { url = directMediaUrl(new URL(raw, img.baseURI || location.href).href); } catch (_) {}
-      if (!url) continue;
+      if (!url||Source?.commonsFilePage(url)) continue;
       let score = 10;
       if (/original|orig|full|high|hires|zoom|large/i.test(name)) score += 100;
       if (IMAGE_EXT_RE.test(url) || /^data:image\//i.test(url)) score += 20;

@@ -20,16 +20,28 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
       ignoreDefaultArgs:['--disable-extensions'],acceptDownloads:true,downloadsPath:path.join(work,'downloads'),
       args:['--disable-extensions-except='+extension,'--load-extension='+extension],
     });
+    const descriptionLink=pageUrl+'#/maplink/0';
+    const miniature='data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
     if(!live)await context.route('https://commons.wikimedia.org/**',req=>req.request().url()===pageUrl
-      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file"><video preload="none"><source type="video/webm" src="'+preview+'"></video></div><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
+      ?req.fulfill({contentType:'text/html',body:'<title>Commons owned fixture</title><meta property="og:video" content="'+decorated.replace(/&/g,'&amp;')+'"><main><div id="file"><video preload="none"><source type="video/webm" src="'+preview+'"></video></div><a href="'+descriptionLink+'"><img data-full="'+descriptionLink+'" src="'+miniature+'" alt="Map location"></a><div class="fullMedia"><a class="internal" href="'+decorated.replace(/&/g,'&amp;')+'">Original file</a></div></main>'})
       :req.abort());
     if(!live)await context.route('https://upload.wikimedia.org/**',req=>req.abort());
     const mediaForge=worker=>{
       const url=new URL(worker.url());
       return url.protocol==='chrome-extension:'&&url.pathname==='/src/background.js';
     };
-    const worker=context.serviceWorkers().find(mediaForge)||
-      await context.waitForEvent('serviceworker',{predicate:mediaForge,timeout:18000});
+    let worker;
+    const extensionDeadline=Date.now()+18000;
+    do {
+      for(const candidate of context.serviceWorkers().filter(mediaForge)){
+        if(await candidate.evaluate(()=>chrome.runtime?.getManifest?.().name==='MediaForge GX').catch(()=>false)){
+          worker=candidate;
+          break;
+        }
+      }
+      if(!worker)await new Promise(resolve=>setTimeout(resolve,40));
+    }while(!worker&&Date.now()<extensionDeadline);
+    assert.ok(worker,'MediaForge extension service worker did not start');
     const source=await context.newPage();
     await source.goto(pageUrl,{waitUntil:'domcontentloaded'});
     await source.locator('.fullMedia a.internal').waitFor();
@@ -44,6 +56,9 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
       assert.equal(result.records.some(rec=>rec.url===decorated),false);
       assert.equal(result.records.some(rec=>rec.url===preview&&rec.original),false);
       assert.equal(result.records.find(rec=>rec.url===original).provider,'wikimedia-commons');
+      if(!live)assert.equal(result.records.some(rec=>rec.url===descriptionLink&&(rec.original||!rec.nonDownloadable)),false,
+        'file description and map links cannot become downloadable originals');
+
       if(kind==='mfgx:getPageState')assert.ok(result.records.some(rec=>rec.url===preview),'individual transcodes must remain discoverable');
     }
     if(live){

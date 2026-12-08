@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.45
+
+- Do not mistake Wikimedia Commons file-description pages and map links for original media. The actual uploaded file remains separately downloadable.
+
 ## 0.5.44
 
 - Wikimedia Commons File pages show the uploaded original first, separately from player transcodes. Save the original file without converting it, with no added permissions or sign-in.

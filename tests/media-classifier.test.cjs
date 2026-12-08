@@ -70,3 +70,14 @@ test('Commons original needs a matching file title, trusted host, and canonical 
   assert.equal(commonsOriginal(page.replace('/wiki/File:', '/wiki/Category:'),src),null);
   assert.equal(commonsOriginal(page.replace('commons.wikimedia.org','example.net'),src),null);
 });
+
+
+test('Commons File page fragments are never downloadable media',()=>{
+  const {directMediaIssue,zipSourceIssue}=require('../src/media-classifier.js');
+  const page='https://commons.wikimedia.org/wiki/File:Photo.jpg#/maplink/0';
+  const original='https://upload.wikimedia.org/wikipedia/commons/6/6f/Photo.jpg';
+  assert.match(directMediaIssue({url:page,type:'photo',original:true}),/description page/);
+  assert.match(zipSourceIssue({url:page,type:'photo'}),/description page/);
+  assert.equal(directMediaIssue({url:original,type:'photo',original:true}),'');
+  assert.equal(directMediaIssue({url:'https://example.net/wiki/File:Photo.jpg',type:'photo'}),'');
+});
