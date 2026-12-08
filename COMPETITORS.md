@@ -199,3 +199,13 @@ or URL. The browser fixture rejects non-URL placeholder values and local node
 references, resolves relative media at the document base, and keeps distinct
 declared files including a lossless audio alternate. A structured link is a
 candidate, not proof it can be downloaded or is the master.
+
+### Opaque media URLs with declared formats
+
+[Schema.org's encodingFormat](https://schema.org/encodingFormat) identifies the
+MIME type of a media representation. When a URL has no file extension, use a
+single supported declaration as a hint without overruling an explicit suffix
+or guessing among conflicting declarations. The Chromium fixture saves an
+opaque FLAC endpoint with the proper name and byte-identical audio, and refuses
+to save an opaque HLS playlist as a complete direct file. These are synthetic
+acceptance cases, not proof of uploader originals or live provider results.

@@ -10,6 +10,10 @@ const { chromium } = require('playwright');
 const structured = [
   { '@type':'VideoObject', name:'Typed video', contentUrl:'movie.mp4', thumbnailUrl:[{ '@id':'#metadata-only' },'cover.svg'] },
   { '@type':'AudioObject', name:'Typed audio', contentUrl:['/files/song.mp3','/files/song-lossless.flac','/files/song.mp3'], image:[{ '@id':'#photo' },{ '@type':'ImageObject', url:'/files/cover-art.svg' }] },
+  { '@type':'MediaObject', name:'Opaque lossless', contentUrl:'/files/opaque-lossless', encodingFormat:'audio/flac' },
+  { '@type':'MediaObject', name:'Opaque with a distinct alternate MIME', contentUrl:'/files/opaque-mixed', encodingFormat:['audio/flac','image/jpeg'] },
+  { '@type':'MediaObject', name:'Opaque playlist', contentUrl:'/files/opaque-playlist', encodingFormat:'application/vnd.apple.mpegurl' },
+  { '@type':'MediaObject', name:'Explicit JPEG is not FLAC', contentUrl:'/files/explicit.jpg', encodingFormat:'audio/flac' },
   { '@type':'ImageObject', name:'Invalid URL', contentUrl:{ value:'not a URL' }, thumbnailUrl:320 },
   { '@type':'ImageObject', name:'Internal reference', contentUrl:'#document-only', image:false },
   { '@type':'VideoObject', name:'Fallback case', contentUrl:true, contentURL:'/files/fallback.mp4' }
@@ -46,10 +50,23 @@ const body = '<title>Responsive source fixture</title><base href="/files/">' +
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
 
+// 25 ms of locally generated 8 kHz mono silence, encoded as FLAC.
+const silence = Buffer.from('ZkxhQwAAACIAyADIAAAMAAAMAfQA8AAAAMinXX1CL9AL8xIIsBPnTYOUhAAALAwAAABMYXZmNjMuMS4xMDABAAAAFAAAAGVuY29kZXI9TGF2ZjYzLjEuMTAw//hkCADHuAAAAJdR', 'base64');
+
 (async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mfgx-responsive-'));
   const extension = process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname, '..');
+  let playlistRequests = 0;
   const server = http.createServer((req, res) => {
+    if (req.url === '/files/opaque-lossless') {
+      res.writeHead(200, { 'Content-Type': 'audio/flac' }).end(silence);
+      return;
+    }
+    if (req.url === '/files/opaque-playlist') {
+      playlistRequests++;
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl' }).end('#EXTM3U\n');
+      return;
+    }
     if (req.url.startsWith('/files/')) {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }).end(bytes(req.url));
     } else {
@@ -72,6 +89,7 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
       { width: 1000, visible: 'landscape.svg', selected: 'landscape,best.svg?token=a,b', pixels: 1800 },
       { width: 500, visible: 'portrait.svg', selected: 'portrait,best.svg', pixels: 3500 }
     ];
+    let downloadRecord, playlistRecord;
     for (const fixture of cases) {
       await page.setViewportSize({ width: fixture.width, height: 480 });
       const url = origin + '/fixture-' + fixture.width;
@@ -88,9 +106,21 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
         'metadata properties must describe actual media URLs, never dimensions, MIME types or captions');
       const structuredMedia = snapshot.records.filter(row => /^jsonld/.test(row.source));
       assert.deepEqual(structuredMedia.filter(row=>row.source==='jsonld').map(row=>new URL(row.url).pathname).sort(),
-        ['/files/fallback.mp4','/files/movie.mp4','/files/song-lossless.flac','/files/song.mp3']);
+        ['/files/explicit.jpg','/files/fallback.mp4','/files/movie.mp4','/files/opaque-lossless','/files/opaque-mixed','/files/opaque-playlist','/files/song-lossless.flac','/files/song.mp3']);
       const video = structuredMedia.find(row=>row.title==='Typed video');
       const audio = structuredMedia.find(row=>row.url===origin+'/files/song-lossless.flac');
+      const named = suffix => structuredMedia.find(row => row.url === origin + '/files/' + suffix);
+      assert.equal(named('opaque-lossless').type, 'audio', 'declared FLAC is not a picture');
+      assert.equal(named('opaque-lossless').ext, 'flac');
+      assert.equal(named('opaque-lossless').mime, 'audio/flac');
+      assert.equal(named('opaque-mixed').type, 'photo', 'conflicting types yield no new inference');
+      assert.equal(named('opaque-mixed').mime || '', '');
+      assert.equal(named('explicit.jpg').type, 'photo', 'do not override an explicit image extension');
+      assert.equal(named('explicit.jpg').ext, 'jpg');
+      assert.equal(named('explicit.jpg').mime || '', '');
+      assert.equal(named('opaque-playlist').mime, 'application/vnd.apple.mpegurl');
+      downloadRecord = named('opaque-lossless');
+      playlistRecord = named('opaque-playlist');
       assert.equal(video.thumb, origin + '/files/cover.svg');
       assert.equal(audio.thumb, origin + '/files/cover-art.svg');
       assert.equal(structuredMedia.some(row=>/%5Bobject|document-only|\/320$|\/true$/.test(row.url)), false);
@@ -133,6 +163,20 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
     }
     const panel=await context.newPage();
     await panel.goto(worker.url().split('/').slice(0,3).join('/')+'/sidepanel.html');
+    const answer = await panel.evaluate(record => chrome.runtime.sendMessage({ type: 'mfgx:download', record, saveAs: false }), downloadRecord);
+    assert.equal(answer.ok, true, answer.error);
+    assert.match(answer.filename, /\.flac$/i);
+    let saved;
+    for (let attempt = 0; attempt < 100 && !saved; attempt++) {
+      [saved] = await panel.evaluate(id => chrome.downloads.search({ id, state: 'complete' }), answer.downloadId);
+      if (!saved) await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    assert.ok(saved, 'opaque audio save must finish');
+    assert.deepEqual(await fs.readFile(saved.filename), silence);
+    const rejected = await panel.evaluate(record => chrome.runtime.sendMessage({ type: 'mfgx:download', record, saveAs: false }), playlistRecord);
+    assert.equal(rejected.ok, false);
+    assert.match(rejected.error, /HLS playlist/i);
+    assert.equal(playlistRequests, 0, 'playlist must not be downloaded as a complete direct file');
     await page.bringToFront();
     await panel.getByText(/deep scan complete/).waitFor();
     const preview=panel.locator('.media-card').filter({has:panel.getByText('landscape.svg',{exact:true})});
@@ -143,7 +187,7 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
     assert.equal(await checkbox.isChecked(),false);
     await preview.locator('label.card-check').click();
     assert.equal(await checkbox.isChecked(),true,'All still permits selecting a linked rendition');
-    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true, typedStructuredUrlsOnly:true }));
+    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true, typedStructuredUrlsOnly:true, opaqueFlacByteIdentical:true, opaqueHlsNotDirectFile:true }));
   } finally {
     await context?.close();
     server.close();
