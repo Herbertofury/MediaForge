@@ -172,3 +172,6 @@ footer span { color: var(--accent); }
 .operation-timing-rows { display: grid; gap: 7px; list-style: none; padding: 0; }
 .operation-timing-rows li { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 14px; padding: 10px; border: 1px solid #5b443e; border-radius: 8px; }
 .operation-timing-rows li span { color: var(--muted); font: .8rem/1.4 var(--mono); }
+.local-library-rows { display: grid; gap: 8px; list-style: none; padding: 0; }
+.local-library-rows li { min-width: 0; padding: 12px; border: 1px solid #5b443e; border-radius: 8px; overflow-wrap: anywhere; }
+.local-library-rows li p, .local-library-rows li code { color: var(--muted); font-size: .82rem; }

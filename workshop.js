@@ -1,4 +1,5 @@
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
+import {listLocalCopies, MAX_COPIES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -338,3 +339,109 @@ function measured(kind) {
 }
 timingPanel.addEventListener('toggle',renderTiming);
 document.getElementById('clear-operation-timing').addEventListener('click',()=>{timing.clear();renderTiming();});
+const localForm=document.getElementById('local-library-form');
+const localFile=document.getElementById('local-script-file');
+const localPreview=document.getElementById('local-library-preview');
+const localSave=document.getElementById('local-library-save');
+const localStatus=document.getElementById('local-library-status');
+const localRows=document.getElementById('local-library-rows');
+let localGeneration=0, localPending;
+const sayLocal=text=>{localStatus.textContent=text;};
+const storedName=entry=>entry.name || 'Unnamed script';
+
+async function renderLocalCopies() {
+  try {
+    const entries=await listLocalCopies();
+    localRows.replaceChildren(...entries.map(entry=>{
+      const row=element('li','');
+      const title=element('strong',storedName(entry));
+      const context=element('p',(entry.version ? 'Version '+entry.version : 'No version declared')+' · Inactive · '+entry.size.toLocaleString()+' bytes');
+      const recover=element('button','Download copy');
+      const remove=element('button','Remove saved copy');
+      for (const button of [recover,remove]) {
+        button.type='button';
+        button.className='button button-quiet';
+        button.setAttribute('aria-label',button.textContent+' of '+storedName(entry));
+      }
+      const identity=element('code','SHA-256 '+entry.id);
+      recover.addEventListener('click',async()=>{
+        recover.disabled=true;
+        try {
+          const bytes=await readLocalCopy(entry.id);
+          if (!(bytes instanceof ArrayBuffer)) throw Error('Copy no longer exists');
+          const href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
+          const link=element('a','');
+          link.href=href;
+          link.download='mediaforge-'+entry.id.slice(0,12)+'.user.js';
+          link.click();
+          setTimeout(()=>URL.revokeObjectURL(href),1000);
+          sayLocal('Download requested. No script was run.');
+        } catch {sayLocal('The copy could not be downloaded. Refresh the list to retry.');}
+        finally {recover.disabled=false;}
+      });
+      remove.addEventListener('click',async()=>{
+        remove.disabled=true;
+        try {
+          await removeLocalCopy(entry.id);
+          await renderLocalCopies();
+          sayLocal('Saved copy removed. The original file was not changed.');
+          localStatus.focus();
+        } catch {sayLocal('The saved copy could not be removed.');remove.disabled=false;}
+      });
+      const actions=element('div','');
+      actions.className='inspect-actions';
+      actions.append(recover,remove);
+      row.append(title,context,identity,actions);
+      return row;
+    }));
+    document.getElementById('local-library-empty').hidden=entries.length>0;
+  } catch {sayLocal('The local library is unavailable. Your original files were not changed.');}
+}
+
+document.getElementById('local-library').addEventListener('toggle',event=>{
+  if(event.target.open) void renderLocalCopies();
+});
+localFile.addEventListener('change',async()=>{
+  const turn=++localGeneration;
+  localPending=undefined;
+  localSave.disabled=true;
+  localPreview.textContent='';
+  const file=localFile.files[0];
+  if(!file){sayLocal('');return;}
+  sayLocal('Reading the chosen file locally.');
+  try {
+    const snapshot=await previewLibraryFile(file);
+    if(turn!==localGeneration) return;
+    localPending=snapshot;
+    const {entry}=snapshot;
+    localPreview.textContent=storedName(entry)+' · '+(entry.version || 'No declared version')+' · '+entry.size.toLocaleString()+' bytes';
+    localSave.disabled=false;
+    sayLocal('Ready to save an inactive copy. Nothing has been installed.');
+  } catch(error) {if(turn===localGeneration)sayLocal(error.message);}
+});
+localForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!localPending||localSave.disabled) return;
+  const turn=localGeneration, saving=localPending;
+  localSave.disabled=true;
+  try {
+    const outcome=await saveLocalCopy(saving);
+    await renderLocalCopies();
+    if(turn!==localGeneration) return;
+    if(outcome==='full') {
+      sayLocal('The library holds up to '+MAX_COPIES+' copies. Remove one, then retry.');
+      localSave.disabled=false;
+    } else {
+      localGeneration++;
+      localPending=undefined;
+      localFile.value='';
+      localPreview.textContent='';
+      sayLocal(outcome==='duplicate' ? 'These exact bytes are already saved.' : 'Saved inactive copy in this browser.');
+    }
+    localStatus.focus();
+  } catch {
+    if(turn!==localGeneration) return;
+    localSave.disabled=false;
+    sayLocal('Not saved. Keep the original file and retry.');
+  }
+});

@@ -75,6 +75,47 @@ async function main() {
     assert.equal(await page.getByLabel('Userscript text',{exact:true}).inputValue(), '');
     await page.setViewportSize({width: 1120, height: 840});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    const copyFile=page.getByLabel('Local userscript file',{exact:true});
+    const saveCopy=page.getByRole('button',{name:'Save inactive copy',exact:true});
+    const original=Buffer.from('\ufeff// ==UserScript==\r\n// @name Stored example\r\n// @version 2.1\r\n// @require https://example.invalid/never-load.js\r\n// ==/UserScript==\r\nwindow.libraryRan = 1;\r\n');
+    const importCopy=(name,buffer)=>copyFile.setInputFiles({name,buffer,mimeType:'text/javascript'});
+    await importCopy('source.user.js',original);
+    await page.getByText('Ready to save an inactive copy. Nothing has been installed.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),0);
+    await saveCopy.click();
+    await page.getByText('Saved inactive copy in this browser.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),1);
+    await importCopy('renamed.user.js',original);
+    await saveCopy.click();
+    await page.getByText('These exact bytes are already saved.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),1);
+    await page.reload();
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    await page.getByText('Version 2.1 · Inactive',{exact:false}).waitFor();
+    const [copy]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download copy of Stored example',exact:true}).click()]);
+    assert.deepEqual(await fs.readFile(await copy.path()),original);
+    assert.equal(await page.evaluate(()=>window.libraryRan),undefined);
+    await importCopy('too-large.user.js',Buffer.alloc(256*1024+1,65));
+    await page.getByText('Choose between 1 byte and 256 KiB.',{exact:true}).waitFor();
+    assert.equal(await saveCopy.isEnabled(),false);
+    await page.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
+    await page.getByText('Saved copy removed. The original file was not changed.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#local-library-rows li').count(),0);
+    assert.deepEqual(await page.evaluate(async()=>{
+      const lib=await import('/src/workshop/local-library.mjs');
+      const make=async n=>lib.previewLibraryFile(new Blob(['// ==UserScript==\n// @name Copy '+n+'\n// ==/UserScript==\n']));
+      const first=await make(0);
+      const race=(await Promise.all([lib.saveLocalCopy(first),lib.saveLocalCopy(first)])).sort();
+      for(let i=1;i<lib.MAX_COPIES;i++) await lib.saveLocalCopy(await make(i));
+      const overflow=await lib.saveLocalCopy(await make(lib.MAX_COPIES));
+      const saved=await lib.listLocalCopies();
+      await Promise.all(saved.map(entry=>lib.removeLocalCopy(entry.id)));
+      return {race,overflow,total:saved.length,remaining:(await lib.listLocalCopies()).length};
+    }),{race:['duplicate','saved'],overflow:'full',total:12,remaining:0});
+
+    console.log('Workshop inactive library: explicit save, exact-byte duplicate detection, reload, byte-preserving export, bounds, and local removal.');
+
     await page.getByText('Compare script versions',{exact:true}).click();
     const current=page.getByLabel('Current metadata',{exact:true});
     const proposed=page.getByLabel('Proposed metadata',{exact:true});
@@ -146,7 +187,7 @@ async function main() {
     console.log('Workshop measured only direct local operations, separated rule-worker processing from elapsed time, and cleared ephemeral timings.');
 
     assert.deepEqual(attempts, [], 'Opening, browsing and inspecting must not start external requests');
-    console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, off-thread Pagetual rule review, no execution or network, no saved source.');
+    console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, off-thread Pagetual rule review, no execution, external network or implicit source persistence.');
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});

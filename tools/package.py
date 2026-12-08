@@ -72,6 +72,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/pagetual-rule-review.mjs', 'src/workshop/pagetual-review-worker.mjs')
     if workshop and b'id="operation-timing-rows"' in blob('workshop.html'):
         runtime += ('src/workshop/operation-timing.mjs',)
+    if workshop and b'id="local-library-form"' in blob('workshop.html'):
+        runtime += ('src/workshop/local-library.mjs',)
     suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
     prefix = f'MediaForge-GX-v{version}{suffix}'
     out.mkdir(parents=True, exist_ok=True)
