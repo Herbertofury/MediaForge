@@ -812,121 +812,6 @@
     return MEDIA_EXT_RE.test(s) || /(?:mp3-preview|audio-preview|videoplayback)/i.test(s) || /^data:(?:image|video|audio)\//i.test(s) || /^blob:/i.test(s);
   }
 
-  function collectPageMedia(deep = true) {
-    const map = new Map();
-    let position = 0;
-    function add(rec, source) {
-      if (!rec?.url) return;
-      rec = decorateProviderRecord({ ...rec });
-      rec.position = Number(rec.position) || ++position;
-      if (!rec.source) rec.source = source || 'page';
-      if (!rec.sources) rec.sources = [rec.source];
-      if (!rec.filename) rec.filename = fileNameFromUrl(rec.url);
-      if (!rec.pageUrl) rec.pageUrl = location.href;
-      if (!rec.hostname) rec.hostname = location.hostname;
-      const key = `${rec.type || 'media'}|${rec.url}`;
-      const old = map.get(key);
-      if (!old) { map.set(key, rec); return; }
-      const sources = new Set([...(old.sources || []), ...(rec.sources || []), old.source, rec.source].filter(Boolean));
-      map.set(key, {
-        ...old,
-        ...rec,
-        width: Math.max(Number(old.width) || 0, Number(rec.width) || 0) || 0,
-        height: Math.max(Number(old.height) || 0, Number(rec.height) || 0) || 0,
-        position: Math.min(Number(old.position) || rec.position, Number(rec.position) || old.position),
-        thumb: Source?.preferThumbnail(rec.url,old.thumb,rec.thumb) || old.thumb || rec.thumb || '',
-        title: old.title || rec.title || '',
-        sources: [...sources],
-        source: old.source || rec.source
-      });
-    }
-
-    const roots = collectRoots();
-    for (const root of roots) {
-      for (const img of root.querySelectorAll?.('img') || []) add(imageRecord(img, ++position, 'img'), 'img');
-
-      for (const video of root.querySelectorAll?.('video') || []) {
-        const urls = [video.currentSrc, video.src, ...[...video.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
-        for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: video.poster || '', ...decodedVideoDimensions(video, url), source: 'video', context: lightContext(video) }, 'video');
-        if (video.poster) {
-          const poster = directMediaUrl(video.poster);
-          if (poster) add({ type: mediaKindFromUrl(poster, 'photo'), url: poster, ext: X?.fileExt?.(poster, 'jpg') || 'jpg', title: `${document.title} poster`, thumb: poster, source: 'video-poster' }, 'video-poster');
-        }
-      }
-
-      for (const audio of root.querySelectorAll?.('audio') || []) {
-        const urls = [audio.currentSrc, audio.src, ...[...audio.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
-        for (const url of urls) add({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', title: document.title, source: 'audio', context: lightContext(audio) }, 'audio');
-      }
-
-      for (const a of root.querySelectorAll?.('a[href]') || []) {
-        const url = directMediaUrl(a.href);
-        if (url && looksLikeMedia(url)) add({ type: mediaKindFromUrl(url, IMAGE_EXT_RE.test(url) ? 'photo' : 'media'), url, ext: X?.fileExt?.(url, 'bin') || 'bin', title: a.textContent?.trim() || a.title || document.title, thumb: IMAGE_EXT_RE.test(url) ? url : '', source: 'link' }, 'link');
-      }
-
-      for (const image of root.querySelectorAll?.('svg image') || []) {
-        const url = directMediaUrl(image.href?.baseVal || image.getAttribute('href'));
-        if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'png') || 'png', title: document.title, thumb: url, source: 'svg-image' }, 'svg-image');
-      }
-
-      if (deep) {
-        // Inline CSS is cheap to inspect directly. Stylesheet rules and the Resource
-        // Timing API below cover class/pseudo-element backgrounds without forcing
-        // getComputedStyle() across every node on image-heavy pages.
-        for (const el of root.querySelectorAll?.('[style*="url("]') || []) {
-          for (const raw of extractCssUrls(el.getAttribute('style') || '')) {
-            const url = directMediaUrl(raw);
-            if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: el.getAttribute?.('aria-label') || el.getAttribute?.('title') || document.title, thumb: url, source: 'inline-css' }, 'inline-css');
-          }
-        }
-      }
-    }
-
-    for (const meta of document.querySelectorAll('meta[property],meta[name]')) {
-      const record = mediaMetaRecord(meta);
-      if (!record) continue;
-      add(record, 'metadata');
-    }
-
-    if (deep) {
-      for (const sheet of document.styleSheets || []) {
-        let rules;
-        try { rules = sheet.cssRules; } catch (_) { continue; }
-        const stack = [...(rules || [])];
-        while (stack.length) {
-          const rule = stack.pop();
-          if (rule?.cssRules) stack.push(...rule.cssRules);
-          const cssText = rule?.cssText || '';
-          if (!/@font-face/i.test(cssText)) {
-            for (const raw of extractCssUrls(cssText)) {
-              const url = directMediaUrl(raw);
-              if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: document.title, thumb: url, source: 'stylesheet' }, 'stylesheet');
-            }
-          }
-        }
-      }
-
-      try {
-        for (const entry of performance.getEntriesByType('resource')) {
-          const url = directMediaUrl(entry.name);
-          const initiator = String(entry.initiatorType || '').toLowerCase();
-          if (!url || (!looksLikeMedia(url) && !['img','image','video','audio'].includes(initiator))) continue;
-          const fallback = initiator === 'video' ? 'video' : initiator === 'audio' ? 'audio' : 'photo';
-          add({ type: mediaKindFromUrl(url, fallback), url, ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin', title: document.title, thumb: fallback === 'photo' ? url : '', sizeBytes: Number(entry.encodedBodySize || entry.transferSize) || 0, source: `network:${initiator || 'resource'}` }, 'network');
-        }
-      } catch (_) {}
-    }
-
-    if (isX) {
-      for (const bucket of xByTweet.values()) for (const rec of bucket.values()) add({ ...rec, source: 'x-api', pageUrl: location.href, hostname: location.hostname }, 'x-api');
-      for (const article of document.querySelectorAll('article')) {
-        for (const rec of xMediaForArticle(article)) add({ ...rec, pageUrl: location.href, hostname: location.hostname }, rec.source || 'x-api');
-      }
-    }
-
-    return [...map.values()].sort((a, b) => (a.position || 0) - (b.position || 0));
-  }
-
   function resourceEntryToRecord(entry) {
     const url = directMediaUrl(entry?.name);
     const initiator = String(entry?.initiatorType || '').toLowerCase();
@@ -1128,6 +1013,8 @@
       let nodes;
       try { nodes = root.querySelectorAll?.(selector) || []; } catch (_) { nodes = []; }
       for (const node of nodes) {
+        // The viewer is an overlay, never another source page.
+        if (viewer?.contains(node)) continue;
         const tag = String(node.localName || '').toLowerCase();
         if (tag === 'img') {
           add(imageRecord(node, ++position, 'img', observePreview), 'img');
@@ -1493,23 +1380,44 @@
   else document.addEventListener('DOMContentLoaded', startObserver, { once: true });
 
   // ---- Viewer ------------------------------------------------------------
-  let viewer = null;
+  let viewer = null, viewerSession = null;
   function openViewer(initial) {
-    const records = collectPageMedia();
-    let index = Math.max(0, records.findIndex((r) => r.url === initial.url));
+    if (!initial?.url) return;
     if (!viewer) viewer = createViewer();
+    const session = { returnFocus: viewerSession ? viewerSession.returnFocus : document.activeElement };
+    viewerSession = session;
     viewer.hidden = false;
     viewer.dataset.open = '1';
     document.documentElement.classList.add('mfgx-viewing');
-    renderViewer(records, index);
+    const status = viewer.querySelector('.mfgx-viewer-status');
+    status.textContent = 'Finding gallery items…';
+    viewer.__render = renderViewer;
+    renderViewer([initial], 0);
+    viewer.querySelector('[data-vaction="close"]').focus({preventScroll:true});
+
+    // Use the same cooperative discovery engine as the sidebar. Do not
+    // redraw the selected media when the rest of the gallery arrives.
+    pageMediaSnapshot(true).then(records => {
+      if (viewerSession !== session) return;
+      // Loading an off-page selection in the viewer can itself appear in
+      // Resource Timing. Do not move that item into the middle of its gallery.
+      const matched = records.findIndex(record => record.url === initial.url && !String(record.source).startsWith('network:'));
+      const gallery = matched < 0 ? [initial, ...records.filter(record => record.url !== initial.url)] : records.slice();
+      const selected = Math.max(0, matched);
+      gallery[selected] = initial;
+      updateViewerGallery(gallery, selected);
+      status.textContent = '';
+    }, () => {
+      if (viewerSession === session) status.textContent = 'Gallery unavailable. Selected media stays open.';
+    });
 
     function renderViewer(list, idx) {
-      index = Math.max(0, Math.min(list.length - 1, idx));
+      const index = Math.max(0, Math.min(list.length - 1, idx));
       const rec = list[index] || initial;
+      updateViewerGallery(list, index);
       viewer.__record = rec;
-      viewer.__list = list;
-      viewer.__index = index;
       const stage = viewer.querySelector('.mfgx-viewer-stage');
+      stage.querySelector('video')?.pause();
       stage.replaceChildren();
       let media;
       if (rec.type === 'video' || rec.type === 'gif') {
@@ -1521,20 +1429,32 @@
       media.className = 'mfgx-viewer-media';
       media.dataset.scale = '1'; media.dataset.rotate = '0'; media.dataset.flip = '1';
       stage.appendChild(media);
-      viewer.querySelector('.mfgx-viewer-count').textContent = `${index + 1} / ${Math.max(1, list.length)}`;
       viewer.querySelector('.mfgx-viewer-title').textContent = `${rec.type?.toUpperCase?.() || 'MEDIA'} · ${X?.qualityLabel?.(rec) || ''}`;
       viewer.querySelector('[data-vaction="gif"]').hidden = !X?.gifConvertible?.(rec);
     }
-    viewer.__render = renderViewer;
+  }
+
+  function updateViewerGallery(list, index) {
+    viewer.__list = list;
+    viewer.__index = index;
+    viewer.querySelector('.mfgx-viewer-count').textContent = `${index + 1} / ${list.length}`;
+    viewer.querySelector('[data-vaction="prev"]').setAttribute('aria-disabled', String(index <= 0));
+    viewer.querySelector('[data-vaction="next"]').setAttribute('aria-disabled', String(index >= list.length - 1));
   }
 
   function createViewer() {
     const root = document.createElement('div');
     root.className = 'mfgx-viewer';
+    root.setAttribute('role', 'dialog');
+    root.setAttribute('aria-label', 'MediaForge media viewer');
     root.hidden = true;
     const chromeBar = document.createElement('div'); chromeBar.className = 'mfgx-viewer-chrome';
     const title = document.createElement('div'); title.className = 'mfgx-viewer-title';
     const count = document.createElement('div'); count.className = 'mfgx-viewer-count';
+    const status = document.createElement('div'); status.className = 'mfgx-viewer-status';
+    status.setAttribute('role', 'status');
+    const info = document.createElement('div'); info.className = 'mfgx-viewer-info';
+    info.append(title, status);
     const tools = document.createElement('div'); tools.className = 'mfgx-viewer-tools';
     const defs = [['prev','Previous'],['next','Next'],['fit','Fit'],['one','1:1'],['rotate','Rotate'],['flip','Flip'],['download','Download'],['gif','GIF'],['close','Close']];
     for (const [name, label] of defs) {
@@ -1542,14 +1462,14 @@
       b.innerHTML = name === 'gif' ? '<span class="mfgx-gif-label">GIF</span>' : iconSvg(name);
       tools.appendChild(b);
     }
-    chromeBar.append(title, count, tools);
+    chromeBar.append(info, count, tools);
     const stage = document.createElement('div'); stage.className = 'mfgx-viewer-stage';
     root.append(chromeBar, stage);
     document.documentElement.appendChild(root);
 
     root.addEventListener('click', async (e) => {
       const b = e.target.closest('button[data-vaction]');
-      if (!b) return;
+      if (!b || b.getAttribute('aria-disabled') === 'true') return;
       const action = b.dataset.vaction;
       const media = root.querySelector('.mfgx-viewer-media');
       const rec = root.__record;
@@ -1584,17 +1504,27 @@
   }
 
   function closeViewer() {
-    if (!viewer) return;
+    if (!viewerSession) return;
+    const {returnFocus} = viewerSession;
+    viewerSession = null;
     viewer.hidden = true; viewer.dataset.open = '0';
     viewer.querySelector('video')?.pause?.();
+    viewer.querySelector('.mfgx-viewer-stage').replaceChildren();
+    viewer.__list = [];
+    viewer.__render = viewer.__record = null;
     document.documentElement.classList.remove('mfgx-viewing');
+    if (returnFocus?.isConnected) returnFocus.focus?.({preventScroll:true});
   }
 
   document.addEventListener('keydown', (e) => {
     if (!viewer || viewer.hidden) return;
-    if (e.key === 'Escape') closeViewer();
-    if (e.key === 'ArrowRight') viewer.__render(viewer.__list, viewer.__index + 1);
-    if (e.key === 'ArrowLeft') viewer.__render(viewer.__list, viewer.__index - 1);
+    if (e.key === 'Escape') { e.preventDefault(); closeViewer(); return; }
+    if (!viewer.contains(e.target) || e.target instanceof HTMLMediaElement || e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    if (!step) return;
+    const index = viewer.__index + step;
+    e.preventDefault();
+    if (index >= 0 && index < viewer.__list.length) viewer.__render(viewer.__list,index);
   }, true);
 
   // ---- Toast -------------------------------------------------------------
