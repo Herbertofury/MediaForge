@@ -319,7 +319,7 @@ function createMediaCard(rec) {
   if(rec.nonDownloadable){
     const explanation=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';
     dl.disabled=!canStream;
-    dl.title=canStream?'Save supported clear HLS without re-encoding. Keep the sidebar open.':explanation;
+    dl.title=canStream?'Save supported clear streams without re-encoding. Keep the sidebar open.':explanation;
     save.disabled=!canStream;
     save.title=canStream?'Choose where to save this MP4. Keep the sidebar open.':explanation;
   }
@@ -387,8 +387,8 @@ const streamReceipt=$('#streamReceipt'), streamStatus=$('#streamStatus'), stopSt
 let activeStream=null;
 
 function canSaveStream(rec,page=pageState?.page?.url){
-  if(rec.adaptiveKind!=='HLS' || !page || !globalThis.MediaForgeClearHls) return false;
-  try { globalThis.MediaForgeClearHls.source(rec.url,page); return true; } catch (_) { return false; }
+  if(!['HLS','DASH'].includes(rec.adaptiveKind) || !page || !globalThis.MediaForgeClearHls) return false;
+  try { globalThis.MediaForgeClearHls.source(rec.url,page,rec.adaptiveKind); return true; } catch (_) { return false; }
 }
 function streamMessage(text,cancellable){
   if(!streamReceipt)return;
@@ -438,9 +438,16 @@ async function saveStream(rec,requestSaveAs=false){
   let temporaryUrl, handedOff=false;
   try{
     if(!await samePage())throw new Error('The source tab changed. Open it and try again.');
-    streamMessage('Checking the clear HLS playlist.',true);
+    const format=rec.adaptiveKind;
+    streamMessage('Checking the clear '+format+' playlist.',true);
     return await globalThis.MediaForgeClearHls.withSave(rec.url,page,{
       signal:controller.signal,
+      format,
+      planDash:format==='DASH'?async manifest=>{
+        const planner=await import(chrome.runtime.getURL('vendor/dash-plan/mediaforge_dash_browser_plan.mjs'));
+        await planner.default();
+        return JSON.parse(planner.plan_clear_dash(manifest));
+      }:undefined,
       stagedMux:(plan,signal)=>{
         streamMessage('Combining the original video and audio using temporary browser storage.',true);
         return globalThis.MediaForgeStreamMux.muxStaged(plan,signal);

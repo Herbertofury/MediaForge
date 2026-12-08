@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.39
+
+- Save supported clear same-origin DASH streams as MP4 without re-encoding the original H.264 video or AAC audio. This first browser route supports static single-period presentations with explicit segment timelines and one unambiguous audio track. Protected, external, dynamic, and incomplete presentations still refuse without saving.
+
 ## 0.5.38
 
 - Preserve supported clear in-band PQ and HLG HDR without changing the video, audio or color metadata. MediaForge labels HDR only when the original MP4 agrees with the playlist, and does not guess between same-size, same-frame-rate variants with different ranges. Protected content and HDR split tracks remain unsupported.
