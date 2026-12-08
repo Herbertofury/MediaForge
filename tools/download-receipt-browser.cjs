@@ -50,10 +50,23 @@ const {chromium}=require('playwright');
   await panel.getByText('View download issues').click();
   await panel.getByText(/never\.mp4: user canceled/).waitFor({timeout:12000});
   assert.doesNotMatch(await row.innerText(),/2 saved/);
+  // Simulate the exact session snapshot left before the worker received its
+  // next browser ID. Use the real saved file and verify no new download starts.
+  await panel.evaluate(async id=>chrome.storage.session.set({
+    mfgxDownloadBatchLast:{phase:'queueing',journal:1,settled:1,attempting:true,planned:3,
+      skipped:0,pageLocal:0,duplicate:0,failedToStart:0,items:[]},
+    mfgxDownloadBatchLastChunk0:[{id,name:'saved.mp4',state:'pending'}]
+  }),saved.id);
+  await panel.reload();
+  await panel.waitForFunction(pattern=>new RegExp(pattern).test(document.querySelector('#downloadReceiptMessage').textContent),
+    '1 saved.*1 start unconfirmed.*1 not attempted',{timeout:12000});
+  const retained=await panel.evaluate(async()=>Object.keys(await chrome.storage.session.get(null)));
+  assert.ok(!retained.includes('mfgxDownloadBatchLastChunk0'));
+  assert.equal(await panel.evaluate(async()=> (await chrome.downloads.search({})).length),2);
   await panel.getByRole('button',{name:'Dismiss',exact:true}).click();
   await panel.reload();
   await panel.locator('#downloadReceipt').waitFor({state:'hidden',timeout:12000});
-  console.log(JSON.stringify({savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,duplicatesSkipped:1,dismissed:true}));
+  console.log(JSON.stringify({savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,recoveredInterruptedQueue:true,duplicatesSkipped:1,dismissed:true}));
  }finally{
   held?.destroy();
   await context?.close();
