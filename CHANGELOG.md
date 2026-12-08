@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.66
+
+- Find actual social-card media without listing image descriptions, dimensions or MIME types as downloadable files.
+
 ## 0.5.65
 
 - Save the exact X photo under the pointer. Avatars and photos missing from post metadata no longer download a neighboring attachment.

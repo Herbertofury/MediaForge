@@ -7,7 +7,19 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const body = '<title>Responsive source fixture</title><base href="/files/"><a href="landscape.svg"><picture>' +
+const body = '<title>Responsive source fixture</title><base href="/files/">' +
+  '<meta property="og:image" content="/files/og-cover.svg">' +
+  '<meta property="og:image:secure_url" content="/files/og-alternate.svg">' +
+  '<meta property="og:image:width" content="1200">' +
+  '<meta property="og:image:alt" content="caption-that-is-not-a-url">' +
+  '<meta property="og:video:type" content="video/mp4">' +
+  '<meta property="og:video:url" content="/files/og-video.mp4">' +
+  '<meta name="twitter:image" content="/files/card.svg">' +
+  '<meta name="twitter:image:alt" content="card-alt-that-is-not-a-url">' +
+  '<meta name="twitter:player:width" content="960">' +
+  '<meta name="twitter:player:stream" content="/files/card-video.mp4">' +
+  '<meta name="twitter:player:stream:content_type" content="video/not-a-file">' +
+  '<a href="landscape.svg"><picture>' +
   '<source media="(min-width: 700px)" sizes="250px" srcset="landscape.svg 480w, landscape,best.svg?token=a,b 1800w">' +
   '<source media="(max-width: 699px)" sizes="250px" srcset="portrait.svg 480w, portrait,best.svg 3500w">' +
   '<img id="hero" src="fallback.svg" srcset="fallback.svg 1x, unrelated-fallback.svg 20x" ' +
@@ -58,6 +70,10 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
         return chrome.tabs.sendMessage(tab.id, { type: 'mfgx:getPageState', force: true }, { frameId: 0 });
       }, url);
       assert.equal(snapshot.ok, true, snapshot.error);
+      const metadata=new Set(snapshot.records.filter(row=>row.source==='metadata').map(row=>new URL(row.url).pathname));
+      assert.deepEqual([...metadata].sort(),
+        ['/files/card-video.mp4','/files/card.svg','/files/og-alternate.svg','/files/og-cover.svg','/files/og-video.mp4'].sort(),
+        'metadata properties must describe actual media URLs, never dimensions, MIME types or captions');
       const want = origin + '/files/' + fixture.selected;
       const hero = snapshot.records.filter(row => row.alt === 'Hero');
       assert.equal(hero.length, 1);
