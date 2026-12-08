@@ -203,3 +203,5 @@ footer { display:flex; justify-content:center; align-items:center; gap:6px; marg
 .download-receipt summary { margin-top: .25rem; cursor: pointer; }
 .download-receipt ul { padding-inline-start: 1.2rem; margin-block: .35rem; }
 .download-receipt button { flex-shrink: 0; }
+
+#quickCreator[hidden]{display:none}

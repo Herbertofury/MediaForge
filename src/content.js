@@ -140,7 +140,12 @@
     for (const a of links) {
       if (a.querySelector('time')) {
         const p = parseStatusHref(a.getAttribute('href'));
-        if (p) return p;
+        if (p) {
+          const author=a.closest('[data-testid="User-Name"]');
+          const nestedLink=a.parentElement?.closest('[role="link"]');
+          return {...p,mountedAuthor:Boolean(author && article.contains(author) &&
+            (!nestedLink || !article.contains(nestedLink)))};
+        }
       }
     }
     for (const a of links) {
@@ -156,7 +161,11 @@
     if (!id) return [];
     const bucket = xByTweet.get(id.tweetId);
     const records = [...(bucket?.values()||[])].map(r=>({...r,
-      handle:r.xAuthorAmbiguous||r.xForeignPostId?'x':r.xAuthor||id.handle}));
+      handle:r.xAuthorAmbiguous||r.xForeignPostId?'x':r.xAuthor||id.handle,
+      ...(window.top===window && id.mountedAuthor && !r.xAuthorAmbiguous && !r.xForeignPostId &&
+           r.xAuthor?.toLowerCase()===id.handle.toLowerCase() ?
+          {xObservedPost:{id:id.tweetId,author:id.handle}} : {})
+    }));
     // Only a direct rendition actually shown by a video in this same post.
     // A blob/MSE player or a poster alone is not a downloadable video URL.
     for(const video of article.querySelectorAll('video')){

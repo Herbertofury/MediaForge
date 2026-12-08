@@ -153,9 +153,12 @@ function prepareRecord(rec) {
   return rec;
 }
 
+function creatorOwner() { return globalThis.MediaForgeX?.creatorMediaHandle(pageState?.page?.url) || null; }
+function creatorVideo(record,owner) { return Boolean(globalThis.MediaForgeX?.confirmedCreatorVideo(record,owner)); }
 function readFilterState() {
   return {
     quick: quickMode,
+    creator: quickMode==='creator' ? creatorOwner() : null,
     type: $('#typeFilter').value,
     sizeMode: $('#sizeFilter').value,
     dimensionMode: $('#dimensionFilter').value,
@@ -167,7 +170,9 @@ function readFilterState() {
 }
 
 function passesFilters(rec, filters) {
-  if (Classifier?.quickFilterPass && !Classifier.quickFilterPass(rec, filters.quick)) return false;
+  if (filters.quick==='creator') {
+    if (!creatorVideo(rec,filters.creator)) return false;
+  } else if (Classifier?.quickFilterPass && !Classifier.quickFilterPass(rec,filters.quick)) return false;
   const type=filters.type;
   if (type !== 'all') {
     if (type === 'images' ? !isImage(rec) : rec.type !== type) return false;
@@ -230,13 +235,43 @@ function sortRecords(items) {
   return withIndex.map(x=>x.r);
 }
 
-function currentSelection() { const out=[]; for(const id of selected){const rec=recordById.get(id);if(rec)out.push(rec);} return out; }
+function currentSelection() {
+  const out=[], scoped=quickMode==='creator', owner=scoped ? creatorOwner() : null;
+  for (const id of selected) {
+    const rec=recordById.get(id);
+    if (rec && (!scoped || creatorVideo(rec,owner))) out.push(rec);
+  }
+  return out;
+}
+async function selectionForAction() {
+  if (quickMode!=='creator') return currentSelection();
+  const owner=creatorOwner(), tabId=activeTabId, generation=loadGeneration;
+  try {
+    const [tab]=await chrome.tabs.query({active:true,currentWindow:true});
+    if (owner && quickMode==='creator' && tab?.id===tabId && tabId===activeTabId && generation===loadGeneration &&
+        owner===creatorOwner() && owner===globalThis.MediaForgeX?.creatorMediaHandle(tab?.url)) return currentSelection();
+  } catch (_) {}
+  setPill('CREATOR PAGE CHANGED','error');
+  return [];
+}
 function visibleSelectionCount() { let n=0; for(const r of visibleRecords) if(selected.has(recordId(r))) n++; return n; }
 function updateQuickCounts() {
   const all=records.length;
   const smart=Classifier?.quickFilterPass ? records.reduce((n,r)=>n+(Classifier.quickFilterPass(r,'smart')?1:0),0) : all;
   const a=$('#quickAllCount'), b=$('#quickSmartCount'); if(a)a.textContent=String(all); if(b)b.textContent=String(smart);
-  for(const btn of document.querySelectorAll('[data-quick]')) btn.classList.toggle('active',btn.dataset.quick===quickMode);
+  const owner=creatorOwner(), creator=$('#quickCreator');
+  if (creator) {
+    creator.hidden=!owner;
+    if (owner) {
+      $('#creatorQuickLabel').textContent='@'+owner+' videos';
+      $('#creatorQuickCount').textContent=String(records.reduce((n,r)=>n+Number(creatorVideo(r,owner)),0));
+    }
+  }
+  for(const btn of document.querySelectorAll('[data-quick]')) {
+    const active=btn.dataset.quick===quickMode;
+    btn.classList.toggle('active',active);
+    btn.setAttribute('aria-pressed',String(active));
+  }
 }
 function setPill(text, kind='') { pill.textContent=text; pill.className=`pill${kind?` ${kind}`:''}`; }
 
@@ -415,7 +450,8 @@ $('#dismissDownloadReceipt')?.addEventListener('click',async()=>{
 });
 
 $('#downloadSelected').addEventListener('click',async()=>{
-  const chosen=currentSelection(); if(!chosen.length||startingDownloadBatch)return;
+  if(startingDownloadBatch)return;
+  const chosen=await selectionForAction(); if(!chosen.length||startingDownloadBatch)return;
   const btn=$('#downloadSelected'), tabId=activeTabId;
   startingDownloadBatch=true; btn.classList.add('busy'); syncSelectionUi();
   const regular=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
@@ -433,16 +469,16 @@ $('#downloadSelected').addEventListener('click',async()=>{
 });
 
 $('#zipSelected').addEventListener('click',async()=>{
-  const chosen=currentSelection();if(!chosen.length)return;
+  const chosen=await selectionForAction();if(!chosen.length)return;
   const eligible=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
   if(!eligible.length){setPill('ZIP NEEDS DIRECT URLs','error');return;}
   const b=$('#zipSelected');b.classList.add('busy');
   const r=await sendRuntime({type:'mfgx:queueZip',records:eligible,options:{pageTitle:pageState?.page?.title||'page-media'}});
   b.classList.remove('busy');setPill(r?.ok?`ZIP ${eligible.length} QUEUED`:'ZIP ERROR',r?.ok?'success':'error');
 });
-$('#copySelected').addEventListener('click',async()=>{const urls=currentSelection().map(r=>r.url);if(!urls.length)return;try{await navigator.clipboard.writeText(urls.join('\n'));setPill(`${urls.length} URLS COPIED`,'success');}catch(_){setPill('COPY ERROR','error');}});
+$('#copySelected').addEventListener('click',async()=>{const urls=(await selectionForAction()).map(r=>r.url);if(!urls.length)return;try{await navigator.clipboard.writeText(urls.join('\n'));setPill(`${urls.length} URLS COPIED`,'success');}catch(_){setPill('COPY ERROR','error');}});
 $('#exportManifest').addEventListener('click',async()=>{
-  const chosen=currentSelection();if(!chosen.length)return;
+  const chosen=await selectionForAction();if(!chosen.length)return;
   const payload={exportedAt:new Date().toISOString(),page:pageState?.page||null,count:chosen.length,records:chosen.map(({_id,...r})=>r)};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);
   const host=(pageState?.page?.hostname||'page').replace(/[^a-z0-9._-]+/gi,'_');
@@ -501,6 +537,8 @@ function mergeStateIntoPanel(state, tab, phase = 'deep') {
   pageState = state;
   const newKey = state.page?.url || tab?.url || String(activeTabId);
   const pageChanged = currentPageKey !== newKey;
+  const resetCreator=pageChanged && quickMode==='creator';
+  if (resetCreator) quickMode='smart';
   currentPageKey = newKey;
 
   const merged = new Map(phase === 'deep' ? oldByKey : []);
@@ -532,13 +570,13 @@ function mergeStateIntoPanel(state, tab, phase = 'deep') {
   recordById = new Map(records.map((r) => [recordId(r), r]));
 
   if (pageChanged) {
-    selected = new Set(records.filter((r) => (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable).map(recordId));
+    selected = resetCreator ? new Set() : new Set(records.filter((r) => (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable).map(recordId));
   } else {
     const valid = new Set(records.map(recordId));
     selected = new Set([...selected].filter((id) => valid.has(id)));
     for (const r of records) {
       const key = `${r.type}|${r.url}`;
-      if (!oldByKey.has(key) && (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable) selected.add(recordId(r));
+      if (quickMode!=='creator' && !oldByKey.has(key) && (!Classifier?.quickFilterPass || Classifier.quickFilterPass(r, 'smart')) && !r.nonDownloadable) selected.add(recordId(r));
     }
   }
 
@@ -558,7 +596,7 @@ async function loadPage() {
   const tab = tabs[0];
   activeTabId = tab?.id ?? null;
   if (!activeTabId) {
-    titleEl.textContent = 'No active tab'; metaEl.textContent = ''; records = []; recordById = new Map(); selected.clear(); render(); setPill('IDLE'); return;
+    titleEl.textContent = 'No active tab'; metaEl.textContent = ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('IDLE'); return;
   }
 
   // Instant lane: ask only the top-frame content script for semantic/visible
@@ -577,7 +615,7 @@ async function loadPage() {
   if (gen !== loadGeneration) return;
   if (!state?.ok) {
     if (fast?.ok) { setPill('INSTANT ONLY', 'error'); return; }
-    titleEl.textContent = tab.title || 'Unsupported page'; metaEl.textContent = tab.url || ''; records = []; recordById = new Map(); selected.clear(); render(); setPill('NO ACCESS', 'error'); return;
+    titleEl.textContent = tab.title || 'Unsupported page'; metaEl.textContent = tab.url || ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('NO ACCESS', 'error'); return;
   }
 
   mergeStateIntoPanel(state, tab, 'deep');
@@ -597,7 +635,13 @@ function schedulePageLoad(delay=100){
 
 $('#refresh').addEventListener('click',async()=>{if(activeTabId)await sendTab(activeTabId,{type:'mfgx:rescan'});await loadPage();});
 $('#clearSearch').addEventListener('click',()=>{$('#searchInput').value='';requestRender();$('#searchInput').focus();});
-$('#quickFilters')?.addEventListener('click',(event)=>{const btn=event.target.closest('[data-quick]');if(!btn)return;quickMode=btn.dataset.quick||'all';requestRender();});
+$('#quickFilters')?.addEventListener('click',(event)=>{
+  const btn=event.target.closest('[data-quick]');if(!btn)return;
+  const next=btn.dataset.quick||'all';
+  if (next==='creator' && !creatorOwner())return;
+  if (next!==quickMode && (next==='creator'||quickMode==='creator')) selected.clear();
+  quickMode=next;requestRender();
+});
 let searchTimer=0;
 $('#searchInput')?.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(requestRender,55);});
 for(const id of ['typeFilter','sizeFilter','dimensionFilter','minWidth','maxWidth','minHeight','maxHeight','minMB','maxMB','sameHostOnly','hideUnknown']) $("#"+id)?.addEventListener('input',requestRender);

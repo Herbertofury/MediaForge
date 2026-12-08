@@ -26,7 +26,7 @@ const {chromium}=require('playwright');
   await context.route('**/*',route=>{
    const url=route.request().url();
    if(url===home) return route.fulfill({contentType:'text/html',body:
-    '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></article></main>'});
+    '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><div data-testid="User-Name"><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></div></article></main>'});
    const key=new URL(url).pathname.split('/').at(-1);
    if(url.startsWith('https://x.com/i/api/graphql/fixture/') && Object.hasOwn(feed,key))return route.fulfill({json:feed[key]});
    return route.abort();
@@ -53,6 +53,8 @@ const {chromium}=require('playwright');
   const ownRow=rows.find(r=>r.url.includes('/120001/')), sharedRow=rows.find(r=>r.url.includes('/120002/'));
   assert.equal(ownRow.handle,'ClipOwner');
   assert.equal(ownRow.tweetId,own);
+  assert.deepEqual(ownRow.xObservedPost,{id:own,author:'ClipOwner'});
+  assert.equal(sharedRow.xObservedPost,undefined);
   assert.equal(ownRow.contentPriority,1500,'the real post link, not the external lookalike, binds the visible article');
   assert.equal(ownRow.variants.length,2);
   assert.equal(sharedRow.xAuthor,null);
