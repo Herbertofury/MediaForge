@@ -118,3 +118,94 @@ document.getElementById('inspect-form').addEventListener('submit', event => {
   result.hidden = !fieldsList.childElementCount && !warnings.length;
   status.focus();
 });
+import { MAX_RULE_FILE_BYTES } from './src/workshop/pagetual-rule-review.mjs';
+
+const ruleForm = document.getElementById('rule-form');
+const ruleFile = document.getElementById('rule-file');
+const ruleFilter = document.getElementById('rule-filter');
+const ruleStatus = document.getElementById('rule-status');
+const ruleView = document.getElementById('rule-results');
+const ruleRows = document.getElementById('rule-rows');
+const rulePage = document.getElementById('rule-page');
+const rulePrev = document.getElementById('rule-prev');
+const ruleNext = document.getElementById('rule-next');
+const RULE_PAGE_SIZE = 24;
+const ruleLabels = {candidate:'Data shape only',original:'Declares script hooks',review:'Needs review',invalid:'Invalid shape'};
+const ruleErrors = {
+  'too-large':'Choose a JSON file of 512 KiB or less.',
+  'invalid-json':'This file is not valid JSON.',
+  'expected-list':'Expected a JSON list of rule records.',
+  'too-many':'Review up to 1,000 rules at a time.',
+  'review-failed':'This browser could not complete the private review.'
+};
+let ruleWorker, ruleTimer, ruleVersion = 0, currentRuleReport, ruleOffset = 0;
+
+function resetRuleReview() {
+  ruleVersion++;
+  ruleWorker?.terminate();
+  clearTimeout(ruleTimer);
+  ruleWorker = currentRuleReport = undefined;
+  ruleOffset = 0;
+  ruleRows.replaceChildren();
+  ruleFilter.value = 'all';
+  ruleView.hidden = true;
+  ruleStatus.textContent = '';
+}
+function drawRuleResults() {
+  if (!currentRuleReport) return;
+  const selection = ruleFilter.value;
+  const rows = selection === 'all' ? currentRuleReport.rows : currentRuleReport.rows.filter(row => row.state === selection);
+  const visible = rows.slice(ruleOffset, ruleOffset+RULE_PAGE_SIZE);
+  ruleRows.replaceChildren(...visible.map(row => {
+    const extras = row.fields?.length ? ': '+row.fields.join(', ') : '';
+    const item = element('li',(row.name || 'Unnamed rule '+(row.index+1))+' — '+ruleLabels[row.state]+extras);
+    item.value = row.index+1;
+    return item;
+  }));
+  rulePage.textContent = rows.length ? (ruleOffset+1)+'–'+(ruleOffset+visible.length)+' of '+rows.length : 'No matching rules';
+  rulePrev.disabled = ruleOffset === 0;
+  ruleNext.disabled = ruleOffset+visible.length >= rows.length;
+}
+ruleFile.addEventListener('change',resetRuleReview);
+ruleFilter.addEventListener('change',() => {ruleOffset=0;drawRuleResults();});
+rulePrev.addEventListener('click',() => {ruleOffset=Math.max(0,ruleOffset-RULE_PAGE_SIZE);drawRuleResults();});
+ruleNext.addEventListener('click',() => {ruleOffset+=RULE_PAGE_SIZE;drawRuleResults();});
+ruleForm.addEventListener('submit',async event => {
+  event.preventDefault();
+  resetRuleReview();
+  const file = ruleFile.files[0], version = ruleVersion;
+  if (!file || file.size > MAX_RULE_FILE_BYTES) {
+    ruleStatus.textContent = ruleErrors['too-large'];
+    return;
+  }
+  ruleStatus.textContent = 'Reviewing locally…';
+  function finish(report) {
+    if (version !== ruleVersion) return;
+    ruleWorker?.terminate();
+    clearTimeout(ruleTimer);
+    ruleWorker = undefined;
+    if (report.status !== 'reviewed') {
+      ruleStatus.textContent = ruleErrors[report.status] || ruleErrors['review-failed'];
+    } else {
+      currentRuleReport = report;
+      ruleStatus.textContent = Object.entries(report.counts).map(([key,count]) => ruleLabels[key]+': '+count).join(' · ');
+      drawRuleResults();
+      ruleView.hidden = false;
+    }
+    ruleStatus.focus();
+  }
+  try {
+    const bytes = await file.arrayBuffer();
+    if (version !== ruleVersion) return;
+    let input;
+    try { input = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
+    catch { finish({status:'invalid-json'}); return; }
+    ruleWorker = new Worker(new URL('./src/workshop/pagetual-review-worker.mjs',import.meta.url),{type:'module'});
+    ruleWorker.addEventListener('message', ({data}) => finish(data), {once:true});
+    ruleWorker.addEventListener('error', () => finish({status:'review-failed'}), {once:true});
+    ruleTimer = setTimeout(() => finish({status:'review-failed'}),5000);
+    ruleWorker.postMessage(input);
+  } catch {
+    finish({status:'review-failed'});
+  }
+});
