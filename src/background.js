@@ -427,12 +427,53 @@ async function probeMedia(rawUrl) {
   finally { metaInflight.delete(url); }
 }
 
+const DIMENSION_PREFIX_MAX = 32 * 1024;
+const dimensionCache = new Map(), dimensionInflight = new Map();
+async function probeRasterPrefix(url) {
+  if(!/^https?:\/\//i.test(url))return null;
+  const cached=dimensionCache.get(url);
+  if(cached&&Date.now()<cached.until)return cached.value;
+  if(dimensionInflight.has(url))return dimensionInflight.get(url);
+  const work=(async()=>{
+    let value=null, response, reader;
+    try{
+      response=await fetch(url,{method:'GET',signal:AbortSignal.timeout(7000),
+        headers:{Range:'bytes=0-'+(DIMENSION_PREFIX_MAX-1)},credentials:'include',cache:'no-store',redirect:'follow'});
+      const match=/^bytes 0-(\d+)\/(\d+)$/i.exec(response.headers.get('content-range')||'');
+      const length=Number(match?.[1])+1, total=Number(match?.[2]);
+      const encoding=response.headers.get('content-encoding');
+      const declaredLength=response.headers.get('content-length');
+      if(response.status===206&&match&&length>=10&&length<=DIMENSION_PREFIX_MAX&&Number.isSafeInteger(total)&&total>=length&&
+          (!encoding||encoding.toLowerCase()==='identity')&&(!declaredLength||Number(declaredLength)===length)&&response.body){
+        reader=response.body.getReader();
+        const header=new Uint8Array(length);
+        let offset=0;
+        while(offset<length){
+          const part=await reader.read();
+          if(part.done||!part.value?.length||part.value.length>length-offset)break;
+          header.set(part.value,offset);
+          offset+=part.value.length;
+          if((value=sourceClassifier?.rasterDimensions(header.subarray(0,offset))||null))break;
+        }
+      }
+    }catch(_){}
+    finally { try{if(reader)await reader.cancel();else await response?.body?.cancel();}catch(_){} }
+    dimensionCache.delete(url);
+    dimensionCache.set(url,{value,until:Date.now()+(value?META_CACHE_TTL:TRANSPORT_ERROR_TTL)});
+    while(dimensionCache.size>META_CACHE_MAX)dimensionCache.delete(dimensionCache.keys().next().value);
+    return value;
+  })();
+  dimensionInflight.set(url,work);
+  try{return await work;}finally{dimensionInflight.delete(url);}
+}
+
 async function probeBatch(records, concurrency = 6) {
   const items = Array.isArray(records) ? records : [];
   const unique = [];
-  const seen = new Set();
+  const seen = new Set(), requestDimensions = new Set();
   for (const item of items) {
     const url = typeof item === 'string' ? item : item?.url;
+    if(url&&item?.probeDimensions===true)requestDimensions.add(url);
     if (!url || seen.has(url)) continue;
     seen.add(url);
     unique.push(url);
@@ -443,7 +484,10 @@ async function probeBatch(records, concurrency = 6) {
     let local = 0;
     while (cursor < unique.length) {
       const i = cursor++;
-      out[i] = await probeMedia(unique[i]);
+      const url=unique[i];
+      const meta=await probeMedia(url);
+      const dimensions=requestDimensions.has(url)?await probeRasterPrefix(url):null;
+      out[i]=dimensions?{...meta,...dimensions}:meta;
       if (++local % 4 === 0) await workerYield();
     }
   }
@@ -469,7 +513,7 @@ function mergeRecord(oldRec, nextRec) {
   merged.sizeBytes = Number(nextRec.sizeBytes) || Number(oldRec.sizeBytes) || null;
   merged.position = Math.min(Number(oldRec.position) || Number.MAX_SAFE_INTEGER, Number(nextRec.position) || Number.MAX_SAFE_INTEGER);
   if (merged.position === Number.MAX_SAFE_INTEGER) merged.position = 0;
-  merged.thumb = nextRec.thumb || oldRec.thumb || '';
+  merged.thumb = sourceClassifier?.preferThumbnail(nextRec.url,nextRec.thumb,oldRec.thumb) || nextRec.thumb || oldRec.thumb || '';
   merged.title = nextRec.title || oldRec.title || '';
   const sources = new Set([...(oldRec.sources || []), ...(nextRec.sources || []), oldRec.source, nextRec.source].filter(Boolean));
   merged.sources = [...sources];
@@ -789,6 +833,7 @@ if (typeof module === 'object' && module.exports) {
     dataUrlMeta,
     parseRemoteMeta,
     probeMedia,
+    probeRasterPrefix,
     queueGif,
     settleGif,
     closedGif,

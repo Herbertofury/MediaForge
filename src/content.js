@@ -695,7 +695,7 @@
         width: Math.max(Number(old.width) || 0, Number(rec.width) || 0) || 0,
         height: Math.max(Number(old.height) || 0, Number(rec.height) || 0) || 0,
         position: Math.min(Number(old.position) || rec.position, Number(rec.position) || old.position),
-        thumb: old.thumb || rec.thumb || '',
+        thumb: Source?.preferThumbnail(rec.url,old.thumb,rec.thumb) || old.thumb || rec.thumb || '',
         title: old.title || rec.title || '',
         sources: [...sources],
         source: old.source || rec.source
@@ -874,6 +874,7 @@
       map.set(key, {
         ...old,
         ...rec,
+        thumb: Source?.preferThumbnail(rec.url,old.thumb,rec.thumb) || old.thumb || rec.thumb || '',
         width: Math.max(Number(old.width) || 0, Number(rec.width) || 0) || 0,
         height: Math.max(Number(old.height) || 0, Number(rec.height) || 0) || 0,
         contentPriority: Math.max(Number(old.contentPriority) || 0, Number(rec.contentPriority) || 0),
@@ -966,7 +967,7 @@
         width: Math.max(Number(old.width) || 0, Number(rec.width) || 0) || 0,
         height: Math.max(Number(old.height) || 0, Number(rec.height) || 0) || 0,
         position: Math.min(Number(old.position) || rec.position, Number(rec.position) || old.position),
-        thumb: old.thumb || rec.thumb || '',
+        thumb: Source?.preferThumbnail(rec.url,old.thumb,rec.thumb) || old.thumb || rec.thumb || '',
         title: old.title || rec.title || '',
         sources: [...sources],
         source: old.source || rec.source

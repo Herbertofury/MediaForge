@@ -694,10 +694,12 @@ function updateProgress(done,total,label='Reading file sizes…') {
   metadataLabel.textContent=label;metadataNumbers.textContent=`${done} / ${total}`;metadataFill.style.width=`${total?Math.min(100,done/total*100):0}%`;
 }
 function needsImageDimensions(rec){
-  return isImage(rec)&&!isVerifiedUpload(rec)&&(!Number(rec.width)||!Number(rec.height));
+  if(!isImage(rec)||isVerifiedUpload(rec)||(Number(rec.width)&&Number(rec.height)))return false;
+  return /^data:/i.test(rec.url||'')||(/^https?:/i.test(rec.url||'')&&
+    /^(?:image\/)?(?:jpe?g|png|apng|gif|webp)$/i.test(rec.mime||rec.ext||''));
 }
 function loadImageDimensions(rec,timeout=7000) {
-  if(!needsImageDimensions(rec)||!/^https?:|^data:/i.test(rec.url||''))return Promise.resolve(null);
+  if(!needsImageDimensions(rec)||!/^data:/i.test(rec.url||''))return Promise.resolve(null);
   return new Promise((resolve)=>{
     const img=new Image();let done=false;const finish=(v)=>{if(done)return;done=true;clearTimeout(timer);img.onload=img.onerror=null;resolve(v);};
     const timer=setTimeout(()=>finish(null),timeout);img.onload=()=>finish({width:img.naturalWidth||0,height:img.naturalHeight||0});img.onerror=()=>finish(null);img.referrerPolicy='no-referrer';img.decoding='async';img.src=rec.url;
@@ -723,15 +725,15 @@ async function probeAllMetadata(source,gen) {
   for(let i=0;i<candidates.length;i+=32){
     if(gen!==probeGeneration)return;
     const chunk=candidates.slice(i,i+32);
-    const dimCandidates=chunk.map((rec,index)=>({rec,index})).filter(x=>needsImageDimensions(x.rec));
+    const dimCandidates=chunk.map((rec,index)=>({rec,index})).filter(x=>needsImageDimensions(x.rec)&&/^data:/i.test(x.rec.url));
     const [sizeResult,dimPairs]=await Promise.all([
-      sendRuntime({type:'mfgx:probeMediaBatch',records:chunk,concurrency:networkConcurrency}),
+      sendRuntime({type:'mfgx:probeMediaBatch',records:chunk.map(rec=>({url:rec.url,probeDimensions:needsImageDimensions(rec)&&/^https?:/i.test(rec.url)})),concurrency:networkConcurrency}),
       mapLimit(dimCandidates,dimensionConcurrency,async(x)=>({index:x.index,value:await loadImageDimensions(x.rec)}))
     ]);
     if(gen!==probeGeneration)return;
     const metaByUrl=new Map((sizeResult?.items||[]).map(x=>[x.url,x]));
     const dimByIndex=new Map(dimPairs.filter(x=>x?.value).map(x=>[x.index,x.value]));
-    chunk.forEach((rec,index)=>{const m=metaByUrl.get(rec.url);if(m){if(m.sizeBytes)rec.sizeBytes=m.sizeBytes;if(m.mime)rec.mime=m.mime;}const d=dimByIndex.get(index);if(d){rec.width=rec.width||d.width;rec.height=rec.height||d.height;}prepareRecord(rec);});
+    chunk.forEach((rec,index)=>{const m=metaByUrl.get(rec.url);if(m){if(m.sizeBytes)rec.sizeBytes=m.sizeBytes;if(m.mime)rec.mime=m.mime;}const d=dimByIndex.get(index)||(m?.width&&m?.height?m:null);if(d?.width&&d?.height){rec.width=d.width;rec.height=d.height;}prepareRecord(rec);});
     done+=chunk.length;updateProgress(done,candidates.length,'Reading sizes + dimensions…');requestRender();
     await cooperativeYield();
   }
@@ -755,6 +757,7 @@ function mergeStateIntoPanel(state, tab, phase = 'deep') {
     const rec = {
       ...old,
       ...raw,
+      thumb: Classifier?.preferThumbnail(raw.url,raw.thumb,old.thumb) || raw.thumb || old.thumb || '',
       sizeBytes: raw.sizeBytes || old.sizeBytes || 0,
       mime: raw.mime || old.mime || '',
       width: raw.width || old.width || 0,

@@ -139,3 +139,18 @@ test('NASA originals require an explicit matching official detail link; derivati
   assert.equal(nasaPreview(preview,page),true);
   assert.equal(nasaPreview(official,page),false);
 });
+
+test('bounded raster headers report complete dimensions or no evidence',()=>{
+  const {rasterDimensions}=require('../src/media-classifier.js');
+  const png=Buffer.from('89504e470d0a1a0a0000000d494844520000078000000438','hex');
+  assert.deepEqual(rasterDimensions(png),{width:1920,height:1080});
+  assert.equal(rasterDimensions(png.subarray(0,22)),null);
+  const gif=Buffer.from('4749463839618007'+'3804','hex');
+  assert.deepEqual(rasterDimensions(gif),{width:1920,height:1080});
+  const jpeg=Buffer.from('ffd8ffe000040000ffc00008080438078001','hex');
+  assert.deepEqual(rasterDimensions(jpeg),{width:1920,height:1080});
+  assert.equal(rasterDimensions(Buffer.from('ffd8ffe0ffff0000ffda','hex')),null);
+  const webp=Buffer.from('524946461600000057454250565038580a000000000000007f0700370400','hex');
+  assert.deepEqual(rasterDimensions(webp),{width:1920,height:1080});
+  assert.equal(rasterDimensions(Buffer.from('<html>not an image</html>')),null);
+});
