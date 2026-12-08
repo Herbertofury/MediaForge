@@ -20,6 +20,33 @@
     try { return new URL(String(raw || '')); } catch (_) { return null; }
   }
 
+  function commonsOriginal(page, link) {
+    const document=safeUrl(page), bytes=safeUrl(link);
+    if(document?.origin!=='https://commons.wikimedia.org'||!document.pathname.startsWith('/wiki/File:')||
+        bytes?.origin!=='https://upload.wikimedia.org'||document.username||document.password||
+        bytes.username||bytes.password)return null;
+    const path=/^\/wikipedia\/commons\/([\da-f])\/([\da-f]{2})\/([^/]+)$/i.exec(bytes.pathname);
+    if(!path||!path[2].startsWith(path[1]))return null;
+    let name,title;
+    try{
+      name=decodeURIComponent(path[3]);
+      title=decodeURIComponent(document.pathname.slice('/wiki/File:'.length)).replace(/ /g,'_');
+    }catch{return null;}
+    if(name!==title||!name||/[\/\\\u0000-\u001f\u007f]/.test(name))return null;
+    for(const [key,value] of bytes.searchParams){
+      if(!((key==='utm_source'&&value==='commons.wikimedia.org')||
+          (key==='utm_campaign'&&value==='index')||(key==='utm_content'&&value==='original')))return null;
+    }
+    const ext=/\.([A-Za-z0-9]{2,5})$/.exec(name)?.[1].toLowerCase();
+    const type=/^(webm|ogv|mp4|mov|mpg|mpeg)$/.test(ext)?'video':
+      /^(ogg|oga|mp3|flac|wav|opus)$/.test(ext)?'audio':
+      /^(avif|jpe?g|png|tiff?|webp|bmp)$/.test(ext)?'photo':
+      ext==='gif'?'gif':ext==='svg'?'svg':'';
+    if(!type)return null;
+    bytes.search=''; bytes.hash='';
+    return {type,ext,url:bytes.href,filename:name,original:true,provider:'wikimedia-commons',source:'provider:commons-original'};
+  }
+
   function expectedMedia(record) {
     return record?.expectedMedia === true || ['photo','video','audio','gif','svg'].includes(record?.type) ||
       /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
@@ -198,5 +225,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { commonsOriginal, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

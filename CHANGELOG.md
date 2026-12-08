@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.44
+
+- Wikimedia Commons File pages show the uploaded original first, separately from player transcodes. Save the original file without converting it, with no added permissions or sign-in.
+
 ## 0.5.43
 
 - Save supported clear DASH presentations whose tracks share a complete segment template. Existing per-track templates still work, and unclear overrides are refused without changing quality or saving a partial file.

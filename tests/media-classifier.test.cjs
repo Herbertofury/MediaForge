@@ -48,3 +48,25 @@ test('adaptive manifests and individual fragments are not complete files',()=>{
   assert.equal(C.directMediaIssue({url:'blob:https://x.test/00'}),'');
   assert.match(C.directMediaIssue({url:'https://x.test/stream.mpd'}),/not a complete media file/);
 });
+
+test('Commons original needs a matching file title, trusted host, and canonical bytes path',()=>{
+  const {commonsOriginal}=require('../src/media-classifier.js');
+  const page='https://commons.wikimedia.org/wiki/File:Fish_movie.webm';
+  const src='https://upload.wikimedia.org/wikipedia/commons/6/6f/Fish_movie.webm';
+  assert.deepEqual(commonsOriginal(page,src+'?utm_source=commons.wikimedia.org&utm_campaign=index&utm_content=original'),{
+    type:'video',ext:'webm',url:src,filename:'Fish_movie.webm',original:true,
+    provider:'wikimedia-commons',source:'provider:commons-original'
+  });
+  for(const bad of [
+    src.replace('/commons/','/commons/transcoded/'),
+    src.replace('Fish_movie','Other'),
+    src.replace('/6/6f/','/6/7a/'),
+    src.replace('upload.wikimedia.org','upload.wikimedia.org.example.net'),
+    src.replace('https://','http://'),
+    src.replace('https://','https://token@'),
+    src+'?signature=unknown',
+    src.replace('Fish_movie','Fish%2Fmovie'),
+  ])assert.equal(commonsOriginal(page,bad),null,bad);
+  assert.equal(commonsOriginal(page.replace('/wiki/File:', '/wiki/Category:'),src),null);
+  assert.equal(commonsOriginal(page.replace('commons.wikimedia.org','example.net'),src),null);
+});
