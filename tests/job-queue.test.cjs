@@ -108,6 +108,20 @@ test('durably reports closed conversion tabs without mistaking an uncertain save
  assert.equal(f.saved.get('mfgxGifLast').tabId,null);
  assert.ok(!f.saved.has('gifJob:'+jobId));
 });
+test('a GIF success receipt retains bounded size and rendition evidence, not source URLs',async t=>{
+ const f=fixture(t);
+ const sender={tab:{id:42}};
+ for(const valid of [true,false]){
+  const {jobId}=await queue.gif();
+  const data={sourceWidth:1920,sourceHeight:1080,gifWidth:480,gifHeight:270,alternate:true};
+  const videoSize={...data,sourceWidth:valid?1920:Infinity,url:'https://fixture.test/video?secret'};
+  assert.deepEqual(await B.settleGif({type:'mfgx:gifDone',jobId,ok:true,videoSize},sender),{ok:true});
+  const receipt=f.saved.get('mfgxGifLast');
+  assert.equal(receipt.status,'saved');
+  assert.deepEqual(receipt.videoSize,valid?data:undefined);
+  assert.doesNotMatch(JSON.stringify(receipt),/secret|https:/);
+ }
+});
 test('ordinary web tabs cannot spoof converter outcomes',t=>{
  fixture(t);
  assert.equal(B.trustedSender({tab:{url:'https://fixture.test'}},{type:'mfgx:gifDone',jobId:'x'}),false);

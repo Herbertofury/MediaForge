@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.15
+
+- A saved GIF receipt shows the primary or alternate source and the decoded video and exported GIF dimensions separately. The receipt survives a sidebar reload, without storing the source address.
+
 ## 0.5.14
 
 - Stop a GIF before it starts saving. MediaForge cancels the pending download or frame read, reports that nothing was saved, and does not fall back to another rendition after you stop it.

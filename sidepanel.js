@@ -665,10 +665,14 @@ const gifArea=chrome.storage?.session||chrome.storage?.local;
 function showGifResult(result){
   if(!gifResult)return;
   lastGifReport=result;
-  gifResult.hidden=result?.status!=='failed';
+  const saved=result?.status==='saved'&&result.videoSize;
+  gifResult.hidden=result?.status!=='failed'&&!saved;
   if(gifResult.hidden)return;
-  gifMessage.textContent=String(result.error||'GIF conversion did not finish.').slice(0,400);
-  gifOpen.hidden=!Number.isInteger(result.tabId);
+  if(saved){
+    const {sourceWidth,sourceHeight,gifWidth,gifHeight,alternate}=result.videoSize;
+    gifMessage.textContent=`GIF saved. ${alternate?'Alternate source':'Primary source'}: ${sourceWidth} × ${sourceHeight}. GIF: ${gifWidth} × ${gifHeight}.`;
+  }else gifMessage.textContent=String(result.error||'GIF conversion did not finish.').slice(0,400);
+  gifOpen.hidden=Boolean(saved)||!Number.isInteger(result.tabId);
 }
 gifOpen?.addEventListener('click',async()=>{
   if(!Number.isInteger(lastGifReport?.tabId))return;

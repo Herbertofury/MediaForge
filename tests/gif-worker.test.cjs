@@ -36,7 +36,7 @@ async function worker(state='complete',duration=.1,captureFailure=false,changing
  },
  URL:{createObjectURL:blob=>{blobs.push(blob);return `blob:${++count}`;},revokeObjectURL:u=>revoked.push(u)},requestAnimationFrame:fn=>fn(),setTimeout:(fn,ms)=>{if(ms===500)queueMicrotask(fn);if(ms===5000||ms===7000)closeTimers.push(ms);return 0;},clearTimeout(){},scheduler:{yield:async()=>{}},
  chrome:{storage:{session:{get:async()=>({'gifJob:gif-fixture':{sourceUrl:'https://fixture.test/video',filename:'fixture.gif',fps,stage}})}},tabs:{},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:gifDone'){if(retrySave&&!m.ok&&downloadCalls===1)setImmediate(()=>elements['retry-export'].click());else setImmediate(finish);}return Promise.resolve({ok:true});}},downloads:{download:async()=>{downloadCalls++;return 17;},onChanged:{addListener:f=>listeners.add(f),removeListener:f=>listeners.delete(f)},search:async()=>typeof state==='function'?state({messages,revoked,listeners,elements}):[{id:17,state:retrySave&&downloadCalls>1?'complete':state,error:'USER_CANCELED'}]}}};
- vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import .*;\n/gm,''),context);
+ vm.runInNewContext(fs.readFileSync(require.resolve('../converter.js'),'utf8').replace(/^import [^\r\n]+;\r?\n/gm,''),context);
  await done;return {messages,revoked,listeners,elements,blobs,reads,draws,downloadCalls,closeTimers,canceledFrameCallbacks};
 }
 test('stopping a held GIF download cancels instead of trying another rendition',async()=>{
@@ -169,6 +169,7 @@ test('a failed late seek discards its frame state and encodes a complete backup 
  assert.equal(result.downloadCalls,1);
  assert.equal(result.messages.filter(m=>m.type==='mfgx:gifDone').length,1);
  assert.equal(result.messages.find(m=>m.type==='mfgx:gifDone').ok,true);
+ assert.deepEqual({...result.messages.find(m=>m.type==='mfgx:gifDone').videoSize},{sourceWidth:1,sourceHeight:1,gifWidth:1,gifHeight:1,alternate:true});
  assert.deepEqual(gifDelays(Buffer.from(await result.blobs[2].arrayBuffer())),[20,20,19,2]);
  assert.deepEqual(result.revoked,['blob:1','blob:3','blob:2']);
 });
@@ -186,6 +187,7 @@ test('a save interruption stays visible and retries the same encoded bytes witho
  assert.deepEqual(r.messages.filter(m=>m.type==='mfgx:gifDone').map(m=>m.ok),[false,true]);
  assert.equal(r.downloadCalls,2);assert.equal(r.reads.length,1);
  assert.equal(r.blobs[1],r.blobs[2]);
+ assert.deepEqual({...r.messages.at(-1).videoSize},{sourceWidth:1,sourceHeight:1,gifWidth:1,gifHeight:1,alternate:false});
  assert.deepEqual(r.closeTimers,[5000]);
 });
 test('terminal failed work stays open with its retry and a readable error',async()=>{

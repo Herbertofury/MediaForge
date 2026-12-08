@@ -83,7 +83,7 @@ async function check() {
     assert.equal(await hover.evaluate(el=>el===document.activeElement),true);
     await page.keyboard.press('Space');
     await dialog.getByLabel('GIF frame rate').selectOption('30');
-    await dialog.getByLabel('GIF quality').selectOption('clean');
+    await dialog.getByLabel('GIF encoding quality').selectOption('clean');
     await page.waitForFunction(async()=> {
       const saved=await chrome.storage.local.get(['hoverTools','gifFps','gifQuality']);
       return saved.hoverTools===false && saved.gifFps===30 && saved.gifQuality==='clean';
@@ -100,7 +100,7 @@ async function check() {
     await dialog.waitFor();
     await page.waitForFunction(()=>document.querySelector('#gifFps').value==='30');
     assert.equal(await hover.isChecked(),false);
-    assert.equal(await dialog.getByLabel('GIF quality').inputValue(),'clean');
+    assert.equal(await dialog.getByLabel('GIF encoding quality').inputValue(),'clean');
     await dialog.getByRole('button',{name:'Close settings'}).click();
     await dialog.waitFor({state:'hidden'});
     assert.equal(await page.getByRole('button',{name:'Deep rescan page'}).count(),1);
