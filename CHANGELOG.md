@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.35
+
+- Save a uniquely largest supported HLS rendition even when its playlist omits frame rate. The status reports that it is unknown instead of guessing. Equal-resolution choices with missing frame-rate information still stop rather than silently picking one.
+
 ## 0.5.34
 
 - Use **Save as…** on a supported clear stream to choose the filename and destination for that save without changing global download preferences. The regular button still follows your existing defaults. Both paths verify the original MP4 before handing it to the browser.

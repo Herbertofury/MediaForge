@@ -76,15 +76,15 @@
         const allowed = ['BANDWIDTH','AVERAGE-BANDWIDTH','CODECS','RESOLUTION','FRAME-RATE',...(allowSplit ? ['AUDIO'] : [])];
         if ([...a.keys()].some(k => !allowed.includes(k))) fail();
         const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
-        const fps = a.get('FRAME-RATE') || '';
+        const fps = a.get('FRAME-RATE');
         const bandwidth = a.get('BANDWIDTH') || '';
         const codecs = a.get('CODECS') || '';
-        if (!size || !/^\d{1,3}(\.\d{1,3})?$/.test(fps) || +fps < 1 || +fps > 480 ||
+        if (!size || (fps!==undefined&&(!/^\d{1,3}(\.\d{1,3})?$/.test(fps)||+fps<1||+fps>480)) ||
             !/^[1-9]\d{0,9}$/.test(bandwidth) || !/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(codecs)) fail();
         const width = +size[1], height = +size[2];
         if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
         if (a.has('AUDIO') && !/^[a-z0-9_.-]{1,64}$/i.test(a.get('AUDIO'))) fail();
-        current = {width,height,fps:+fps,bandwidth:+bandwidth};
+        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth};
         if (a.has('AUDIO')) current.audioGroup = a.get('AUDIO');
       } else if (!row.startsWith('#') && current) {
         const url = child(row, at);
@@ -95,7 +95,13 @@
       } else if (current || !/^#EXT-X-(?:VERSION:[1-7]|INDEPENDENT-SEGMENTS)$/.test(row)) fail();
     }
     if (current || !choices.length) fail();
-    const choice = choices.sort((a,b) => b.width*b.height-a.width*a.height || b.fps-a.fps || b.bandwidth-a.bandwidth)[0];
+    const area = Math.max(...choices.map(v=>v.width*v.height));
+    const top = choices.filter(v=>v.width*v.height===area);
+    // FRAME-RATE is optional. A uniquely largest variant is still a clear
+    // choice, but don't invent a cadence or silently prefer an uncertain tie.
+    if(top.length>1&&top.some(v=>v.fps===null))
+      fail('The highest-resolution choices are tied and at least one has no reported frame rate. Nothing was saved.');
+    const choice = top.sort((a,b)=>b.fps-a.fps||b.bandwidth-a.bandwidth)[0];
     if (!choice.audioGroup) return choice;
     const entries = audioGroups.get(choice.audioGroup) || [];
     const defaults = entries.filter(x => x.preferred);
