@@ -17,7 +17,7 @@
     const approved = new URL(page);
     if (url.origin !== approved.origin || url.username || url.password || url.hash ||
         !(url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1','[::1]'].includes(url.hostname))) ||
-        !/\.m3u8$/i.test(url.pathname)) fail('Only a playlist from the open page’s own origin can be saved here.');
+        !/\.m3u8$/i.test(url.pathname)) fail('Only a playlist from the open pageâ€™s own origin can be saved here.');
     return url;
   }
 
@@ -241,7 +241,7 @@
     } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
   }
 
-  async function acquireSplit(choice,load,decode,cap,progress,signal) {
+  async function acquireSplit(choice,load,decode,cap,progress,signal,stage) {
     if (!choice.audioUrl) fail('The highest-quality stream does not declare separate audio.');
     const pairs = [
       {kind:'video',role:'vide',url:choice.url},
@@ -262,7 +262,8 @@
       const bytes=await load(entry.plan.init,Math.min(META,cap-size));
       checkPart(bytes,true,null,entry.role);
       size+=bytes.length;
-      entry.resources=[{name:'init-'+entry.kind+'.m4s',bytes}];
+      const name='init-'+entry.kind+'.m4s';
+      entry.resources=[stage ? await stage.add(name,bytes) : {name,bytes}];
     }
     for(const entry of pairs){
       let sequence=null;
@@ -276,19 +277,23 @@
         sequence=checkPart(bytes,false,sequence);
         size+=bytes.length;
         const name='chunk-'+entry.kind+'-'+String(i+1).padStart(5,'0')+'.m4s';
-        entry.resources.push({name,bytes});
+        entry.resources.push(stage ? await stage.add(name,bytes) : {name,bytes});
         playlist.push('#EXTINF:'+durations[i]+',',name);
         progress(++done,total);
       }
       entry.playlist=[...playlist,'#EXT-X-ENDLIST',''].join('\n');
+      if(stage){
+        const bytes=new TextEncoder().encode(entry.playlist);
+        entry.manifest=await stage.add(entry.kind+'.m3u8',bytes);
+      }
     }
     signal.throwIfAborted();
     return {size,segments:total,
       quality:{width:choice.width,height:choice.height,fps:choice.fps},
-      tracks:pairs.map(({kind,resources,playlist})=>({kind,resources,playlist}))};
+      tracks:pairs.map(({kind,resources,playlist,manifest})=>stage ? {kind,resources,manifest} : {kind,resources,playlist})};
   }
 
-  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit}={}, split=false) {
+  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit, stageSplit}={}, split=false) {
     const controller = new AbortController();
     const remove = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -315,8 +320,18 @@
       const url = source(raw,page);
       const top = decode(await load(url,256*1024));
       if (split) return await acquireSplit(master(top,url,true),load,decode,cap,progress,controller.signal);
-      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url,typeof muxSplit==='function') : null;
+      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url,typeof muxSplit==='function'||typeof stageSplit==='function') : null;
       if (choice?.audioUrl) {
+        if(typeof stageSplit==='function'){
+          const stage=await stageSplit(controller.signal);
+          const prepared=await acquireSplit(choice,load,decode,cap-128*1024,progress,controller.signal,stage);
+          controller.signal.throwIfAborted();
+          const blob=await stage.finish(prepared,controller.signal);
+          controller.signal.throwIfAborted();
+          if(!(blob instanceof Blob)||!blob.size||blob.size>cap)
+            fail('The temporary stream copy was incomplete. Nothing was saved.');
+          return {blob,size:blob.size,segments:prepared.segments,quality:prepared.quality};
+        }
         const prepared=await acquireSplit(choice,load,decode,Math.min(SPLIT_INPUT_MAX,cap),progress,controller.signal);
         const merged=await muxSplit(prepared,controller.signal);
         controller.signal.throwIfAborted();
@@ -349,7 +364,7 @@
   }
   async function assemble(raw,page,options){
     const parts=[];
-    const result=await transfer(raw,page,bytes=>parts.push(bytes),MAX,options);
+    const result=await transfer(raw,page,bytes=>parts.push(bytes),MAX,{...options,stageSplit:undefined});
     return {...result,blob:new Blob(parts,{type:'video/mp4'})};
   }
 
@@ -362,13 +377,53 @@
       if(!lock)fail('Another MediaForge panel is saving a stream.');
       options?.signal?.throwIfAborted();
       const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle(STAGE_DIRECTORY,{create:true});
+      const splitNames=['pending-split-input.bin','pending-split-fragments.bin','pending-split-output.mp4'];
       async function purge(){
-        try{await directory.removeEntry(STAGE_FILE);}
-        catch(error){if(error?.name!=='NotFoundError')throw error;}
+        for(const name of [STAGE_FILE,...(typeof options?.stagedMux==='function'?splitNames:[])]){
+          try{await directory.removeEntry(name);}
+          catch(error){if(error?.name!=='NotFoundError')throw error;}
+        }
       }
       // Only erase the exclusively owned staging entry, never user files.
       await purge();
-      let sink;
+      let sink,splitSink;
+      const stageSplit=typeof options?.stagedMux==='function'?async signal=>{
+        signal.throwIfAborted();
+        const entries=[];
+        for(const name of splitNames){
+          signal.throwIfAborted();
+          entries.push(await directory.getFileHandle(name,{create:true}));
+        }
+        const [input,fragments,output]=entries;
+        signal.throwIfAborted();
+        splitSink=await input.createWritable({keepExistingData:false});
+        let position=0;
+        return {
+          async add(name,bytes){
+            signal.throwIfAborted();
+            const end=position+bytes.length;
+            if(end>DISK_MAX)fail('The split stream exceeds the disk save limit.');
+            const descriptor={name,position,length:bytes.length};
+            await splitSink.write(bytes);
+            signal.throwIfAborted();
+            position=end;
+            return descriptor;
+          },
+          async finish(plan){
+            signal.throwIfAborted();
+            await splitSink.close();
+            splitSink=null;
+            signal.throwIfAborted();
+            if((await input.getFile()).size!==position)fail('The staged input was incomplete. Nothing was saved.');
+            const size=await options.stagedMux({input,fragments,output,total:position,tracks:plan.tracks},signal);
+            signal.throwIfAborted();
+            const blob=await output.getFile();
+            if(!Number.isSafeInteger(size)||size<1||blob.size!==size)
+              fail('The temporary stream copy was incomplete. Nothing was saved.');
+            return blob;
+          }
+        };
+      }:undefined;
       try{
         const file=await directory.getFileHandle(STAGE_FILE,{create:true});
         if(typeof file.createWritable!=='function'){
@@ -376,8 +431,14 @@
           return await save(await assemble(raw,page,options));
         }
         sink=await file.createWritable({keepExistingData:false});
-        const result=await transfer(raw,page,bytes=>sink.write(bytes),DISK_MAX,options);
+        const result=await transfer(raw,page,bytes=>sink.write(bytes),DISK_MAX,{...options,stageSplit});
         options?.signal?.throwIfAborted();
+        if(result.blob){
+          await sink.abort();
+          sink=null;
+          options?.signal?.throwIfAborted();
+          return await save(result);
+        }
         await sink.close();
         sink=null;
         const blob=await file.getFile();
@@ -386,6 +447,7 @@
         return await save({...result,blob});
       }finally{
         await sink?.abort().catch(()=>{});
+        await splitSink?.abort().catch(()=>{});
         await purge().catch(()=>{});
       }
     });
