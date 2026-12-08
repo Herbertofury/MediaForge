@@ -602,6 +602,13 @@
     });
   }
 
+  // Intrinsic dimensions describe the decoded source, not every <source>
+  // inside the player. A different rendition stays unknown until measured.
+  function decodedVideoDimensions(video, url) {
+    if (!video || !url || url !== directMediaUrl(video.currentSrc)) return { width: 0, height: 0 };
+    return { width: video.videoWidth || 0, height: video.videoHeight || 0 };
+  }
+
   function recordFromElement(el) {
     if (!(el instanceof Element)) return null;
     const article = el.closest('article');
@@ -611,7 +618,8 @@
         if (el.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"]')) {
           const video = el.closest('video') || el.closest('[data-testid="videoPlayer"],[data-testid="videoComponent"]')?.querySelector('video');
           const rec = xRecordForVideo(records,video,article);
-          if(rec)return { ...rec, width: rec.width || video?.videoWidth || 0, height: rec.height || video?.videoHeight || 0, source: 'x-api', pageUrl: location.href, hostname: location.hostname, ...semanticHintsForElement(video || el, rec.url), xPostMedia: true, contentPriority: 1400 };
+          const dimensions = decodedVideoDimensions(video, rec?.url);
+          if(rec)return { ...rec, width: rec.width || dimensions.width, height: rec.height || dimensions.height, source: 'x-api', pageUrl: location.href, hostname: location.hostname, ...semanticHintsForElement(video || el, rec.url), xPostMedia: true, contentPriority: 1400 };
         }
         if (!el.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"]') && (el instanceof HTMLImageElement || el.closest('img'))) {
           const img = el instanceof HTMLImageElement ? el : el.closest('img');
@@ -627,7 +635,7 @@
       const video = el instanceof HTMLVideoElement ? el : el.closest('video');
       const url = directMediaUrl(el.currentSrc || el.src || el.getAttribute('src'));
       if (!url) return null;
-      return decorateProviderRecord({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', handle: location.hostname, title: document.title, context: lightContext(video||el), thumb: video?.poster || '', width: video?.videoWidth || 0, height: video?.videoHeight || 0, source: 'video', filename: fileNameFromUrl(url), pageUrl: location.href, hostname: location.hostname });
+      return decorateProviderRecord({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', handle: location.hostname, title: document.title, context: lightContext(video||el), thumb: video?.poster || '', ...decodedVideoDimensions(video, url), source: 'video', filename: fileNameFromUrl(url), pageUrl: location.href, hostname: location.hostname });
     }
 
     if (el instanceof HTMLAudioElement) {
@@ -721,7 +729,7 @@
 
       for (const video of root.querySelectorAll?.('video') || []) {
         const urls = [video.currentSrc, video.src, ...[...video.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
-        for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: video.poster || '', width: video.videoWidth || 0, height: video.videoHeight || 0, source: 'video', context: lightContext(video) }, 'video');
+        for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: video.poster || '', ...decodedVideoDimensions(video, url), source: 'video', context: lightContext(video) }, 'video');
         if (video.poster) {
           const poster = directMediaUrl(video.poster);
           if (poster) add({ type: mediaKindFromUrl(poster, 'photo'), url: poster, ext: X?.fileExt?.(poster, 'jpg') || 'jpg', title: `${document.title} poster`, thumb: poster, source: 'video-poster' }, 'video-poster');
@@ -919,7 +927,7 @@
         for (const video of article.querySelectorAll('video')) {
           const url = directMediaUrl(video.currentSrc || video.src);
           const hints = semanticHintsForElement(video, url || video.poster || '');
-          if (url) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: directMediaUrl(video.poster) || '', width: video.videoWidth || 0, height: video.videoHeight || 0, source: 'x-fast-video', context: lightContext(video), filename: fileNameFromUrl(url), ...hints, xPostMedia: true, contentPriority: 1250 }, 'x-fast-video', 1250);
+          if (url) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: directMediaUrl(video.poster) || '', ...decodedVideoDimensions(video, url), source: 'x-fast-video', context: lightContext(video), filename: fileNameFromUrl(url), ...hints, xPostMedia: true, contentPriority: 1250 }, 'x-fast-video', 1250);
           const poster = directMediaUrl(video.poster);
           if (poster) add({ type: mediaKindFromUrl(poster, 'photo'), url: poster, ext: X?.fileExt?.(poster, 'jpg') || 'jpg', title: `${document.title} poster`, thumb: poster, source: 'x-fast-poster', ...semanticHintsForElement(video, poster), xPostMedia: true, contentPriority: 1180 }, 'x-fast-poster', 1180);
         }
@@ -939,7 +947,7 @@
         } else if (tag === 'video') {
           const url = directMediaUrl(node.currentSrc || node.src);
           const hints = semanticHintsForElement(node, url || node.poster || '');
-          if (url) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: directMediaUrl(node.poster) || '', width: node.videoWidth || 0, height: node.videoHeight || 0, source: 'priority-video', context: lightContext(node), filename: fileNameFromUrl(url), ...hints, contentPriority: Math.max(850, Number(hints.contentPriority) || 0) }, 'priority-video', 850);
+          if (url) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: directMediaUrl(node.poster) || '', ...decodedVideoDimensions(node, url), source: 'priority-video', context: lightContext(node), filename: fileNameFromUrl(url), ...hints, contentPriority: Math.max(850, Number(hints.contentPriority) || 0) }, 'priority-video', 850);
         } else if (tag === 'audio') {
           const url = directMediaUrl(node.currentSrc || node.src);
           if (url) add({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', title: document.title, source: 'priority-audio', context: lightContext(node), filename: fileNameFromUrl(url), ...semanticHintsForElement(node, url), contentPriority: 850 }, 'priority-audio', 850);
@@ -1005,7 +1013,7 @@
           add(imageRecord(node, ++position, 'img', observePreview), 'img');
         } else if (tag === 'video') {
           const urls = [node.currentSrc, node.src, ...[...node.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
-          for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: node.poster || '', width: node.videoWidth || 0, height: node.videoHeight || 0, source: 'video', context: lightContext(node) }, 'video');
+          for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: node.poster || '', ...decodedVideoDimensions(node, url), source: 'video', context: lightContext(node) }, 'video');
           if (node.poster) {
             const poster = directMediaUrl(node.poster);
             if (poster) add({ type: mediaKindFromUrl(poster, 'photo'), url: poster, ext: X?.fileExt?.(poster, 'jpg') || 'jpg', title: `${document.title} poster`, thumb: poster, source: 'video-poster' }, 'video-poster');

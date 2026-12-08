@@ -54,6 +54,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/nasa-original-browser.cjs
           MFGX_NASA_VIDEO=1 MFGX_EXTENSION_DIR="$runtime" node tools/nasa-original-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/image-header-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/video-dimension-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/document-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
           MFGX_PANEL_FIXTURE=1 MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
