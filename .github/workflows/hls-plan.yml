@@ -34,6 +34,6 @@ jobs:
           fi
           cargo build --locked --release --all-features --manifest-path tools/hls-plan/Cargo.toml
           for mode in baseline bframes delayed vfr; do
-            PYTHONDONTWRITEBYTECODE=1 python3 tools/hls-plan/compare_split_hls_fixture.py \\
+            PYTHONDONTWRITEBYTECODE=1 python3 tools/hls-plan/compare_split_hls_fixture.py \
               tools/hls-plan/target/release/mediaforge-hls-plan "$(command -v ffmpeg)" "$RUNNER_TEMP" --mode "$mode"
           done
