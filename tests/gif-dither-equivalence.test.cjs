@@ -63,3 +63,15 @@ test('exact and equidistant colors always keep the first original palette slot i
  assert.ok(actual.every(v=>v===0));
  assert.deepEqual(actual,reference(input,palette,width,0));
 });
+
+test('cached byte adjustments preserve partial rows and fractional dither amounts',async()=>{
+ const q=await import('../src/quantize.mjs');
+ const width=37;
+ const source=inputFrame(width,19,555).subarray(0,(width*18+13)*4);
+ const palette=q.quantizeFrame(source,80);
+ for(const amount of [8.5,0,7.875,8.5,18,0.5]){
+  assert.deepEqual(q.applyPaletteDither(source,palette,width,amount),reference(source,palette,width,amount));
+  const canvasBytes=new Uint8ClampedArray(source);
+  assert.deepEqual(q.applyPaletteDither(canvasBytes,palette,width,amount),reference(canvasBytes,palette,width,amount));
+ }
+});

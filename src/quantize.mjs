@@ -78,6 +78,7 @@ function ditherPaletteIndex(palette) {
   if(candidates.length<48)return null;
   const order=new Int16Array(candidates.length);
   const axisAt=new Uint8Array(candidates.length);
+  const boundsAt=new Uint8Array(candidates.length*6);
   const weights=[2,4,1];
   function build(points,start) {
     if(!points.length)return;
@@ -96,12 +97,24 @@ function ditherPaletteIndex(palette) {
     const mid=points.length>>1, pivot=start+mid;
     order[pivot]=points[mid];
     axisAt[pivot]=axis;
+    const j=pivot*6;
+    for(let c=0;c<3;c++){boundsAt[j+c]=lo[c];boundsAt[j+3+c]=hi[c];}
     build(points.slice(0,mid),start);
     build(points.slice(mid+1),pivot+1);
   }
   build(candidates,0);
 
   let r=0,g=0,b=0,best=0,dist=Infinity;
+  // This is a lower bound on every candidate in the farther subtree.
+  // Inclusive comparison preserves the earliest palette index on ties.
+  function mayContain(lo,hi) {
+    if(lo>=hi)return false;
+    const j=((lo+hi)>>1)*6, edges=boundsAt;
+    const a=r<edges[j]?edges[j]-r:r>edges[j+3]?r-edges[j+3]:0;
+    const c=g<edges[j+1]?edges[j+1]-g:g>edges[j+4]?g-edges[j+4]:0;
+    const e=b<edges[j+2]?edges[j+2]-b:b>edges[j+5]?b-edges[j+5]:0;
+    return 2*a*a+4*c*c+e*e<=dist;
+  }
   function visit(lo,hi) {
     if(lo>=hi)return;
     const mid=(lo+hi)>>1, i=order[mid], offset=i*3;
@@ -113,10 +126,10 @@ function ditherPaletteIndex(palette) {
     const axis=axisAt[mid],delta=axis===0?dr:axis===1?dg:db;
     if(delta<=0){
       visit(lo,mid);
-      if(dist!==0&&delta*delta*weights[axis]<=dist)visit(mid+1,hi);
+      if(dist!==0&&delta*delta*weights[axis]<=dist&&mayContain(mid+1,hi))visit(mid+1,hi);
     }else{
       visit(mid+1,hi);
-      if(dist!==0&&delta*delta*weights[axis]<=dist)visit(lo,mid);
+      if(dist!==0&&delta*delta*weights[axis]<=dist&&mayContain(lo,mid))visit(lo,mid);
     }
   }
   return (red,green,blue)=>{
@@ -124,6 +137,21 @@ function ditherPaletteIndex(palette) {
     visit(0,order.length);
     return best;
   };
+}
+
+// One amplitude table (16 KiB) preserves the old round-and-clip for each byte.
+let lastDitherAmplitude = NaN, lastDitherBytes = null;
+function ditherBytes(amplitude) {
+  if(lastDitherAmplitude===amplitude)return lastDitherBytes;
+  const table=new Uint8Array(64*256);
+  for(let i=0;i<64;i++){
+    const delta=(BAYER8[i]-31.5)/31.5*amplitude;
+    for(let byte=0;byte<256;byte++)
+      table[i*256+byte]=Math.max(0,Math.min(255,Math.round(byte+delta)));
+  }
+  lastDitherAmplitude=amplitude;
+  lastDitherBytes=table;
+  return table;
 }
 
 export function applyPaletteDither(rgba, palette, width, amount = 6) {
@@ -134,14 +162,24 @@ export function applyPaletteDither(rgba, palette, width, amount = 6) {
   const cachedColors = new Uint32Array(cache.length);
   const amp = Math.max(0, Math.min(18, Number(amount) || 0));
   const nearest = out.length>=32768 ? ditherPaletteIndex(palette) : null;
+  const lookup=Number.isSafeInteger(width)&&rgba.length%4===0&&
+    (rgba instanceof Uint8Array||rgba instanceof Uint8ClampedArray)?ditherBytes(amp):null;
+  let x=0,y=0;
   for (let p = 0, i = 0; p < rgba.length; p += 4, i++) {
-    const x = i % width;
-    const y = (i / width) | 0;
-    const threshold = (BAYER8[(y & 7) * 8 + (x & 7)] - 31.5) / 31.5;
-    const delta = threshold * amp;
-    const r = Math.max(0, Math.min(255, Math.round(rgba[p] + delta)));
-    const g = Math.max(0, Math.min(255, Math.round(rgba[p + 1] + delta)));
-    const b = Math.max(0, Math.min(255, Math.round(rgba[p + 2] + delta)));
+    let r,g,b;
+    if(lookup){
+      const phase=((y&7)*8+(x&7))*256;
+      r=lookup[phase+rgba[p]];
+      g=lookup[phase+rgba[p+1]];
+      b=lookup[phase+rgba[p+2]];
+      if(++x===width){x=0;y++;}
+    }else{
+      const px=i%width,py=(i/width)|0;
+      const delta=(BAYER8[(py&7)*8+(px&7)]-31.5)/31.5*amp;
+      r=Math.max(0,Math.min(255,Math.round(rgba[p]+delta)));
+      g=Math.max(0,Math.min(255,Math.round(rgba[p+1]+delta)));
+      b=Math.max(0,Math.min(255,Math.round(rgba[p+2]+delta)));
+    }
     const key = ((r >> 3) << 11) | ((g >> 2) << 5) | (b >> 3);
     let idx = cache[key];
     const color = (r << 16) | (g << 8) | b;
