@@ -99,7 +99,7 @@ A complete original should preserve dimensions, frame cadence, audio language,
 and every expected segment. Coverage is a matrix, not a catch-all claim:
 responsive pictures and observed direct files are already in the extension;
 the new standalone HLS prototype has clear in-band MPEG-TS or simple fragmented MP4, and one verified
-separate-audio MPEG-TS-to-MP4 path. Live streams, DASH, ambiguous languages,
+separate-audio MPEG-TS-to-MP4 path. Live streams, general DASH, ambiguous languages,
 denied URLs and encrypted media are not silently labeled complete.
 
 On the two-second clear loopback fixture, MediaForge, yt-dlp 2026.12.06 and Streamlink 8.6.3 chose the same 1280x720, 120 fps source without fetching the preview. Streamlink matched all 240 decoded video frame hashes, but its transport bytes and decoded audio hash differed in this one run. The native MediaForge download matched the supplied transport bytes exactly; the independent MP4 readback matched the yt-dlp fixture's frame timestamps and decoded audio. This is one fixture, not a cross-site superiority or speed claim. The separate-audio test also preserved the matching default audio and all 240 video frames without re-encoding, and rejected an unaligned variant before fetching its segments.
@@ -107,3 +107,15 @@ On the two-second clear loopback fixture, MediaForge, yt-dlp 2026.12.06 and Stre
 A separate clear fragmented-MP4 test preserved 5,817,618 source bytes, 240 decoded video frames, and decoded audio. Its single initialization file was requested exactly once. A protection marker in the initialization prevented any media-segment requests. This is deliberately narrower than general HLS fMP4 or DASH compatibility.
 
 Malformed fragmented responses are now rejected before requesting the next segment, even if the server's HTTP byte count is accurate. The accepted path appends each response once to a single unpublished file and validates that byte range in place before continuing. The result still matches every supplied byte on the loopback fixture.
+
+### Clear DASH acceptance: preserve both track timelines
+
+The owned Windows loopback sample compares a 1280x720 120 fps rendition with a
+more heavily advertised 320x180 preview. [yt-dlp 2026.12.06](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06)
+selected the 720p stream and retained all 240 decoded picture hashes, but its
+saved timeline differed from the original-manifest playback and the decoded audio
+was 192,000 bytes instead of 194,048. Naive per-track concatenation and remux
+gave the same byte count. The draft Rust route matched all 240 frame hashes and
+timestamps and all 194,048 decoded audio bytes. It did not fetch the preview.
+These are one authored case and one tool version, not a cross-site ranking.
+The supported subset intentionally excludes live, multi-period, and protected DASH.

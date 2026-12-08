@@ -3,7 +3,7 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
-    process::{Command, Stdio},
+    process::{Child, Command, Stdio},
     thread,
     time::{Duration, Instant},
 };
@@ -130,14 +130,7 @@ fn download_track_job(
     mux: Option<&Path>,
     fragmented: bool,
 ) -> Result<Saved, &'static str> {
-    let input = std::str::from_utf8(raw)
-        .map_err(|_| "invalid_or_unauthorized_url")?
-        .trim();
-    if input.len() > 16 * 1024 || input.chars().any(char::is_control) {
-        return Err("invalid_or_unauthorized_url");
-    }
-    let url = Url::parse(input).map_err(|_| "invalid_or_unauthorized_url")?;
-    validate_url(&url)?;
+    let url = input_url(raw)?;
     let ext = if mux.is_some() || fragmented {
         "mp4"
     } else {
@@ -154,12 +147,7 @@ fn download_track_job(
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let parent = fs::canonicalize(parent).map_err(|_| "invalid_output_directory")?;
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .proxy(None)
-        .build()
-        .into();
+    let agent = direct_agent();
     let timer = Instant::now();
     let top = manifest(&agent, &url)?;
     let selection = plan(&top)?;
@@ -302,6 +290,175 @@ fn download_track_job(
     })
 }
 
+fn input_url(raw: &[u8]) -> Result<Url, &'static str> {
+    let input = std::str::from_utf8(raw)
+        .map_err(|_| "invalid_or_unauthorized_url")?
+        .trim();
+    if input.len() > 16 * 1024 || input.chars().any(char::is_control) {
+        return Err("invalid_or_unauthorized_url");
+    }
+    let url = Url::parse(input).map_err(|_| "invalid_or_unauthorized_url")?;
+    validate_url(&url)?;
+    Ok(url)
+}
+
+fn direct_agent() -> ureq::Agent {
+    ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into()
+}
+
+pub(super) fn download_dash(
+    raw: &[u8],
+    ffmpeg: &Path,
+    output: &Path,
+) -> Result<Saved, &'static str> {
+    if !ffmpeg.is_absolute() || !ffmpeg.is_file() {
+        return Err("explicit_ffmpeg_binary_required");
+    }
+    if output.extension().and_then(|s| s.to_str()) != Some("mp4") {
+        return Err("wrong_output_container");
+    }
+    if fs::symlink_metadata(output).is_ok() {
+        return Err("output_already_exists");
+    }
+    let url = input_url(raw)?;
+    let agent = direct_agent();
+    let timer = Instant::now();
+    let raw = manifest(&agent, &url)?;
+    let dash = super::dash::plan(&raw)?;
+    let mut sources = vec![
+        (
+            "video-init.m4s".to_owned(),
+            child(&url, &dash.video.init)?,
+            true,
+        ),
+        (
+            "audio-init.m4s".to_owned(),
+            child(&url, &dash.audio.init)?,
+            true,
+        ),
+    ];
+    for (name, track) in [("video", &dash.video), ("audio", &dash.audio)] {
+        for (index, resource) in track.media.iter().enumerate() {
+            sources.push((
+                format!("{name}-{}.m4s", index + 1),
+                child(&url, resource)?,
+                false,
+            ));
+        }
+    }
+    if sources.len() > MAX_SEGMENTS {
+        return Err("segment_limit_exceeded");
+    }
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let parent = fs::canonicalize(parent).map_err(|_| "invalid_output_directory")?;
+    let root = parent.join(format!(".mediaforge-http-{}", std::process::id()));
+    fs::create_dir(&root).map_err(|_| "unable_to_create_staging_directory")?;
+    let mut stage = Staging {
+        root,
+        names: Vec::with_capacity(sources.len() + 2),
+    };
+    let mut total = 0u64;
+    for (name, source, init) in sources {
+        let left = JOB_LIMIT
+            .checked_sub(timer.elapsed())
+            .ok_or("job_deadline_exceeded")?;
+        let limit = if init {
+            iso_fragments::MAX_META
+        } else {
+            MAX_SEGMENT
+        };
+        let (mut body, len) = open(
+            &agent,
+            &source,
+            left.min(Duration::from_secs(8)),
+            limit.min(MAX_TOTAL - total),
+        )?;
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(stage.root.join(&name))
+            .map_err(|_| "unable_to_create_segment_file")?;
+        stage.names.push(name);
+        if io::copy(&mut body.as_reader().take(len + 1), &mut file)
+            .map_err(|_| "segment_transfer_incomplete")?
+            != len
+        {
+            return Err("segment_transfer_incomplete");
+        }
+        iso_fragments::check_part(&mut file, 0, len, init)?;
+        total += len;
+    }
+    if timer.elapsed() >= JOB_LIMIT {
+        return Err("job_deadline_exceeded");
+    }
+    let playlist = "selected.mpd";
+    stage.names.push(playlist.to_owned());
+    fs::write(stage.root.join(playlist), dash.local_manifest())
+        .map_err(|_| "unable_to_write_local_dash")?;
+    let output_name = "selected.mp4";
+    stage.names.push(output_name.to_owned());
+    let process = Command::new(ffmpeg)
+        .current_dir(&stage.root)
+        .args([
+            "-nostdin",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-xerror",
+            "-n",
+            "-protocol_whitelist",
+            "file",
+            "-f",
+            "dash",
+            "-i",
+            playlist,
+            "-map",
+            "0:v:0",
+            "-map",
+            "0:a:0",
+            "-c",
+            "copy",
+            "-f",
+            "mp4",
+            output_name,
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|_| "cannot_start_ffmpeg")?;
+    wait_for_mux(process, timer)?;
+    let staged = stage.root.join(output_name);
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .open(&staged)
+        .map_err(|_| "mux_output_missing")?;
+    let bytes = file.metadata().map_err(|_| "mux_output_missing")?.len();
+    if bytes == 0 || bytes > MAX_TOTAL {
+        return Err("unverified_mux_size");
+    }
+    file.sync_all().map_err(|_| "output_write_failed")?;
+    drop(file);
+    publish(&staged, output)?;
+    let (width, height, fps) = dash.visual();
+    Ok(Saved {
+        width,
+        height,
+        fps,
+        bytes,
+        segments: dash.audio.media.len() + dash.video.media.len(),
+    })
+}
+
 fn publish(staged: &Path, output: &Path) -> Result<(), &'static str> {
     fs::hard_link(staged, output).map_err(|error| {
         if error.kind() == io::ErrorKind::AlreadyExists {
@@ -350,7 +507,7 @@ fn mux_tracks(
     dest: &Path,
     timer: Instant,
 ) -> Result<(), &'static str> {
-    let mut process = Command::new(ffmpeg)
+    let process = Command::new(ffmpeg)
         .args([
             "-nostdin",
             "-hide_banner",
@@ -384,6 +541,10 @@ fn mux_tracks(
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| "cannot_start_ffmpeg")?;
+    wait_for_mux(process, timer)
+}
+
+fn wait_for_mux(mut process: Child, timer: Instant) -> Result<(), &'static str> {
     let limit = JOB_LIMIT
         .checked_sub(timer.elapsed())
         .unwrap_or_default()

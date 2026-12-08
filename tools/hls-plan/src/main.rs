@@ -1,3 +1,4 @@
+mod dash;
 #[cfg(feature = "fetch")]
 mod fetch;
 #[cfg(feature = "fetch")]
@@ -337,6 +338,9 @@ fn main() -> ExitCode {
     enum Mode {
         Plan,
         Inspect,
+        DashInspect,
+        #[cfg(feature = "fetch")]
+        DashFetch(PathBuf, PathBuf),
         Assemble(PathBuf, PathBuf),
         #[cfg(feature = "fetch")]
         Download(PathBuf),
@@ -347,6 +351,11 @@ fn main() -> ExitCode {
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
         (None, None, None, None) => Mode::Plan,
+        (Some(flag), None, None, None) if flag == "--inspect-dash" => Mode::DashInspect,
+        #[cfg(feature = "fetch")]
+        (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-dash" => {
+            Mode::DashFetch(tool.into(), output.into())
+        }
         #[cfg(feature = "fetch")]
         (Some(flag), Some(output), None, None) if flag == "--fetch-clear-fmp4" => {
             Mode::Fragmented(output.into())
@@ -366,7 +375,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "Usage: mediaforge-hls-plan [--inspect-media | --assemble-ts DIRECTORY OUTPUT.ts] < local playlist"
+                "Usage: mediaforge-hls-plan [--inspect-media | --inspect-dash | --assemble-ts DIRECTORY OUTPUT.ts] < local playlist"
             );
             return ExitCode::from(2);
         }
@@ -381,6 +390,12 @@ fn main() -> ExitCode {
     }
     #[cfg(feature = "fetch")]
     match &mode {
+        Mode::DashFetch(tool, output) => {
+            return report_download(
+                fetch::download_dash(&bytes, tool, output),
+                "downloaded_dash",
+            );
+        }
         Mode::Download(output) => {
             return report_download(fetch::download(&bytes, output), "downloaded_ts");
         }
@@ -394,6 +409,21 @@ fn main() -> ExitCode {
             return report_download(fetch::download_mp4(&bytes, tool, output), "downloaded_mp4");
         }
         _ => {}
+    }
+    if matches!(mode, Mode::DashInspect) {
+        return match dash::plan(&bytes) {
+            Ok(plan) => {
+                let (w, h, fps) = plan.visual();
+                println!(
+                    "{{\"schema\":1,\"kind\":\"dash_plan\",\"width\":{w},\"height\":{h},\"fps\":{fps},\"duration_ms\":{},\"video_segments\":{},\"audio_segments\":{}}}",
+                    plan.duration_ms(),
+                    plan.video.media.len(),
+                    plan.audio.media.len()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(code) => unavailable(code),
+        };
     }
     if let Mode::Assemble(root, output) = mode {
         return match inspect_media(&bytes).and_then(|receipt| {

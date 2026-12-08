@@ -83,3 +83,28 @@ and must not be reported as a speedup.
 The parser is [m3u8-rs 6.0.1](https://crates.io/crates/m3u8-rs/6.0.1), MIT;
 locked transitive crate versions appear in Cargo.lock. No dependency has
 been added to the extension runtime.
+
+
+## Clear, static DASH preview
+
+- Inspect a local DASH manifest: `mediaforge-hls-plan --inspect-dash < clip.mpd`.
+- With the existing `fetch` feature compiled, pipe the permitted manifest URL on
+  standard input to `mediaforge-hls-plan --fetch-clear-dash ABSOLUTE_FFMPEG_PATH OUTPUT.mp4`.
+  Provide a trusted local FFmpeg build. The destination must not already exist.
+- The first supported shape is a static, single-period ISO live profile MPD
+  (the profile can be used for static content) with clear H.264 and one AAC-LC
+  audio track. It requires explicit, finite, contiguous SegmentTimeline entries
+  and same-origin relative $Number$ resources. Unsupported structures, including
+  live/dynamic or protected content, alternate audio and unsupported codecs,
+  fail rather than downloading a lower-quality fallback.
+- The helper ranks declared renditions by picture dimensions and frame cadence
+  before bitrate, retrieves only the chosen audio and video, and validates the
+  clear fragment layout. It retains separate audio and video timescales and
+  reconstructs a new manifest with only fixed local names. FFmpeg receives that
+  manifest with the file-only protocol whitelist and stream copy; it never
+  receives the remote manifest or a remote URL.
+- Windows acceptance: run `python tools/hls-plan/compare_dash_fixture.py
+  PINNED_YT_DLP_EXE SCRATCH_PARENT PLANNER_EXE FFMPEG_EXE`. The owned loopback
+  test checks exact decoded picture hashes, timestamps, and PCM, plus the
+  transfer trace and refusal behavior. This remains a standalone draft helper,
+  not browser integration or a claim of arbitrary DASH support.
