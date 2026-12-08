@@ -322,6 +322,17 @@
     return input;
   }
 
+  function jsonLdUrl(value, base) {
+    if (typeof value !== 'string') return null;
+    const url = value.trim();
+    if (!url || url.startsWith('#')) return null;
+    try { return directMediaUrl(new URL(url, base).href); } catch (_) { return null; }
+  }
+
+  function jsonLdValues(value) {
+    return Array.isArray(value) ? value.slice(0, 16) : [value];
+  }
+
   function jsonLdMediaRecords() {
     const out = [];
     let scripts = 0;
@@ -329,19 +340,34 @@
       if (++scripts > 32) break;
       let root;
       try { root = JSON.parse(script.textContent || 'null'); } catch (_) { continue; }
+      const base = script.baseURI || location.href;
       const stack = [root]; let seen = 0;
       while (stack.length && seen++ < 768) {
         const obj = stack.pop();
         if (!obj || typeof obj !== 'object') continue;
         if (Array.isArray(obj)) { for (const item of obj) stack.push(item); continue; }
+        for (const value of Object.values(obj)) if (value && typeof value === 'object') stack.push(value);
+        if (obj.contentUrl == null && obj.contentURL == null && obj.image == null && obj.thumbnailUrl == null) continue;
         const rawType = Array.isArray(obj['@type']) ? obj['@type'].join(' ') : String(obj['@type'] || '');
         const lowerType = rawType.toLowerCase();
         const title = String(obj.name || obj.headline || document.title || '');
-        const contentUrl = directMediaUrl(obj.contentUrl || obj.contentURL || '');
-        const thumbRaw = Array.isArray(obj.thumbnailUrl) ? obj.thumbnailUrl[0] : obj.thumbnailUrl;
-        const imageRaw = typeof obj.image === 'string' ? obj.image : (Array.isArray(obj.image) ? obj.image[0] : obj.image?.url || obj.image?.contentUrl);
-        const thumb = directMediaUrl(thumbRaw || imageRaw || '');
-        if (contentUrl) {
+        const mediaUrls = new Set();
+        for (const value of [...jsonLdValues(obj.contentUrl), ...jsonLdValues(obj.contentURL)]) {
+          const url = jsonLdUrl(value, base);
+          if (url) mediaUrls.add(url);
+        }
+        let thumb = null;
+        for (const value of jsonLdValues(obj.thumbnailUrl)) {
+          thumb = jsonLdUrl(value, base);
+          if (thumb) break;
+        }
+        if (!thumb) {
+          for (const value of jsonLdValues(obj.image)) {
+            thumb = jsonLdUrl(value, base) || jsonLdUrl(value?.url, base) || jsonLdUrl(value?.contentUrl, base);
+            if (thumb) break;
+          }
+        }
+        for (const contentUrl of mediaUrls) {
           let fallback = 'photo';
           if (/video|movie|clip/.test(lowerType)) fallback = 'video';
           else if (/audio|music|podcast|episode|track/.test(lowerType)) fallback = 'audio';
@@ -349,7 +375,6 @@
           out.push(decorateProviderRecord({ type, url: contentUrl, thumb: thumb || (type === 'photo' ? contentUrl : ''), title, source: 'jsonld', ext: X?.fileExt?.(contentUrl, type === 'audio' ? 'mp3' : type === 'video' ? 'mp4' : 'jpg') || 'bin', pageUrl: location.href, hostname: location.hostname }));
         }
         if (thumb) out.push(decorateProviderRecord({ type: mediaKindFromUrl(thumb,'photo'), url: thumb, thumb, title: `${title} artwork`, source: 'jsonld-thumbnail', ext: X?.fileExt?.(thumb,'jpg') || 'jpg', pageUrl: location.href, hostname: location.hostname }));
-        for (const value of Object.values(obj)) if (value && typeof value === 'object') stack.push(value);
       }
     }
     return out;

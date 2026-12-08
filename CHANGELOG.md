@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.68
+
+- Resolve structured media links against the page base and reject placeholder objects, numbers, and same-document references as files.
+
 ## 0.5.67
 
 - Preserve the displayed image when responsive sources share a thumbnail but identify different crops. Known alternate renditions are never promoted to originals.

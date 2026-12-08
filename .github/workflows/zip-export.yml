@@ -20,10 +20,10 @@ jobs:
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - name: Use the official Ubuntu archive on EC2 runners
         run: |
-          # Keep the runner's signed Ubuntu suites, components and keyrings.
+          # Route direct and mirror+file defaults to the signed Ubuntu archive.
           for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
             if test -f "$source"; then
-              sudo sed -Ei '/^(URIs:|deb )/s@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\1@g' "$source"
+              sudo sed -Ei '/^(URIs:|deb )/s@(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?)([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\2@g' "$source"
             fi
           done
       - run: npx playwright install --with-deps chromium

@@ -7,7 +7,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
+const structured = [
+  { '@type':'VideoObject', name:'Typed video', contentUrl:'movie.mp4', thumbnailUrl:[{ '@id':'#metadata-only' },'cover.svg'] },
+  { '@type':'AudioObject', name:'Typed audio', contentUrl:['/files/song.mp3','/files/song-lossless.flac','/files/song.mp3'], image:[{ '@id':'#photo' },{ '@type':'ImageObject', url:'/files/cover-art.svg' }] },
+  { '@type':'ImageObject', name:'Invalid URL', contentUrl:{ value:'not a URL' }, thumbnailUrl:320 },
+  { '@type':'ImageObject', name:'Internal reference', contentUrl:'#document-only', image:false },
+  { '@type':'VideoObject', name:'Fallback case', contentUrl:true, contentURL:'/files/fallback.mp4' }
+];
 const body = '<title>Responsive source fixture</title><base href="/files/">' +
+  '<script type="application/ld+json">' + JSON.stringify(structured) + '</script>' +
   '<meta property="og:image" content="/files/og-cover.svg">' +
   '<meta property="og:image:secure_url" content="/files/og-alternate.svg">' +
   '<meta property="og:image:width" content="1200">' +
@@ -78,6 +86,14 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
       assert.deepEqual([...metadata].sort(),
         ['/files/card-video.mp4','/files/card.svg','/files/og-alternate.svg','/files/og-cover.svg','/files/og-video.mp4'].sort(),
         'metadata properties must describe actual media URLs, never dimensions, MIME types or captions');
+      const structuredMedia = snapshot.records.filter(row => /^jsonld/.test(row.source));
+      assert.deepEqual(structuredMedia.filter(row=>row.source==='jsonld').map(row=>new URL(row.url).pathname).sort(),
+        ['/files/fallback.mp4','/files/movie.mp4','/files/song-lossless.flac','/files/song.mp3']);
+      const video = structuredMedia.find(row=>row.title==='Typed video');
+      const audio = structuredMedia.find(row=>row.url===origin+'/files/song-lossless.flac');
+      assert.equal(video.thumb, origin + '/files/cover.svg');
+      assert.equal(audio.thumb, origin + '/files/cover-art.svg');
+      assert.equal(structuredMedia.some(row=>/%5Bobject|document-only|\/320$|\/true$/.test(row.url)), false);
       const want = origin + '/files/' + fixture.selected;
       const hero = snapshot.records.filter(row => row.alt === 'Hero');
       assert.equal(hero.length, 1);
@@ -127,7 +143,7 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
     assert.equal(await checkbox.isChecked(),false);
     await preview.locator('label.card-check').click();
     assert.equal(await checkbox.isChecked(),true,'All still permits selecting a linked rendition');
-    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true }));
+    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true, typedStructuredUrlsOnly:true }));
   } finally {
     await context?.close();
     server.close();

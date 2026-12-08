@@ -190,3 +190,12 @@ which set of larger files belongs to it. The Chromium fixture verifies that
 MediaForge keeps that image rather than downloading a linked alternate crop
 as an original. Unambiguous desktop and mobile crops still save their largest
 declared files byte-for-byte. This is a regression test, not a speed comparison.
+
+### JSON-LD fields are not all interchangeable
+
+Schema.org documents [contentUrl](https://schema.org/contentUrl) as the actual
+media URL and allows [image](https://schema.org/image) to be an ImageObject
+or URL. The browser fixture rejects non-URL placeholder values and local node
+references, resolves relative media at the document base, and keeps distinct
+declared files including a lossless audio alternate. A structured link is a
+candidate, not proof it can be downloaded or is the master.
