@@ -16,6 +16,8 @@ const body = '<title>Responsive source fixture</title><base href="/files/"><a hr
   '<img src="preview.svg" srcset="preview.svg 1x, resized.svg 3x" data-original="full.svg" width="80" alt="Original">' +
   '<a href="preview.svg"><img src="preview.svg" data-original="wrapped-original.svg" width="80" alt="Wrapped original"></a>' +
   '<a href="independent-full.svg"><img src="preview.svg" srcset="preview.svg 1x, intermediate.svg 2x" width="80" alt="Independent link"></a>' +
+  '<a href="appears-elsewhere.svg"><img src="appears-elsewhere.svg" srcset="appears-elsewhere.svg 1x, larger-elsewhere.svg 2x" alt="Other set"></a>' +
+  '<img src="appears-elsewhere.svg" alt="Independently visible">' +
   '<img src="plain.svg" srcset="javascript:bad 9000w, ignored.svg 900x bad, plain.svg 1x" width="80" alt="Plain">';
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
@@ -70,6 +72,8 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
       assert.equal(snapshot.records.find(row => row.alt === 'Plain').url, origin + '/files/plain.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Wrapped original').url, origin + '/files/wrapped-original.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Independent link').url, origin + '/files/independent-full.svg');
+      assert.equal(snapshot.records.find(row=>row.url===origin+'/files/landscape.svg')?.responsivePreview,true);
+      assert.equal(snapshot.records.find(row=>row.url===origin+'/files/appears-elsewhere.svg')?.responsivePreview,false);
       {
         await page.locator('#hero').hover();
         const download = page.getByRole('button', { name: 'Download best/original', exact: true });
@@ -86,7 +90,19 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
         assert.deepEqual(await fs.readFile(row.filename), bytes('/files/' + fixture.selected));
       }
     }
-    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true }));
+    const panel=await context.newPage();
+    await panel.goto(worker.url().split('/').slice(0,3).join('/')+'/sidepanel.html');
+    await page.bringToFront();
+    await panel.getByText(/deep scan complete/).waitFor();
+    const preview=panel.locator('.media-card').filter({has:panel.getByText('landscape.svg',{exact:true})});
+    assert.equal(await preview.count(),0,'linked preview must be absent from default Best content');
+    await panel.locator('[data-quick=all]').click();
+    await preview.locator('.meta-chip[title="PREVIEW / DERIVATIVE"]').waitFor();
+    const checkbox=preview.locator('input[data-select]');
+    assert.equal(await checkbox.isChecked(),false);
+    await preview.locator('label.card-check').click();
+    assert.equal(await checkbox.isChecked(),true,'All still permits selecting a linked rendition');
+    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true }));
   } finally {
     await context?.close();
     server.close();

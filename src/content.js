@@ -491,7 +491,7 @@
 
   function imageCandidate(img) {
     const declaredOriginal=lazyOriginalCandidate(img,true);
-    const link=declaredOriginal?null:directMediaUrl(linkedOriginal(img));
+    const link=directMediaUrl(linkedOriginal(img));
     const responsive=declaredOriginal?null:bestSrcset(img,link);
     // A hyperlink to a URL already in srcset is a delivery rendition, not
     // independent evidence of a full-size original or a different crop.
@@ -502,7 +502,10 @@
       const u = new URL(url, location.href);
       if (X && /pbs\.twimg\.com$/i.test(u.hostname) && /\/media\//i.test(u.pathname)) url = X.originalPhotoUrl(url) || url;
     } catch (_) {}
-    return { url: directMediaUrl(url), original: Boolean(original), declaredWidth: responsive && responsive.url === url ? responsive.width : 0 };
+    const linkIsPreview=link&&link!==url&&(responsive?.linkIsRendition||
+      (declaredOriginal&&link===directMediaUrl(img.currentSrc||img.src)));
+    return {url:directMediaUrl(url),original:Boolean(original),
+      declaredWidth:responsive&&responsive.url===url?responsive.width:0,linkedPreview:linkIsPreview?link:''};
   }
 
   function viewportMetrics(el) {
@@ -568,9 +571,10 @@
     };
   }
 
-  function imageRecord(img, position = 0, source = 'img') {
-    const { url, original, declaredWidth } = imageCandidate(img);
+  function imageRecord(img, position = 0, source = 'img', observePreview) {
+    const { url, original, declaredWidth, linkedPreview } = imageCandidate(img);
     if (!url) return null;
+    observePreview?.(url,linkedPreview);
     const isDisplayed = url === directMediaUrl(img?.currentSrc);
     const width = declaredWidth || (isDisplayed ? Number(img?.naturalWidth) || 0 : 0);
     const height = isDisplayed && !declaredWidth ? Number(img?.naturalHeight) || 0 : 0;
@@ -957,6 +961,11 @@
     }
     const map = new Map();
     let position = 0;
+    const bestImages=new Set(), linkedPreviews=new Set();
+    const observePreview=(url,preview)=>{
+      bestImages.add(url);
+      if(preview)linkedPreviews.add(preview);
+    };
     const providerRec = providerPageRecord();
     const add = (input, source) => {
       if (!input?.url) return;
@@ -993,7 +1002,7 @@
       for (const node of nodes) {
         const tag = String(node.localName || '').toLowerCase();
         if (tag === 'img') {
-          add(imageRecord(node, ++position, 'img'), 'img');
+          add(imageRecord(node, ++position, 'img', observePreview), 'img');
         } else if (tag === 'video') {
           const urls = [node.currentSrc, node.src, ...[...node.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
           for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: node.poster || '', width: node.videoWidth || 0, height: node.videoHeight || 0, source: 'video', context: lightContext(node) }, 'video');
@@ -1054,6 +1063,12 @@
     }
     if (isX) {
       for (const bucket of xByTweet.values()) for (const rec of bucket.values()) add({ ...rec, source: 'x-api', pageUrl: location.href, hostname: location.hostname }, 'x-api');
+    }
+    for(const rec of map.values()){
+      if(!['photo','svg','gif'].includes(rec.type))continue;
+      // A partial rendition remains manually selectable, but not when the
+      // same URL is also the best observed image somewhere else on the page.
+      rec.responsivePreview=linkedPreviews.has(rec.url)&&!bestImages.has(rec.url)&&!rec.original;
     }
     return [...map.values()].sort((a, b) => (a.position || 0) - (b.position || 0));
   }

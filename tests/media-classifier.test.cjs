@@ -154,3 +154,12 @@ test('bounded raster headers report complete dimensions or no evidence',()=>{
   assert.deepEqual(rasterDimensions(webp),{width:1920,height:1080});
   assert.equal(rasterDimensions(Buffer.from('<html>not an image</html>')),null);
 });
+
+test('explicitly identified responsive previews remain manually accessible',()=>{
+  const {quickFilterPass}=require('../src/media-classifier.js');
+  const preview={type:'photo',responsivePreview:true,_class:{likelyContent:true}};
+  assert.equal(quickFilterPass(preview,'smart'),false);
+  assert.equal(quickFilterPass(preview,'all'),true);
+  assert.equal(quickFilterPass(preview,'photos'),true);
+  assert.equal(quickFilterPass({type:'photo',responsivePreview:false,_class:{likelyContent:true}},'smart'),true);
+});
