@@ -180,3 +180,13 @@ types. MediaForge keeps URL-bearing properties without creating fake downloads
 from their sibling fields. The packaged Chromium fixture preserves five
 declared image/video URLs while excluding six non-URL values in two viewport
 sizes. Card assets are still metadata discoveries, not certified originals.
+
+### Responsive sources that share a thumbnail
+
+The [HTML image-selection rules](https://html.spec.whatwg.org/multipage/images.html#selecting-an-image-source)
+allow alternative art direction in one picture. When the same displayed URL
+is listed in two eligible groups, the displayed URL alone cannot prove
+which set of larger files belongs to it. The Chromium fixture verifies that
+MediaForge keeps that image rather than downloading a linked alternate crop
+as an original. Unambiguous desktop and mobile crops still save their largest
+declared files byte-for-byte. This is a regression test, not a speed comparison.
