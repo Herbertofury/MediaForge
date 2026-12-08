@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.37
+
+- Preserve supported in-band H.265/HEVC MP4 streams at their original quality. Before saving, MediaForge verifies that the actual video track matches its declared format. Clear in-band streams only; no change to the separate-track muxer or extension permissions.
+
 ## 0.5.36
 
 - Save supported clear in-band AV1 MP4s without re-encoding. For supported playlists without a codec declaration, MediaForge checks the actual video and audio track descriptions before saving. It refuses unsupported types, contradictory declarations and unresolved quality ties rather than downloading a lower rendition. The H.264/AAC split-track path is unchanged.

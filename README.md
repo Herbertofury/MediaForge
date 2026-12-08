@@ -12,7 +12,7 @@ Choose **Save stream MP4** for supported clear same-origin HLS, or **Save as…*
 to choose the filename and destination just for that download. MediaForge
 retains the encoded video and audio without re-encoding. Separate H.264/AAC
 fragmented MP4 tracks are supported when the matching audio is unambiguous.
-The in-band path can also preserve supported AV1 variants, and verifies the
+The in-band path can also preserve supported AV1 and HEVC variants, and verifies the
 actual track descriptions when the playlist does not declare codecs.
 A uniquely highest-resolution stream can be saved without a declared frame rate;
 MediaForge reports that the frame rate is unknown and does not guess at an

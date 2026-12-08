@@ -486,3 +486,26 @@ test('in-band AV1 with no manifest codecs is verified from the clear initializat
   await assert.rejects(hls.assemble(main,root+'/watch',{request:mismatch.request}),/track format/i);
   assert.deepEqual(mismatch.hits,['/best.m3u8','/selected.m3u8','/init.mp4']);
 });
+
+test('a declared clear in-band HEVC track must match its actual sample entry',async()=>{
+  const sound=box('mp4a',Buffer.alloc(28),box('esds',Buffer.alloc(4)));
+  const track=(role,entry)=>box('trak',box('mdia',box('hdlr',Buffer.alloc(8),Buffer.from(role)),
+    box('minf',box('stbl',box('stsd',Buffer.from('0000000000000001','hex'),entry)))));
+  function start(type,version=1){
+    const config=Buffer.alloc(23);config[0]=version;
+    return Buffer.concat([box('ftyp',Buffer.from('isomtest')),box('moov',
+      track('vide',box(type,Buffer.alloc(78),box('hvcC',config))),track('soun',sound))]);
+  }
+  const top=(type)=>'#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=380000,RESOLUTION=320x180,CODECS="'+type+'.1.6.L60.90,mp4a.40.2"\nselected.m3u8';
+  for(const video of ['hvc1','hev1']){
+    const bytes=start(video);
+    const options=fixture({'/best.m3u8':top(video),'/selected.m3u8':media,'/init.mp4':bytes});
+    const accepted=await hls.assemble(main,root+'/watch',{request:options.request});
+    assert.deepEqual(Buffer.from(await accepted.blob.arrayBuffer()),Buffer.concat([bytes,sample]));
+    for(const invalid of [start(video==='hvc1'?'hev1':'hvc1'),start(video,0),start('encv')]){
+      const refused=fixture({'/best.m3u8':top(video),'/selected.m3u8':media,'/init.mp4':invalid});
+      await assert.rejects(hls.assemble(main,root+'/watch',{request:refused.request}));
+      assert.deepEqual(refused.hits,['/best.m3u8','/selected.m3u8','/init.mp4']);
+    }
+  }
+});

@@ -82,10 +82,12 @@
         const avc=/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(declared||'');
         const av1Token=/^av01\.[0-2]\.(?:0\d|1\d|2[0-3])[MH]\.(?:08|10|12)$/;
         const codecs=(declared||'').split(',');
-        const av1=codecs.length===2&&codecs.includes('mp4a.40.2')&&codecs.some(x=>av1Token.test(x));
+        const hevcToken=/^(?:hvc1|hev1)\.[ABC]?\d{1,2}\.[0-9a-f]{1,8}\.[LH][1-9]\d{0,2}(?:\.[0-9a-f]{2}){0,6}$/i;
+        const video=codecs.length===2&&codecs.includes('mp4a.40.2')?
+          codecs.find(x=>av1Token.test(x)||hevcToken.test(x)):null;
         // The byte-copy route can verify in-band codec entries without asking
         // the H.264/AAC split-track muxer to handle another format.
-        const trackProof=declared===undefined?'infer':av1?'av01':null;
+        const trackProof=declared===undefined?'infer':video?.slice(0,4).toLowerCase()||null;
         if (!size || (fps!==undefined&&(!/^\d{1,3}(\.\d{1,3})?$/.test(fps)||+fps<1||+fps>480)) ||
             !/^[1-9]\d{0,9}$/.test(bandwidth) || (!avc&&(!trackProof||a.has('AUDIO')))) fail();
         const width = +size[1], height = +size[2];
@@ -230,11 +232,16 @@
             if(sample||f-e<8||view.getUint32(e)!==0||view.getUint32(e+4)!==1)fail();
             boxes(e+8,f,(codec,start,end)=>{
               if(sample)fail();
-              const info=codec==='mp4a'?[28,'esds']:codec==='av01'?[78,'av1C']:
-                (codec==='avc1'||codec==='avc3')?[78,'avcC']:null;
+              const info=codec==='mp4a'?[28,'esds',4]:codec==='av01'?[78,'av1C',4]:
+                (codec==='avc1'||codec==='avc3')?[78,'avcC',4]:
+                (codec==='hvc1'||codec==='hev1')?[78,'hvcC',23]:null;
               if(!info||end-start<info[0])fail('The MP4 track format could not be verified. Nothing was saved.');
               let config=false;
-              boxes(start+info[0],end,(name,x,y)=>{if(name===info[1]&&y-x>=4){if(config)fail();config=true;}});
+              boxes(start+info[0],end,(name,x,y)=>{
+                if(name!==info[1])return;
+                if(config||y-x<info[2]||(name==='hvcC'&&bytes[x]!==1))fail();
+                config=true;
+              });
               if(!config)fail('The MP4 track format could not be verified. Nothing was saved.');
               sample=codec;
             });
@@ -287,7 +294,7 @@
     const validInit = role ? trackCount===1 && kinds.size===1 && kinds.has(role) : kinds.has('vide') && kinds.has('soun');
     if (!done || (init ? !validInit : pending)) fail();
     if(init&&proof&&(trackCount!==2||formats.size!==2||formats.get('soun')!=='mp4a'||
-        !(proof==='infer'?['av01','avc1','avc3'].includes(formats.get('vide')):formats.get('vide')===proof)))
+        !(proof==='infer'?['av01','avc1','avc3','hvc1','hev1'].includes(formats.get('vide')):formats.get('vide')===proof)))
       fail('The MP4 track format does not match a supported clear stream. Nothing was saved.');
     return sequence;
   }
