@@ -89,6 +89,12 @@ const {chromium}=require('playwright');
    type:'mfgx:convertGif',record:{url:primary,type:'video',variants:[{url:alternate}]},options:{quality:'clean',fps:30,maxWidth:8}
   }),{primary,alternate});
   assert.equal(fallback.ok,true);
+  const blocked=await workerFor(fallback.jobId);
+  const useAlternate=blocked.getByRole('button',{name:'Use alternate source'});
+  await useAlternate.waitFor({timeout:14000});
+  assert.deepEqual(reads,[primary]);
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,1);
+  await useAlternate.click();
   const expected='GIF saved. Alternate source: 16 × 16. GIF: 8 × 8.';
   await panel.getByText(expected,{exact:true}).waitFor({timeout:30000});
   assert.deepEqual(reads,[primary,alternate]);

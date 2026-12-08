@@ -104,6 +104,12 @@ Generic pages do **no eager deep scan and run no full-page MutationObserver**. D
 - **Photos:** upgrades `pbs.twimg.com` resources to `name=orig`.
 - **Inline action buttons:** best/original download plus contextual GIF export in X post action rows.
 
+Direct downloads and ZIPs keep the best **observed** provider rendition's bytes.
+They do not upscale or transcode an original. GIF conversion tries the best
+observed source and reports if it cannot use it. An alternate is optional and
+may be lower quality; MediaForge never selects it silently. The provider may
+not expose the creator's original upload to the browser.
+
 X commonly renders playback through `blob:` URLs, so MediaForge GX uses a split MV3 architecture:
 
 ```text

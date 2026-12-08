@@ -15,6 +15,8 @@ function setProgress(p,msg){p=Math.max(0,Math.min(100,p||0));fill.style.width=`$
 const retryButton=document.getElementById('retry-export');
 const closeButton=document.getElementById('dismiss-export');
 const stopButton=document.getElementById('stop-export');
+const alternateButton=document.getElementById('alternate-export');
+let alternateAvailable=false;
 let stopController=null;
 let activeRun=false, recoveryJob=null, pendingOutput=null, retryClip=null, saveUncertain=false;
 async function terminal(result) {
@@ -25,8 +27,9 @@ async function fail(error){
   const msg=String(error?.message||error||'GIF conversion failed');
   statusEl.textContent=msg;statusEl.classList.add('error');
   detail.textContent=saveUncertain?'Check Chrome Downloads before starting another export.':
-    pendingOutput?'The GIF is ready. Retry saving it without converting again.':'No GIF was saved. Retry this export or open the original post if its link expired.';
+    pendingOutput?'The GIF is ready. Retry saving it without converting again.':alternateAvailable?'No GIF was saved. Retry the best source, or choose an alternate that may be lower quality.':'No GIF was saved. Retry this export or open the original post if its link expired.';
   if(retryButton){retryButton.hidden=!recoveryJob||saveUncertain;retryButton.textContent=pendingOutput?'Retry save':'Retry conversion';}
+  if(alternateButton)alternateButton.hidden=!alternateAvailable||!!pendingOutput||saveUncertain;
   if(closeButton)closeButton.hidden=false;
   await terminal({ok:false,error:msg,uncertain:saveUncertain});
 }
@@ -235,7 +238,7 @@ async function fetchSource(url,stopSignal){
   }
 }
 
-async function run(explicitRetry,signal){
+async function run(explicitRetry,signal,allowAlternate){
   if(!jobId)throw new Error('Missing conversion job.');
   if(pendingOutput)return saveOutput(recoveryJob,pendingOutput);
   const job=recoveryJob||(await loadJob()).job;
@@ -258,7 +261,10 @@ async function run(explicitRetry,signal){
     video.removeAttribute?.('src');video.load?.();
   }
   try{
-    for(const [index,candidate] of candidates.entries()){
+    const startIndex=allowAlternate?1:0;
+    const limit=allowAlternate?candidates.length:1;
+    for(let index=startIndex;index<limit;index++){
+      const candidate=candidates[index];
       let opened=false;
       try{
         statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
@@ -282,6 +288,7 @@ async function run(explicitRetry,signal){
         if(error?.accessRefused||error?.rateLimited||error?.name==='AbortError'||
            (opened&&!(error instanceof MediaReadError)))throw error;
         releaseSource();
+        if(index===0&&candidates.length>1)alternateAvailable=true;
       }
     }
     signal.throwIfAborted();
@@ -317,15 +324,17 @@ async function saveOutput(job,result){
   if(acknowledged)setTimeout(closeSelf,5000);
   else if(closeButton)closeButton.hidden=false;
 }
-async function start(explicitRetry=false){
-  if(activeRun)return;
+async function start(explicitRetry=false,allowAlternate=false){
+  if(activeRun||(allowAlternate&&!alternateAvailable))return;
+  alternateAvailable=false;
+  if(alternateButton)alternateButton.hidden=true;
   activeRun=true;
   statusEl.classList.remove?.('error');
   if(retryButton)retryButton.hidden=true;
   if(closeButton)closeButton.hidden=true;
   const controller=new AbortController();
   stopController=controller;
-  try{await run(explicitRetry,controller.signal);}
+  try{await run(explicitRetry,controller.signal,allowAlternate);}
   catch(error){
     if(stopButton)stopButton.hidden=true;
     if(controller.signal.aborted){
@@ -340,6 +349,7 @@ async function start(explicitRetry=false){
   }
 }
 retryButton?.addEventListener('click',()=>void start(true));
+alternateButton?.addEventListener('click',()=>void start(true,true));
 stopButton?.addEventListener('click',()=>{
   if(!stopButton.hidden)stopController?.abort();
 });

@@ -1,5 +1,10 @@
 'use strict';
 
+if(typeof importScripts==='function')importScripts('x-media.js');
+const observedQuality = globalThis.MediaForgeX
+  || (typeof module==='object'&&module.exports?require('./x-media.js'):null);
+const originalRecord=record=>observedQuality?.bestObservedRecord(record)||record;
+
 const DEFAULTS = Object.freeze({
   hoverTools: true,
   xButtons: true,
@@ -145,6 +150,7 @@ async function getSettings() {
 }
 
 async function startDownload(rec, options = {}) {
+  rec=originalRecord(rec);
   if (!rec || !isDownloadableUrl(rec.url)) throw new Error('No direct downloadable media URL is available.');
   const settings = options.settings || await getSettings();
   const filename = options.filename || buildFilename(rec, settings, options.forceExt);
@@ -162,7 +168,8 @@ async function startBatch(items, options = {}) {
   const records = Array.isArray(items) ? items : [];
   const results = [];
   const seen = new Set();
-  for (const rec of records) {
+  for (const raw of records) {
+    const rec=originalRecord(raw);
     if (!rec?.url || seen.has(rec.url)) continue;
     seen.add(rec.url);
     try {
@@ -253,7 +260,8 @@ async function trackSelectionBatch(records, skipped, pageLocal) {
     return await serializeDownloadReceipt(async () => {
       const unique = new Map();
       let duplicate = 0, rejected = 0;
-      for (const rec of records) {
+      for (const raw of records) {
+        const rec=originalRecord(raw);
         if (!rec?.url || !isDownloadableUrl(rec.url)) rejected++;
         else if (unique.has(rec.url)) duplicate++;
         else unique.set(rec.url,rec);
@@ -539,6 +547,7 @@ async function openJob(prefix, job, page, { active = false } = {}) {
 }
 
 async function queueGif(rec, sender, options = {}) {
+  rec=originalRecord(rec);
   if (!rec || !isDownloadableUrl(rec.url) || String(rec.url).startsWith('data:')) throw new Error('GIF conversion needs a direct HTTP(S) video URL.');
   const settings = await getSettings();
   const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -640,7 +649,7 @@ async function closedGif(tabId){
 
 async function queueZip(records, options = {}) {
   const settings = await getSettings();
-  const usable = (Array.isArray(records) ? records : []).filter((rec) => rec?.url && isDownloadableUrl(rec.url));
+  const usable = (Array.isArray(records) ? records : []).map(originalRecord).filter((rec) => rec?.url && isDownloadableUrl(rec.url));
   if (!usable.length) throw new Error('No downloadable HTTP(S) or data media is selected.');
   const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const title = sanitizeSegment(options.pageTitle || 'page-media', 'page-media', 70);

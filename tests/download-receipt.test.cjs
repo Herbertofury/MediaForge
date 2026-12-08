@@ -149,3 +149,12 @@ test('loss of the progress journal never starts the remaining downloads',async()
   assert.equal(last(f).attempting,true);
   assert.equal(last(f).settled,0);
 });
+
+test('queued direct downloads use top observed bytes and collapse stale duplicate renditions',async()=>{
+ const f=fixture();
+ const origin='https://video.twimg.com/ext_tw_video/12345678/pu/vid/';
+ const small=origin+'640x360/a.mp4', large=origin+'1920x1080/quick.mp4';
+ const variants=[{url:small},{url:large}];
+ await freshWorker().trackSelectionBatch([{type:'video',url:small,variants},{type:'video',url:large,variants}],0,0);
+ assert.deepEqual(f.calls.map(row=>row.url),[large]);
+});
