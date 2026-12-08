@@ -41,7 +41,10 @@ function gifDelayTotal(bytes){
 let context;const evidence={sourceIdentity,checks:{},errors:[]};
 try{
  context=await chromium.launchPersistentContext(path.join(temp,'profile'),{...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),headless:true,acceptDownloads:true,downloadsPath:path.join(temp,'downloads'),args:[`--disable-extensions-except=${extension}`,`--load-extension=${extension}`]});
- const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
+ const expectedWorker = path.posix.join('/', JSON.parse(await fs.readFile(path.join(extension,'manifest.json'),'utf8')).background.service_worker);
+ const isExtensionWorker=target=>{const url=new URL(target.url());return url.protocol==='chrome-extension:'&&url.pathname===expectedWorker;};
+ const worker=context.serviceWorkers().find(isExtensionWorker)||
+   await context.waitForEvent('serviceworker',{predicate:isExtensionWorker,timeout:18000});
  const id=new URL(worker.url()).host;evidence.extensionId=id;evidence.loadedExtensionPath=extension;
  await worker.evaluate(()=>{globalThis.zipReceipts=[];chrome.runtime.onMessage.addListener(message=>{if(['mfgx:zipDone','mfgx:gifDone'].includes(message.type))globalThis.zipReceipts.push(message);});});
  async function receiptFor(jobId){for(let i=0;i<100;i++){const result=await worker.evaluate(id=>globalThis.zipReceipts.find(m=>m.jobId===id),jobId);if(result)return result;await new Promise(r=>setTimeout(r,50));}throw new Error(`ZIP receipt missing: ${jobId}`);}
