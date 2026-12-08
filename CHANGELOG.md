@@ -1,4 +1,9 @@
 # Changelog
+
+## 0.5.65
+
+- Save the exact X photo under the pointer. Avatars and photos missing from post metadata no longer download a neighboring attachment.
+
 ## 0.5.59
 
 - Accelerate GIF color mapping in Clean and Fast modes with Rust WebAssembly. Keep their existing palettes and exact output, preserve the previously shipped Maximum mode, and fall back to JavaScript when needed.
