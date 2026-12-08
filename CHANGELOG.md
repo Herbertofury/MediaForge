@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.8
+
+- Faster maximum-quality GIF color mapping on larger, richly colored frames. Palette, tie-breaking, dithering and frame timing are unchanged.
+- Added a complete animated GIF equivalence test and a repeatable synthetic benchmark.
+
 ## 0.5.7
 
 - Keep a sidebar receipt for the latest batch, with browser-confirmed saves, pending downloads, interruptions, and skipped items.

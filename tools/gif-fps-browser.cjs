@@ -20,16 +20,20 @@ function timing(b){
 (async()=>{
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mediaforge-fps-'));
  const runtime=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
+ const textured=process.env.MFGX_FPS_TEXTURED==='1';
+ const baseline=process.env.MFGX_PALETTE_BASELINE;
+ // Optional controlled comparison: swap only the palette module on loopback.
+ const renderFixture=textured?'testsrc2=s=256x192:r=50:d=1':"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128";
  const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/vendor/gifenc/gifenc.mjs']);
  let browser, server;
  try{
   const source=path.join(dir,'fixture.webm');
-  execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i',"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128",'-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
+  execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i',renderFixture,'-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
   server=http.createServer(async(req,res)=>{
    try{
     if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
     if(!allowed.has(req.url))return res.writeHead(404).end();
-    res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':'text/javascript'}).end(await fs.readFile(path.join(runtime,req.url)));
+    res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':'text/javascript'}).end(await fs.readFile(baseline&&req.url==='/src/quantize.mjs'?baseline:path.join(runtime,req.url)));
    }catch{res.end();}
   });
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -61,8 +65,10 @@ function timing(b){
    await fs.writeFile(gif,bytes);
    const decoded=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-ignore_loop','1','-i',gif,'-vf','scale=1:1,format=gray','-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
    assert.equal(decoded.length,fps);
-   assert.ok(decoded[0]+85<decoded.at(-1),'changing source frames must stay in order');
-   assert.ok(decoded.every((value,i)=>i===0||decoded[i-1]<value),'distinct frames must retain progression');
+   if(!textured){
+    assert.ok(decoded[0]+85<decoded.at(-1),'changing source frames must stay in order');
+    assert.ok(decoded.every((value,i)=>i===0||decoded[i-1]<value),'distinct frames must retain progression');
+   }
    console.log(JSON.stringify({fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),first:decoded[0],last:decoded.at(-1)}));
    await context.close();
   }
