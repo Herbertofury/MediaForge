@@ -26,6 +26,7 @@ const {chromium}=require('playwright');
   });
   await context.route('**/*',route=>{
    const url=route.request().url();
+   if(url.startsWith('chrome-extension://'))return route.continue();
    if(url===home) return route.fulfill({contentType:'text/html',body:
     '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><div data-testid="User-Name"><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></div></article></main>'});
    const key=new URL(url).pathname.split('/').at(-1);
@@ -76,7 +77,39 @@ const {chromium}=require('playwright');
   assert.equal(selected.variants.length,3);
   assert.equal(selected.variants[0].bitrate,2200000);
   assert.equal(selected.variants.find(v=>v.url.endsWith('/1280x720/test.mp4')).bitrate,0);
-  console.log(JSON.stringify({knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true}));
+  const [betterDom, foreignDom] = await page.evaluate(() => {
+   const article = document.querySelector('article');
+   const video = document.createElement('video');
+   video.preload = 'none';
+   video.src = 'https://video.twimg.com/ext_tw_video/120001/pu/vid/640x360/preview.mp4';
+   const urls = ['120001/pu/vid/1920x1080/dom.mp4', '120099/pu/vid/3840x2160/foreign.mp4']
+      .map(path => 'https://video.twimg.com/ext_tw_video/'+path);
+   for (const url of urls) {
+    const source = document.createElement('source');
+    source.src = url; source.type = 'video/mp4'; video.append(source);
+   }
+   article.append(video);
+   return urls;
+  });
+  const merged = await check(items=>items.some(r=>r.url===betterDom && r.xObservedPost?.id===own));
+  const chosen = merged.find(r=>r.url===betterDom && r.xObservedPost?.id===own);
+  assert.deepEqual([chosen.width, chosen.height, chosen.bitrate], [1920, 1080, 0]);
+  assert.deepEqual(chosen.xObservedPost, { id: own, author: 'ClipOwner' });
+  assert.equal(chosen.variants.length, 4);
+  assert.equal(chosen.variants.some(v=>v.url===foreignDom), false);
+  assert.equal(merged.some(r=>r.url!==betterDom && r.xObservedPost?.id===own && r.url.includes('/120001/')), false);
+  const deep = await worker.evaluate(async id=>chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0}),tab);
+  assert.ok(deep.records.some(r=>r.url===betterDom && r.xObservedPost?.id===own));
+  assert.ok(deep.records.some(r=>r.url===foreignDom && !r.xObservedPost), 'unrelated media stays discoverable, without inheriting creator attribution');
+  const panel = await context.newPage();
+  await panel.goto(worker.url().split('/').slice(0,3).join('/')+'/sidepanel.html');
+  await page.bringToFront();
+  await panel.getByRole('button',{name:/@clipowner videos/}).click({timeout:10000});
+  const card = panel.locator('.media-card').filter({has:panel.getByText('dom.mp4',{exact:true})});
+  await card.waitFor({timeout:10000});
+  assert.equal(await panel.locator('.media-card').count(), 1, 'creator scope exposes only the best observed owned attachment');
+  assert.ok((await card.innerText()).includes('1920x1080'));
+  console.log(JSON.stringify({knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});

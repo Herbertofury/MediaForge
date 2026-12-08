@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.55
+
+- Include higher-quality renditions declared by an X player when they match the same attachment. Keep unrelated media out of the creator selection and preserve each file's own resolution and bitrate.
+
 ## 0.5.54
 
 - Report a video resolution only for the rendition the browser actually measured. Other declared files remain available without inheriting the playing video's dimensions.
