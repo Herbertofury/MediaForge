@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.70
+
+- Report when a single media download returned an HTML page instead of showing a false success. Valid saves, browser cancellations, and Save As behavior remain unchanged.
+
 ## 0.5.69
 
 - Use an unambiguous declared media format for extensionless URLs. Lossless FLAC keeps its filename and bytes, and opaque adaptive playlists are not saved as complete direct files.

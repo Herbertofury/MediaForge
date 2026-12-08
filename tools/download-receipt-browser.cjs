@@ -10,7 +10,8 @@ const {chromium}=require('playwright');
  try{
   server=http.createServer((req,res)=>{
    if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
-    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video></main>');
+    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-html.mp4"></video></main>');
+   if(req.url==='/single-html.mp4')return res.writeHead(200,{'Content-Type':'text/html; charset=UTF-8'}).end('<title>Media unavailable</title>');
    if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'){
     held=res;
     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':2048}).write('incomplete transfer');
@@ -81,6 +82,14 @@ const {chromium}=require('playwright');
   assert.ok(failed?.id);
   await panel.evaluate(id=>chrome.downloads.cancel(id),failed.id);
   await panel.getByText(/single-fail\.mp4: Download canceled.*retry/).waitFor({timeout:12000});
+  await button('single-html.mp4').click({timeout:12000});
+  await panel.waitForFunction(()=>!/Requesting download|Download started/.test(document.querySelector('#singleDownloadStatus').textContent),null,{timeout:12000});
+  assert.match(await single.innerText(),/server returned a web page instead of media/i);
+  assert.doesNotMatch(await single.innerText(),/Saved\./);
+  const [unexpected]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-html.mp4');
+  assert.equal(unexpected.state,'complete');
+  assert.match(unexpected.mime,/text\/html/i);
+  assert.equal(await fs.readFile(unexpected.filename,'utf8'),'<title>Media unavailable</title>');
   await button('single-ok.mp4').click({timeout:12000});
   await panel.getByText(/single-ok\.mp4: Saved\./).waitFor({timeout:12000});
   const [completed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-ok.mp4');
@@ -99,7 +108,7 @@ const {chromium}=require('playwright');
   for(let i=0;i<75&&!await worker.evaluate(()=>globalThis.chosenSavePrompt.length);i++)
    await new Promise(resolve=>setTimeout(resolve,40));
   assert.deepEqual(await worker.evaluate(()=>globalThis.chosenSavePrompt),[true]);
-  console.log(JSON.stringify({singleSaved:true,singleCanceledVisible:true,normalDownloadHonorsSavePrompt:true,savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,recoveredInterruptedQueue:true,duplicatesSkipped:1,dismissed:true}));
+  console.log(JSON.stringify({singleSaved:true,singleUnexpectedDocumentVisible:true,singleCanceledVisible:true,normalDownloadHonorsSavePrompt:true,savedBytes:exact.length,failedAfterCancel:true,retainedAcrossReload:true,recoveredInterruptedQueue:true,duplicatesSkipped:1,dismissed:true}));
  }finally{
   held?.destroy();
   await context?.close();

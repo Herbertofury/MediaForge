@@ -487,7 +487,7 @@ function streamMessage(text,cancellable){
   streamStatus.textContent=text;
   stopStream.hidden=!cancellable;
 }
-function verifyBrowserSave(id,{expectedBytes,signal}={}){
+function verifyBrowserSave(id,{expectedBytes,signal,record}={}){
   if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
   return new Promise((resolve,reject)=>{
     let timer,settled=false;
@@ -502,8 +502,13 @@ function verifyBrowserSave(id,{expectedBytes,signal}={}){
     const inspect=()=>chrome.downloads.search({id}).then(([item])=>{
       if(settled)return;
       if(!item||item.id!==id)finish('The browser did not retain the download. Check Downloads before retrying.');
-      else if(item.state==='complete')finish(item.exists!==false&&
-        (expectedBytes===undefined||item.fileSize===expectedBytes)?'':'The browser could not verify the complete file.');
+      else if(item.state==='complete'){
+        if(item.exists===false||(expectedBytes!==undefined&&item.fileSize!==expectedBytes)){
+          finish('The browser could not verify the complete file.');
+        }else if(record&&Classifier?.unexpectedDocument(item.mime,record)){
+          finish('The server returned a web page instead of media. Check Downloads before retrying.');
+        }else finish('');
+      }
       else if(item.state==='interrupted')finish(item.error==='USER_CANCELED'?
         'Download canceled. You can retry from the media card.':
         'The browser interrupted the download. No complete save was verified.');
@@ -548,7 +553,7 @@ async function downloadAndReport(rec,saveAs){
     }
     if(watch.signal.aborted)return result;
     show('Download started. Waiting for browser confirmation.');
-    await verifyBrowserSave(result.downloadId,{signal:watch.signal});
+    await verifyBrowserSave(result.downloadId,{signal:watch.signal,record:rec});
     show('Saved.');
   }catch(error){
     if(!watch.signal.aborted)show(String(error?.message||error).slice(0,240));
