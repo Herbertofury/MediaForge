@@ -248,3 +248,11 @@ test('base64 data metadata agrees with Fetch rejection and forgiving decoding', 
     assert.equal(meta.sizeBytes, bytes.byteLength, payload);
   }
 });
+
+test('direct download and streamed output share one safe Downloads-relative folder',()=>{
+ const P=require('../src/download-path.js');
+ const raw='../Transfers/COM1/Originals';
+ assert.equal(P.downloadPath(raw,'Stream-720p.mp4'),'Transfers/_COM1/Originals/Stream-720p.mp4');
+ assert.equal(P.downloadPath('','Stream-720p.mp4'),'Stream-720p.mp4');
+ assert.equal(P.downloadPath('One/Two/Three/Four/Five/Six','result.zip'),'One/Two/Three/Four/Five/result.zip');
+});

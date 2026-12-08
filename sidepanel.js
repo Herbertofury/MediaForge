@@ -447,7 +447,7 @@ async function saveStream(rec){
       temporaryUrl=URL.createObjectURL(result.blob);
       const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
       try{
-        const id=await chrome.downloads.download({url:temporaryUrl,filename:'MediaForge GX/Stream-'+(stem||'video')+'.mp4',
+        const id=await chrome.downloads.download({url:temporaryUrl,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, 'Stream-'+(stem||'video')+'.mp4'),
           saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
         handedOff=true;
         await savedStream(id,result.blob.size);
@@ -562,14 +562,26 @@ $('#downloadSelected').addEventListener('click',async()=>{
 
 $('#zipSelected').addEventListener('click',async()=>{
   const chosen=await selectionForAction();if(!chosen.length)return;
-  const eligible=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
-  if(!eligible.length){setPill('ZIP NEEDS DIRECT URLs','error');return;}
-  if(chosen.some(r=>Classifier?.adaptiveSourceKind?.(r))){
-    setPill('DESELECT STREAMS TO ZIP FILES','error');return;
+  const b=$('#zipSelected');
+  if(b.classList.contains('busy'))return;
+  const notice=$('#zipSelectionNotice');
+  const blocked=chosen.reduce((n,r)=>n+Number(Boolean(Classifier.zipSourceIssue(r))),0);
+  notice.hidden=false;
+  if(blocked){
+    notice.textContent=blocked+' of '+chosen.length+' selected cannot go in a ZIP. Deselect streams, page-only files or unavailable items, then try again. Nothing was queued.';
+    return;
   }
-  const b=$('#zipSelected');b.classList.add('busy');
-  const r=await sendRuntime({type:'mfgx:queueZip',records:eligible,options:{pageTitle:pageState?.page?.title||'page-media'}});
-  b.classList.remove('busy');setPill(r?.ok?`ZIP ${eligible.length} QUEUED`:'ZIP ERROR',r?.ok?'success':'error');
+  notice.hidden=true;
+  notice.textContent='';
+  b.classList.add('busy');
+  try{
+    const r=await sendRuntime({type:'mfgx:queueZip',records:chosen,options:{pageTitle:pageState?.page?.title||'page-media'}});
+    setPill(r?.ok?'ZIP '+r.count+' QUEUED':'ZIP ERROR',r?.ok?'success':'error');
+    if(!r?.ok){
+      notice.hidden=false;
+      notice.textContent=r?.error||'The ZIP could not be queued. Nothing was saved.';
+    }
+  }finally{b.classList.remove('busy');}
 });
 $('#copySelected').addEventListener('click',async()=>{const urls=(await selectionForAction()).map(r=>r.url);if(!urls.length)return;try{await navigator.clipboard.writeText(urls.join('\n'));setPill(`${urls.length} URLS COPIED`,'success');}catch(_){setPill('COPY ERROR','error');}});
 $('#exportManifest').addEventListener('click',async()=>{
@@ -577,7 +589,7 @@ $('#exportManifest').addEventListener('click',async()=>{
   const payload={exportedAt:new Date().toISOString(),page:pageState?.page||null,count:chosen.length,records:chosen.map(({_id,...r})=>r)};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);
   const host=(pageState?.page?.hostname||'page').replace(/[^a-z0-9._-]+/gi,'_');
-  try{await chrome.downloads.download({url,filename:`MediaForge GX/${host}-media-manifest.json`,saveAs:false,conflictAction:'uniquify'});setPill('JSON EXPORTED','success');}catch(_){setPill('EXPORT ERROR','error');}
+  try{await chrome.downloads.download({url,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, host+'-media-manifest.json'),saveAs:false,conflictAction:'uniquify'});setPill('JSON EXPORTED','success');}catch(_){setPill('EXPORT ERROR','error');}
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 });
 

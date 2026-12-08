@@ -139,3 +139,19 @@ test('GIF and ZIP queue the best observed bytes for a known X attachment',async 
  assert.equal(f.saved.get('zipJob:'+zip.jobId).records[0].url,large);
  assert.equal(record.url,small);
 });
+
+test('ZIP rejects an incomplete selection instead of queueing only direct siblings',async t=>{
+ const f=fixture(t);
+ for(const unusable of [
+   {url:'blob:https://example.test/temporary',type:'video'},
+   {url:'https://example.test/player',nonDownloadable:true},
+   {url:'https://example.test/playlist.m3u8',type:'video'},
+   {url:'',type:'video'},
+ ]) {
+   await assert.rejects(B.queueZip([record,unusable]),/selected|not a complete media file|direct downloadable/i);
+   assert.deepEqual([...f.saved.keys()],['unrelated']);
+ }
+ const result=await B.queueZip([record]);
+ assert.equal(result.count,1);
+ assert.equal(f.saved.get('zipJob:'+result.jobId).records.length,1);
+});
