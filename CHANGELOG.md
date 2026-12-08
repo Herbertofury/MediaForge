@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.10
+
+- X media keeps its source author when a higher-quality rendition arrives without author metadata. Explicit reposted attachments or conflicting source authors no longer inherit the enclosing post author.
+- X post controls reject lookalike status links from other sites without changing rendition choices, selection or permissions.
+
 ## 0.5.9
 
 - Recover acknowledged batch downloads if the extension worker stops while queueing. The sidebar distinguishes known downloads, one uncertain start, and files not attempted. No downloads are automatically started again.

@@ -125,7 +125,9 @@
     if (!raw) return null;
     try {
       const u = new URL(raw, location.href);
-      const m = u.pathname.match(/^\/([^/]+)\/status\/(\d{5,25})/i);
+      if (u.protocol !== 'https:' || u.port || u.username || u.password ||
+          !/^(?:www\.|mobile\.)?(?:x\.com|twitter\.com)$/i.test(u.hostname)) return null;
+      const m = u.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d{5,25})(?:\/(?:video|photo)\/\d+)?\/?$/i);
       return m ? { handle: m[1], tweetId: m[2] } : null;
     } catch (_) {
       return null;
@@ -153,7 +155,8 @@
     const id = articleIdentity(article);
     if (!id) return [];
     const bucket = xByTweet.get(id.tweetId);
-    const records = [...(bucket?.values()||[])].map(r=>({...r,handle:r.handle&&r.handle!=='x'?r.handle:id.handle}));
+    const records = [...(bucket?.values()||[])].map(r=>({...r,
+      handle:r.xAuthorAmbiguous||r.xForeignPostId?'x':r.xAuthor||id.handle}));
     // Only a direct rendition actually shown by a video in this same post.
     // A blob/MSE player or a poster alone is not a downloadable video URL.
     for(const video of article.querySelectorAll('video')){
