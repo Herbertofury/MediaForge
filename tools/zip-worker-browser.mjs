@@ -258,15 +258,21 @@ try{
    }});
  });
  await latePage.goto(`chrome-extension://${id}/converter.html#${lateJob}`);
+ const lateAlternate=latePage.getByRole('button',{name:'Use alternate source'});
+ await lateAlternate.waitFor({timeout:20000});
+ assert.deepEqual(attempts,[high]);
+ assert.equal((await worker.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry);
+ await lateAlternate.click();
  await latePage.waitForFunction(()=>document.querySelector('#status').textContent.includes('GIF saved'),{},{timeout:35000});
  assert.deepEqual(attempts,[high,low]);
  const injected=await latePage.evaluate(()=>globalThis.injectedLateSeek);
  assert.deepEqual(injected.size,[16,16]);assert.ok(injected.from>=0.19&&injected.to>=0.39);
- const recovered=await receiptFor(lateJob);assert.equal(recovered.ok,true);
+ const outcomes=await worker.evaluate(id=>globalThis.zipReceipts.filter(r=>r.jobId===id),lateJob);
+ assert.deepEqual(outcomes.map(r=>r.ok),[false,true]);
+ const recovered=outcomes.at(-1);
  const [recoveredDownload]=await worker.evaluate(id=>chrome.downloads.search({id}),recovered.downloadId);
  assert.equal(recoveredDownload.state,'complete');
  assert.equal((await worker.evaluate(async()=> (await chrome.downloads.search({})).length)),downloadsBeforeRetry+1);
- assert.equal(await worker.evaluate(id=>globalThis.zipReceipts.filter(r=>r.jobId===id).length,lateJob),1);
  const recoveredBytes=await fs.readFile(recoveredDownload.filename);
  assert.equal(gifDelayTotal(recoveredBytes),120);
  const samples=await driver.evaluate(async encoded=>{

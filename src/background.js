@@ -603,7 +603,7 @@ function publishGif(job,result,tabId){
     if(Number.isInteger(job.sourceTabId)){
       // Page UI can be gone; the saved sidebar report is the durable outcome.
       try { chrome.tabs.sendMessage(job.sourceTabId,{type:'mfgx:sourceGifDone',jobId:job.id,
-        ok:result.status==='saved',cancelled:result.status==='canceled',error:report.error},
+        ok:result.status==='saved',cancelled:result.status==='canceled',error:report.error,retryable:result.retryable===true},
         {frameId:job.sourceFrameId||0})?.catch?.(()=>{}); } catch {}
     }
     return report;
@@ -623,7 +623,7 @@ function settleGif(message,sender){
       return {ok:true};
     }
     const status=message.ok===true?'saved':message.cancelled===true?'canceled':'failed';
-    await publishGif(job,{status,error:status==='failed'?gifError(message.error):'',videoSize:message.videoSize},tabId);
+    await publishGif(job,{status,error:status==='failed'?gifError(message.error):'',videoSize:message.videoSize,retryable:status==='failed'&&message.uncertain!==true},tabId);
     if(status==='failed')await area.set({[key]:{...job,stage:message.uncertain===true?'saving':'failed',error:gifError(message.error)}});
     else await area.remove([key,worker]);
     return {ok:true};
