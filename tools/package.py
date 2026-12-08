@@ -16,7 +16,7 @@ RUNTIME = (
     'src/x-interceptor.js', 'src/x-media-page.js', 'src/quantize.mjs', 'src/gif-utils.mjs', 'src/media-classifier.js',
     'src/zip-core.js', 'src/zip-stream.js', 'src/clear-hls.js', 'src/download-path.js', 'vendor/gifenc/gifenc.mjs',
     'vendor/zipjs/LICENSE', 'vendor/zipjs/zip-core.min.js',
-    'src/stream-mux.js', 'src/stream-mux-worker.mjs',
+    'src/stream-mux.js', 'src/stream-mux-worker.mjs', 'src/stream-disk-mux-worker.mjs',
     'vendor/hls-mux/mediaforge_hls_browser_mux.mjs', 'vendor/hls-mux/mediaforge_hls_browser_mux_bg.wasm',
     'vendor/hls-mux/DEPENDENCY-LICENSES.txt', 'vendor/hls-mux/SHA256.txt',
     *(f'icons/icon{i}.png' for i in (16, 32, 48, 128)),

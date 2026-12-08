@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {mux}=require('../src/stream-mux.js');
+const {mux,muxStaged}=require('../src/stream-mux.js');
 const tracks=[{resources:[{bytes:new Uint8Array([1])}]}];
 function fixture(reply){
   const worker={calls:0,terminated:0,postMessage(data,transfers){
@@ -35,4 +35,17 @@ test('worker deadline rejects and terminates without returning a partial result'
   const worker=fixture();
   await assert.rejects(mux({tracks},new AbortController().signal,{start:()=>worker,timeout:1}),/timed out/);
   assert.equal(worker.terminated,1);
+});
+
+test('staged worker can report only a bounded complete byte count, never a memory blob',async()=>{
+  const stage={tracks,total:2000};
+  const start=response=>()=>({
+    postMessage(payload,transfers){assert.equal(payload,stage);assert.deepEqual(transfers,[]);queueMicrotask(()=>this.onmessage({data:response}));},
+    terminate(){}
+  });
+  const signal=new AbortController().signal;
+  assert.equal(await muxStaged(stage,signal,{start:start({ok:true,bytes:4096})}),4096);
+  for(const bytes of [0,128*1024*1024+1,Uint8Array.of(1),Infinity]){
+    await assert.rejects(muxStaged(stage,signal,{start:start({ok:true,bytes})}),/No alternate source/);
+  }
 });

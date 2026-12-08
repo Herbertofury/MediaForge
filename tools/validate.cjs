@@ -35,7 +35,8 @@ for(const name of ['manifest.json','manifest.opera-gx.json','manifest.chromium.j
   const variant=JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
   check(variant.content_security_policy?.extension_pages===wasmCsp, name+': local-only WASM policy required');
 }
-check(fs.existsSync(path.join(root,'src/stream-mux-worker.mjs')),'local stream worker missing');
+for (const worker of ['src/stream-mux-worker.mjs','src/stream-disk-mux-worker.mjs'])
+  check(fs.existsSync(path.join(root,worker)),'local stream worker missing: '+worker);
 const muxRoot=path.join(root,'vendor/hls-mux');
 const muxExpected=new Set(['mediaforge_hls_browser_mux.mjs','mediaforge_hls_browser_mux_bg.wasm','DEPENDENCY-LICENSES.txt']);
 for(const row of fs.readFileSync(path.join(muxRoot,'SHA256.txt'),'utf8').trim().split(/\r?\n/)){

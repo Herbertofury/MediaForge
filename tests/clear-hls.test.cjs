@@ -217,3 +217,89 @@ test('a mux callback is not invoked for an in-band stream and original bytes sta
   const result=await hls.assemble(main,root+'/watch',{request:f.request,muxSplit:async()=>assert.fail('must not remux in-band media')});
   assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
 });
+
+function fakeStageFolder() {
+  const files=new Map([['control.keep',{blob:new Blob(['unrelated'])}]]);
+  const deleted=[];
+  const folder={
+    async removeEntry(name){
+      deleted.push(name);
+      if(!files.delete(name))throw new DOMException('missing','NotFoundError');
+    },
+    async getFileHandle(name){
+      if(!files.has(name))files.set(name,{blob:new Blob()});
+      const entry=files.get(name);
+      return {
+        async getFile(){return entry.blob;},
+        async createWritable(){
+          let chunks=[];
+          return {
+            async write(bytes){chunks.push(bytes.slice());},
+            async close(){entry.blob=new Blob(chunks);chunks=[];},
+            async abort(){chunks=[];}
+          };
+        }
+      };
+    }
+  };
+  return {
+    files,deleted,
+    navigator:{
+      locks:{request:async(_name,_options,handle)=>handle({})},
+      storage:{getDirectory:async()=>({getDirectoryHandle:async()=>folder})}
+    }
+  };
+}
+
+test('disk split staging gives the mux only exact proven ranges and keeps final bytes alive through the save receipt',async()=>{
+  const {navigator,files,deleted}=fakeStageFolder();
+  const {request,hits}=splitFixture();
+  const expected=Uint8Array.of(0,0,0,12,102,116,121,112,1,2,3,4);
+  const actual=await hls.withSave(main,root+'/watch',{request,
+    async stagedMux(stage){
+      const all=new Uint8Array(await (await stage.input.getFile()).arrayBuffer());
+      assert.equal(all.length,stage.total);
+      assert.deepEqual(stage.tracks.map(({kind})=>kind),['video','audio']);
+      for(const track of stage.tracks){
+        const {name,position,length}=track.manifest;
+        assert.equal(name,track.kind+'.m3u8');
+        const manifest=new TextDecoder().decode(all.subarray(position,position+length));
+        assert.match(manifest,/^#EXTM3U/);
+        assert.doesNotMatch(manifest,/https:/);
+        for(const {name,position,length,bytes} of track.resources){
+          assert.equal(bytes,undefined);
+          assert.ok(manifest.includes(name));
+          assert.equal(all.subarray(position,position+length).length,length);
+        }
+      }
+      const out=await stage.output.createWritable();
+      await out.write(expected);await out.close();
+      return expected.length;
+    }},async result=>{
+      assert.ok(files.has('pending-split-output.mp4'));
+      assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()),expected);
+      return result.quality;
+    },navigator);
+  assert.deepEqual(actual,{width:1280,height:720,fps:120});
+  assert.equal(hits.filter(p=>p==='/best.m3u8').length,1);
+  assert.ok(!hits.includes('/preview.m3u8'));
+  assert.deepEqual([...files.keys()],['control.keep']);
+  assert.ok(!deleted.includes('control.keep'));
+});
+
+test('split disk cancellation or an incomplete worker result removes only owned staging, never saving or falling back',async()=>{
+  for(const cancel of [false,true]){
+    const {navigator,files}=fakeStageFolder();
+    const controller=new AbortController();
+    const {request,hits}=splitFixture();
+    await assert.rejects(hls.withSave(main,root+'/watch',{request,signal:controller.signal,
+      async stagedMux(){
+        if(cancel)controller.abort();
+        return 9; // empty output file cannot attest to this size
+      },
+      muxSplit:async()=>assert.fail('must not fall back')
+    },()=>assert.fail('must not save'),navigator),cancel?{name:'AbortError'}:/temporary stream copy was incomplete/);
+    assert.deepEqual([...files.keys()],['control.keep']);
+    assert.ok(!hits.includes('/preview.m3u8'));
+  }
+});

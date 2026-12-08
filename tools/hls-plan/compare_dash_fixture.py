@@ -18,7 +18,8 @@ def run(*args, root):
     return subprocess.check_output(args, cwd=root, stderr=subprocess.PIPE, timeout=35)
 
 
-def build(root, *, variable=False, audio_delay=False, bframes=False):
+def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2):
+    assert type(duration) is int and 1 <= duration <= 60
     # Preserve native source timing: deliberately do not normalize the high
     # track back to CFR when generating the variable-cadence test case.
     chain = (
@@ -31,7 +32,7 @@ def build(root, *, variable=False, audio_delay=False, bframes=False):
     picture_reorder = ['-bf', '3'] if bframes else []
     rate = 44100 if audio_delay else 48000
     run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=120',
-        *offsets, '-f', 'lavfi', '-i', f'sine=frequency=880:sample_rate={rate}', '-t', '2',
+        *offsets, '-f', 'lavfi', '-i', f'sine=frequency=880:sample_rate={rate}', '-t', str(duration),
         '-filter_complex_threads', '2', '-filter_complex',
         chain,
         '-map', '[high]', '-map', '[low]', '-map', '1:a:0',

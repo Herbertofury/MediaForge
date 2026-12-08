@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.30
+- Save larger supported clear split HLS without keeping a full video in browser memory. The sidebar stages verified video and audio in temporary browser storage and writes a standard MP4 without re-encoding. The disk-backed split path supports up to 128 MiB of input, subject to browser storage limits. The 15 MiB memory-only fallback and existing in-band saves are unchanged.
+- A canceled or incomplete save does not publish an MP4 or silently substitute a lower-quality rendition.
+
 ## 0.5.29
 - Save supported clear HLS that delivers H.264 video and default AAC audio as separate fragmented MP4 tracks. MediaForge selects the best advertised picture quality, then combines the original encoded tracks without re-encoding or substituting a preview.
 - Clear split streams are limited to 15 MiB of input in the browser. In-band HLS keeps the existing disk-backed path. Unsupported or incomplete streams remain visible; no partial MP4 is saved.

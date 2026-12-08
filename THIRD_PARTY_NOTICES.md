@@ -56,3 +56,8 @@ The optional Rust helper in the source archive uses declared Cargo dependencies,
 ## Browser stream copy (WebAssembly)
 
 The browser mux uses [hls-transmux 0.10.0](https://github.com/Logosww/hls-engine/tree/v0.10.0) (MIT) and wasm-bindgen 0.2.100, compiled into a local extension asset. Only complete, unencrypted same-origin source tracks accepted by the extension preflight are sent to it. It is not a network downloader. The package includes the resolved crate notices in [vendor/hls-mux/DEPENDENCY-LICENSES.txt](vendor/hls-mux/DEPENDENCY-LICENSES.txt). Build and verification steps are in [tools/hls-browser-mux/README.md](tools/hls-browser-mux/README.md).
+
+The disk-backed browser build applies a small MediaForge portability patch
+on top of the verified MIT-licensed hls-transmux 0.10.0 source archive; the
+original license remains included. See [prepare_disk.py](tools/hls-browser-mux/prepare_disk.py)
+for the exact pinned source archive digest and changes.
