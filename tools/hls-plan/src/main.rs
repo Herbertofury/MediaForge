@@ -1,5 +1,7 @@
 #[cfg(feature = "fetch")]
 mod fetch;
+#[cfg(feature = "fetch")]
+mod iso_fragments;
 mod transport;
 
 use m3u8_rs::{AlternativeMediaType, VariantStream, parse_master_playlist, parse_media_playlist};
@@ -74,6 +76,7 @@ struct MediaReceipt {
     sequence: u64,
     duration_ms: u64,
     segment_names: Vec<String>,
+    init_uri: Option<String>,
     #[cfg(feature = "fetch")]
     segment_durations_ms: Vec<u64>,
 }
@@ -83,6 +86,7 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
     let mut declared = 0;
     let mut ended = false;
     let mut waiting_for_uri = false;
+    let mut init_maps = 0;
     for line in text
         .lines()
         .map(str::trim)
@@ -95,6 +99,7 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         match line.split(':').next().unwrap_or("") {
             "#EXT-X-ENDLIST" if line == "#EXT-X-ENDLIST" && !waiting_for_uri => ended = true,
             "#EXTINF" if !waiting_for_uri && line.starts_with("#EXTINF:") => waiting_for_uri = true,
+            "#EXT-X-MAP" if declared == 0 && !waiting_for_uri && init_maps == 0 => init_maps += 1,
             "#EXT-X-VERSION"
             | "#EXT-X-TARGETDURATION"
             | "#EXT-X-MEDIA-SEQUENCE"
@@ -126,6 +131,22 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
     {
         return Err("malformed_manifest");
     }
+    let mut init_uri = None;
+    for segment in &media.segments {
+        if let Some(map) = &segment.map {
+            if map.byte_range.is_some()
+                || map.uri.is_empty()
+                || init_uri.as_ref().is_some_and(|uri| uri != &map.uri)
+            {
+                return Err("unsupported_initialization_map");
+            }
+            init_uri = Some(map.uri.clone());
+        }
+    }
+    if init_uri.is_some() != (init_maps == 1) || (init_maps == 1 && media.segments[0].map.is_none())
+    {
+        return Err("unsupported_initialization_map");
+    }
     let mut duration_ms = 0u64;
     #[cfg(feature = "fetch")]
     let mut segment_durations_ms = Vec::with_capacity(declared);
@@ -148,6 +169,7 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         segments: declared,
         sequence: media.media_sequence,
         duration_ms,
+        init_uri,
         #[cfg(feature = "fetch")]
         segment_durations_ms,
         segment_names: media.segments.into_iter().map(|s| s.uri).collect(),
@@ -320,9 +342,16 @@ fn main() -> ExitCode {
         Download(PathBuf),
         #[cfg(feature = "fetch")]
         Mux(PathBuf, PathBuf),
+        #[cfg(feature = "fetch")]
+        Fragmented(PathBuf),
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
         (None, None, None, None) => Mode::Plan,
+        #[cfg(feature = "fetch")]
+        (Some(flag), Some(output), None, None) if flag == "--fetch-clear-fmp4" => {
+            Mode::Fragmented(output.into())
+        }
+
         #[cfg(feature = "fetch")]
         (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-mp4" => {
             Mode::Mux(tool.into(), output.into())
@@ -355,6 +384,12 @@ fn main() -> ExitCode {
         Mode::Download(output) => {
             return report_download(fetch::download(&bytes, output), "downloaded_ts");
         }
+        Mode::Fragmented(output) => {
+            return report_download(
+                fetch::download_fragmented(&bytes, output),
+                "downloaded_fmp4",
+            );
+        }
         Mode::Mux(tool, output) => {
             return report_download(fetch::download_mp4(&bytes, tool, output), "downloaded_mp4");
         }
@@ -362,6 +397,9 @@ fn main() -> ExitCode {
     }
     if let Mode::Assemble(root, output) = mode {
         return match inspect_media(&bytes).and_then(|receipt| {
+            if receipt.init_uri.is_some() {
+                return Err("mpegts_playlist_required");
+            }
             transport::assemble(&receipt.segment_names, &root, &output)
                 .map(|length| (receipt.segments, length))
         }) {
@@ -451,6 +489,7 @@ mod tests {
                 segments: 2,
                 sequence: 5,
                 duration_ms: 3500,
+                init_uri: None,
                 segment_names: vec!["one.ts".to_owned(), "two.ts".to_owned()],
                 #[cfg(feature = "fetch")]
                 segment_durations_ms: vec![1500, 2000],

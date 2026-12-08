@@ -1,4 +1,4 @@
-use super::{Audio, MAX_BYTES, inspect_media, plan, transport};
+use super::{Audio, MAX_BYTES, inspect_media, iso_fragments, plan, transport};
 use std::{
     fs,
     io::{self, Read},
@@ -106,7 +106,7 @@ pub(super) struct Saved {
 }
 
 pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str> {
-    download_track_job(raw, output, None)
+    download_track_job(raw, output, None, false)
 }
 
 pub(super) fn download_mp4(
@@ -117,13 +117,18 @@ pub(super) fn download_mp4(
     if !ffmpeg.is_absolute() || !ffmpeg.is_file() {
         return Err("explicit_ffmpeg_binary_required");
     }
-    download_track_job(raw, output, Some(ffmpeg))
+    download_track_job(raw, output, Some(ffmpeg), false)
+}
+
+pub(super) fn download_fragmented(raw: &[u8], output: &Path) -> Result<Saved, &'static str> {
+    download_track_job(raw, output, None, true)
 }
 
 fn download_track_job(
     raw: &[u8],
     output: &Path,
     mux: Option<&Path>,
+    fragmented: bool,
 ) -> Result<Saved, &'static str> {
     let input = std::str::from_utf8(raw)
         .map_err(|_| "invalid_or_unauthorized_url")?
@@ -133,7 +138,11 @@ fn download_track_job(
     }
     let url = Url::parse(input).map_err(|_| "invalid_or_unauthorized_url")?;
     validate_url(&url)?;
-    let ext = if mux.is_some() { "mp4" } else { "ts" };
+    let ext = if mux.is_some() || fragmented {
+        "mp4"
+    } else {
+        "ts"
+    };
     if output.extension().and_then(|s| s.to_str()) != Some(ext) {
         return Err("wrong_output_container");
     }
@@ -157,6 +166,11 @@ fn download_track_job(
     let selected = child(&url, &selection.uri)?;
     let (video, mut sources) = segment_urls(&agent, &selected)?;
     let video_count = sources.len();
+    match (fragmented, video.init_uri.as_deref()) {
+        (true, Some(init)) => sources.insert(0, child(&selected, init)?),
+        (false, None) => {}
+        _ => return Err("unexpected_segment_container"),
+    }
     match (mux, selection.audio) {
         (None, Audio::InBand) => {}
         (None, _) => return Err("in_band_audio_required"),
@@ -169,6 +183,9 @@ fn download_track_job(
                     .ok_or("audio_group_missing")?,
             )?;
             let (companion, audio_sources) = segment_urls(&agent, &audio)?;
+            if companion.init_uri.is_some() {
+                return Err("unexpected_segment_container");
+            }
             if !aligned(&video, &companion) {
                 return Err("unaligned_audio_and_video_playlists");
             }
@@ -194,7 +211,12 @@ fn download_track_job(
             &agent,
             source,
             left.min(Duration::from_secs(8)),
-            MAX_SEGMENT.min(MAX_TOTAL - total),
+            (if fragmented && i == 0 {
+                iso_fragments::MAX_META
+            } else {
+                MAX_SEGMENT
+            })
+            .min(MAX_TOTAL - total),
         )?;
         let name = format!("segment-{i:05}.ts");
         let file_path = stage.root.join(&name);
@@ -210,12 +232,27 @@ fn download_track_job(
         {
             return Err("segment_transfer_incomplete");
         }
+        drop(file);
+        if fragmented && i == 0 {
+            iso_fragments::validate_init(&stage.root.join(&stage.names[0]))?;
+        }
         total += len;
     }
     if timer.elapsed() >= JOB_LIMIT {
         return Err("job_deadline_exceeded");
     }
-    let bytes = if let Some(ffmpeg) = mux {
+    let bytes = if fragmented {
+        let container = stage.root.join("selected.mp4");
+        let bytes = iso_fragments::assemble(
+            &stage.root.join(&stage.names[0]),
+            &stage.names[1..],
+            &stage.root,
+            &container,
+            output,
+        );
+        stage.names.push("selected.mp4".to_owned());
+        bytes?
+    } else if let Some(ffmpeg) = mux {
         let tracks = ["selected-video.ts", "selected-audio.ts", "selected.mp4"];
         let video = stage.root.join(tracks[0]);
         let audio = stage.root.join(tracks[1]);
@@ -256,7 +293,7 @@ fn download_track_job(
         height: selection.height,
         fps: selection.fps,
         bytes,
-        segments: sources.len(),
+        segments: sources.len() - usize::from(fragmented),
     })
 }
 
@@ -401,6 +438,7 @@ mod tests {
                 sequence,
                 duration_ms: durations.iter().sum(),
                 segment_names: vec![],
+                init_uri: None,
                 segment_durations_ms: durations,
             }
         }

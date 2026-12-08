@@ -1,8 +1,8 @@
 import hashlib, http.server, json, os, pathlib, re, shutil, subprocess, sys, tempfile, threading, time
 exe = sys.argv[1]
 assert hashlib.sha256(pathlib.Path(exe).read_bytes()).hexdigest() == 'ac8abef21e2c2a6a341cff7969b05497aad40390b22beb5ab1bd1cdcf8792df5'
-def run(*cmd):
-    return subprocess.check_output(cmd, stderr=subprocess.PIPE)
+def run(*cmd, cwd=None):
+    return subprocess.check_output(cmd, stderr=subprocess.PIPE, cwd=cwd)
 parent=pathlib.Path(sys.argv[2])
 with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
     root=pathlib.Path(scratch)
@@ -30,6 +30,15 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
     (root/'misaligned-master.m3u8').write_text(split_master.replace("preferred-audio.m3u8","misaligned-audio.m3u8"), encoding='ascii')
     (root/'misaligned-audio.m3u8').write_text(re.sub(r'(?<=#EXTINF:)[0-9.]+','2.200000',
         (root/'preferred-audio.m3u8').read_text(encoding='ascii')),encoding='ascii')
+    run('ffmpeg','-v','error','-f','lavfi','-i','testsrc2=size=1280x720:rate=120:duration=2',
+        '-f','lavfi','-i','sine=frequency=440:sample_rate=48000:duration=2','-c:v','libx264','-preset','ultrafast',
+        '-pix_fmt','yuv420p','-g','120','-sc_threshold','0','-threads','2','-c:a','aac','-b:a','96k',
+        '-hls_time','1','-hls_playlist_type','vod','-hls_segment_type','fmp4','-hls_fmp4_init_filename','fragmented-init.mp4',
+        '-hls_segment_filename','fragmented-%02d.m4s','fragmented.m3u8',cwd=root)
+    (root/'fragmented-master.m3u8').write_text(master.read_text().replace("best.m3u8","fragmented.m3u8"),encoding='ascii')
+    (root/'protected-fragmented-master.m3u8').write_text(master.read_text().replace("best.m3u8","protected-fragmented.m3u8"),encoding='ascii')
+    (root/'protected-fragmented.m3u8').write_text((root/'fragmented.m3u8').read_text().replace('fragmented-init.mp4','protected-fragmented-init.mp4'),encoding='ascii')
+    (root/'protected-fragmented-init.mp4').write_bytes((root/'fragmented-init.mp4').read_bytes()+b'\0\0\0\x08pssh')
     class Handler(http.server.SimpleHTTPRequestHandler):
         requested=[]
         def __init__(self,*a,**kw): super().__init__(*a,directory=root,**kw)
@@ -185,7 +194,28 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         check = subprocess.run([helper,"--fetch-clear-mp4",ffmpeg,str(failed_sync)],input=bad_sync_url.encode(),capture_output=True)
         assert check.returncode==1 and json.loads(check.stdout)["reason"]=="unaligned_audio_and_video_playlists", check
         assert not any(p.endswith('.ts') for p in Handler.requested[before:]) and not failed_sync.exists()
+        fragments_dest = root/'fragmented-native.mp4'
+        before = len(Handler.requested)
+        fragment_url = f'http://127.0.0.1:{srv.server_port}/fragmented-master.m3u8'
+        fragment_result = json.loads(subprocess.check_output([helper, "--fetch-clear-fmp4", str(fragments_dest)], input=fragment_url.encode()))
+        fragment_trace = Handler.requested[before:]
+        fragment_files = sorted(root.glob("fragmented-*.m4s"))
+        fragment_source = (root/'fragmented-init.mp4').read_bytes() + b"".join(f.read_bytes() for f in fragment_files)
+        assert fragment_trace == ["/fragmented-master.m3u8", "/fragmented.m3u8", "/fragmented-init.mp4", *["/"+f.name for f in fragment_files]]
+        assert fragment_result["kind"]=="downloaded_fmp4" and fragment_result["segments"]==len(fragment_files) and fragment_result["fps"]==120
+        assert fragments_dest.read_bytes()==fragment_source
+        assembled_frames=run('ffmpeg','-v','error','-i',str(fragments_dest),'-map','0:v:0','-f','framemd5','-')
+        playlist_frames=run('ffmpeg','-v','error','-i',str(root/'fragmented.m3u8'),'-map','0:v:0','-f','framemd5','-')
+        assert hashes(assembled_frames)==hashes(playlist_frames) and len(hashes(assembled_frames))==240
+        assert pcm(fragments_dest)==pcm(root/'fragmented.m3u8')
+        bad_fragments=root/'protected-no-output.mp4'
+        protected_url=f'http://127.0.0.1:{srv.server_port}/protected-fragmented-master.m3u8'
+        before=len(Handler.requested)
+        refused=subprocess.run([helper,"--fetch-clear-fmp4",str(bad_fragments)],input=protected_url.encode(),capture_output=True)
+        assert refused.returncode==1 and json.loads(refused.stdout)["reason"]=="protected_or_keyed_manifest",refused
+        assert not bad_fragments.exists() and not list(root.glob(".mediaforge-http-*"))
+        assert not any(path.endswith(".m4s") for path in Handler.requested[before:])
         assert sorted(requests_reference) == ['/best-00.ts','/best-01.ts']
         assert not any(p.startswith('/preview-') for p in Handler.requested)
-        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'referenceSegments':requests_reference,'nativeHttpTrace':http_trace,'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True,'noPacketAlignedShortOutput':True,'redirectNotFollowed':True,'noCrossOriginSegments':True,'403Respected':True,'429Respected':True,'missingLengthRejected':True,'splitTrackFrames':240,'splitTrackAudioMatches':True,'unalignedSplitRejected':True,'splitTrace':split_trace,'optionalStreamlinkReference':second_reference}))
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'referenceSegments':requests_reference,'nativeHttpTrace':http_trace,'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True,'noPacketAlignedShortOutput':True,'redirectNotFollowed':True,'noCrossOriginSegments':True,'403Respected':True,'429Respected':True,'missingLengthRejected':True,'splitTrackFrames':240,'splitTrackAudioMatches':True,'unalignedSplitRejected':True,'splitTrace':split_trace,'optionalStreamlinkReference':second_reference,'fmp4Bytes':len(fragment_source),'fmp4Frames':240,'fmp4AudioMatches':True,'fmp4InitRequestedOnce':True,'protectedFmp4Refused':True}))
         srv.shutdown()

@@ -98,8 +98,9 @@ extension does not install, execute, or import settings from competing scripts.
 A complete original should preserve dimensions, frame cadence, audio language,
 and every expected segment. Coverage is a matrix, not a catch-all claim:
 responsive pictures and observed direct files are already in the extension;
-the new standalone HLS prototype has clear in-band MPEG-TS and one verified
-separate-audio MPEG-TS-to-MP4 path. Live streams, fMP4/DASH, ambiguous languages,
+the new standalone HLS prototype has clear in-band MPEG-TS or simple fragmented MP4, and one verified
+separate-audio MPEG-TS-to-MP4 path. Live streams, DASH, ambiguous languages,
 denied URLs and encrypted media are not silently labeled complete.
 
 On the two-second clear loopback fixture, MediaForge, yt-dlp 2026.12.06 and Streamlink 8.6.3 chose the same 1280x720, 120 fps source without fetching the preview. Streamlink matched all 240 decoded video frame hashes, but its transport bytes and decoded audio hash differed in this one run. The native MediaForge download matched the supplied transport bytes exactly; the independent MP4 readback matched the yt-dlp fixture's frame timestamps and decoded audio. This is one fixture, not a cross-site superiority or speed claim. The separate-audio test also preserved the matching default audio and all 240 video frames without re-encoding, and rejected an unaligned variant before fetching its segments.
+\nA separate clear fragmented-MP4 test preserved 5,817,618 source bytes, 240 decoded video frames, and decoded audio. Its single initialization file was requested exactly once. A protection marker in the initialization prevented any media-segment requests. This is deliberately narrower than general HLS fMP4 or DASH compatibility.\n
