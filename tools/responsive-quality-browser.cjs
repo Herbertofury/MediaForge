@@ -7,13 +7,15 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium } = require('playwright');
 
-const body = '<title>Responsive source fixture</title><base href="/files/"><picture>' +
+const body = '<title>Responsive source fixture</title><base href="/files/"><a href="landscape.svg"><picture>' +
   '<source media="(min-width: 700px)" sizes="250px" srcset="landscape.svg 480w, landscape,best.svg?token=a,b 1800w">' +
   '<source media="(max-width: 699px)" sizes="250px" srcset="portrait.svg 480w, portrait,best.svg 3500w">' +
   '<img id="hero" src="fallback.svg" srcset="fallback.svg 1x, unrelated-fallback.svg 20x" ' +
-  'data-src="placeholder.svg" sizes="250px" width="250" height="120" alt="Hero"></picture>' +
+  'data-src="placeholder.svg" sizes="250px" width="250" height="120" alt="Hero"></picture></a>' +
   '<img src="lazy.svg" srcset="lazy.svg 1x, retina.svg 3x" data-src="preview.svg" width="80" alt="Retina">' +
   '<img src="preview.svg" srcset="preview.svg 1x, resized.svg 3x" data-original="full.svg" width="80" alt="Original">' +
+  '<a href="preview.svg"><img src="preview.svg" data-original="wrapped-original.svg" width="80" alt="Wrapped original"></a>' +
+  '<a href="independent-full.svg"><img src="preview.svg" srcset="preview.svg 1x, intermediate.svg 2x" width="80" alt="Independent link"></a>' +
   '<img src="plain.svg" srcset="javascript:bad 9000w, ignored.svg 900x bad, plain.svg 1x" width="80" alt="Plain">';
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
@@ -66,7 +68,9 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
       assert.equal(snapshot.records.find(row => row.alt === 'Retina').url, origin + '/files/retina.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Original').url, origin + '/files/full.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Plain').url, origin + '/files/plain.svg');
-      if (fixture.width > 700) {
+      assert.equal(snapshot.records.find(row => row.alt === 'Wrapped original').url, origin + '/files/wrapped-original.svg');
+      assert.equal(snapshot.records.find(row => row.alt === 'Independent link').url, origin + '/files/independent-full.svg');
+      {
         await page.locator('#hero').hover();
         const download = page.getByRole('button', { name: 'Download best/original', exact: true });
         await download.click();
@@ -82,7 +86,7 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
         assert.deepEqual(await fs.readFile(row.filename), bytes('/files/' + fixture.selected));
       }
     }
-    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true }));
+    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true }));
   } finally {
     await context?.close();
     server.close();
