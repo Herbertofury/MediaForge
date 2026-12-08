@@ -6,6 +6,17 @@ Open **Settings** from the top of the sidebar to change download, GIF and
 appearance behavior without scrolling past the media list. Preferences save
 locally; use **Escape** or **Close settings** to return to the same list.
 
+## Save a stream at source quality
+
+Choose **Save stream MP4** for supported clear same-origin HLS. MediaForge
+retains the encoded video and audio without re-encoding. Separate H.264/AAC
+fragmented MP4 tracks are supported for complete videos up to 15 MiB of
+input when the matching audio is unambiguous. The disk-backed in-band HLS
+path retains its separate 512 MiB limit. For larger compatible clear streams,
+the separately published [native Windows tool](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.28)
+is available. Unsupported, access-restricted, and incomplete streams do not
+silently save a preview or a partial file.
+
 ## 0.5.3 release candidate
 
 On X use **GIF** on the post or the individual video. The control uses the post’s latest observed media, even if the playable file arrives after the post renders. If an already observed file is stale or incomplete, it can use another direct rendition of the same attachment. The source tab reports saved or explains why the file could not be read. Protected players, page URLs with no playable rendition, and unsupported codecs are not turned into partial GIFs.

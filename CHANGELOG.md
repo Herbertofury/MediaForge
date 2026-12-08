@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.29
+- Save supported clear HLS that delivers H.264 video and default AAC audio as separate fragmented MP4 tracks. MediaForge selects the best advertised picture quality, then combines the original encoded tracks without re-encoding or substituting a preview.
+- Clear split streams are limited to 15 MiB of input in the browser. In-band HLS keeps the existing disk-backed path. Unsupported or incomplete streams remain visible; no partial MP4 is saved.
+
 ## 0.5.28
 - Add a separately downloadable Windows x64 preview of the optional Rust media tool. It runs from the extracted ZIP without Cargo or the Visual C++ redistributable. The package includes notices, a build receipt and checksums. FFmpeg is not bundled or required for the direct download modes.
 - Add immediate CLI help, version and machine-readable capabilities. No browser integration or permission change.

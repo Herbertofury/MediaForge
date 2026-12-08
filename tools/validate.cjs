@@ -29,6 +29,23 @@ const zipCore=path.join(root,'vendor/zipjs/zip-core.min.js');
 const zipHash=require('node:crypto').createHash('sha256').update(fs.readFileSync(zipCore)).digest('hex');
 check(zipHash==='d9166832dfb9309e478ed980921fd3c5f1b4a3a2ca302b654406ad2454ed80c9','zip.js bundled digest mismatch');
 check(fs.existsSync(path.join(root,'vendor/zipjs/LICENSE')),'zip.js license missing');
+
+const wasmCsp = "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'";
+for(const name of ['manifest.json','manifest.opera-gx.json','manifest.chromium.json']){
+  const variant=JSON.parse(fs.readFileSync(path.join(root,name),'utf8'));
+  check(variant.content_security_policy?.extension_pages===wasmCsp, name+': local-only WASM policy required');
+}
+check(fs.existsSync(path.join(root,'src/stream-mux-worker.mjs')),'local stream worker missing');
+const muxRoot=path.join(root,'vendor/hls-mux');
+const muxExpected=new Set(['mediaforge_hls_browser_mux.mjs','mediaforge_hls_browser_mux_bg.wasm','DEPENDENCY-LICENSES.txt']);
+for(const row of fs.readFileSync(path.join(muxRoot,'SHA256.txt'),'utf8').trim().split(/\r?\n/)){
+  const found=/^([0-9a-f]{64})  ([\w.-]+)$/.exec(row);
+  if(!found||!muxExpected.delete(found[2])){check(false,'unexpected or duplicate stream mux manifest entry');continue;}
+  const digest=require('node:crypto').createHash('sha256').update(fs.readFileSync(path.join(muxRoot,found[2]))).digest('hex');
+  check(digest===found[1],'stream mux digest mismatch: '+found[2]);
+}
+check(muxExpected.size===0,'stream mux manifest is incomplete');
+
 const allowedPerms=new Set(['downloads','storage','tabs','sidePanel','scripting']);
 for(const p of manifest.permissions||[])check(allowedPerms.has(p),`unexpected permission: ${p}`);
 const refs=new Set(['sidepanel.html']);
