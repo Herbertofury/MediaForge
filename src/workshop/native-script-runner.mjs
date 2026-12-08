@@ -81,3 +81,41 @@ export async function deactivateReviewedNativeScript(api, id) {
   }
   await api.unregister({ids:[id]});
 }
+
+// Keep the browser registration ID stable across reviewed versions. The ID
+// names the original slot; only a fresh digest describes its current bytes.
+// The isolated caller serializes all slot edits under the same browser lock.
+function sameScope(a,b) {
+  const samePatterns=(left,right)=>Array.isArray(left) && Array.isArray(right) &&
+    JSON.stringify([...left].sort())===JSON.stringify([...right].sort());
+  return a?.world==='USER_SCRIPT' && a.allFrames===false && a.runAt===b.runAt &&
+    samePatterns(a.matches,b.matches) && samePatterns(a.excludeMatches??[],b.excludeMatches??[]);
+}
+
+async function readSlot(api,id,origin) {
+  const entries=await api.getScripts({ids:[id]});
+  const current=Array.isArray(entries)&&entries.length===1?entries[0]:null;
+  if(current?.id!==id || current.js?.length!==1 || typeof current.js[0].code!=='string' || current.js[0].file!==undefined) {
+    throw Error('The existing registration could not be verified');
+  }
+  const old=await reviewNativeScript(new TextEncoder().encode(current.js[0].code).buffer,origin);
+  if(!sameScope(current,old.registration)) throw Error('The existing browser settings differ from the reviewed source');
+  return old;
+}
+
+export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes}) {
+  if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id)) throw Error('A reviewed script ID is required');
+  const next=await reviewNativeScript(bytes,origin);
+  if(next.digest!==expectedDigest) throw Error('The reviewed script bytes changed');
+  const current=await readSlot(api,id,origin);
+  if(current.digest!==expectedCurrentDigest) throw Error('The registered version changed before this review');
+  if(!sameScope(current.registration,next.registration)) throw Error('This update changes the approved scope or startup timing');
+  if(!await permissions.contains({origins:[next.origin+'/*']})) throw Error('Site access has not been granted');
+  if(next.digest===current.digest) return {id,digest:next.digest,changed:false};
+  // The browser does a single update: no gap, double registration or
+  // unregister/register fallback when a request is invalid or refused.
+  await api.update([{id,js:next.registration.js}]);
+  const installed=await readSlot(api,id,origin);
+  if(installed.digest!==next.digest) throw Error('Updated browser registration could not be confirmed');
+  return {id,digest:installed.digest,changed:true};
+}
