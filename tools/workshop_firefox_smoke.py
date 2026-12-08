@@ -1,5 +1,6 @@
 """Build and qualify a disposable Firefox Workshop candidate, never a public XPI."""
 import argparse
+import base64
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -15,6 +16,7 @@ from uuid import uuid4
 from zipfile import ZipFile, ZIP_DEFLATED
 
 ADDON = 'mediaforge-workshop-fixture@example.invalid'
+IMAGE = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S0AAAAASUVORK5CYII=')
 
 
 def temporary_xpi(chromium_zip, xpi, receipt):
@@ -33,11 +35,18 @@ def temporary_xpi(chromium_zip, xpi, receipt):
         manifest['sidebar_action'] = {'default_title': 'MediaForge GX', 'default_panel': 'sidepanel.html'}
         with ZipFile(xpi, 'x', ZIP_DEFLATED) as out:
             for name in source.namelist():
-                out.writestr(name, json.dumps(manifest) if name == 'manifest.json' else source.read(name))
-            out.writestr('firefox-smoke-launch.js', "chrome.runtime.onInstalled.addListener(()=>{void chrome.tabs.create({url:chrome.runtime.getURL('firefox-smoke.html')});});")
+                payload = json.dumps(manifest) if name == 'manifest.json' else source.read(name)
+                if name == 'sidepanel.html':
+                    payload = payload.replace(b'</body>', b'<script type="module" src="firefox-smoke-download.mjs"></script></body>')
+                out.writestr(name, payload)
+            # Open the real top-level sidebar document, not a different
+            # privileged sender and not an exception to its origin checks.
+            out.writestr('firefox-smoke-launch.js', "chrome.runtime.onInstalled.addListener(()=>{void chrome.tabs.create({url:chrome.runtime.getURL('firefox-smoke.html')});void chrome.tabs.create({url:chrome.runtime.getURL('sidepanel.html')});});")
             out.writestr('firefox-smoke.html', '<!doctype html><html><body><script type="module" src="firefox-smoke-run.mjs"></script></body></html>')
             harness = Path(__file__).with_name('workshop-firefox-harness.mjs').read_text(encoding='utf-8')
             out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\n'+harness)
+            download = Path(__file__).with_name('workshop-firefox-download-probe.mjs').read_text(encoding='utf-8')
+            out.writestr('firefox-smoke-download.mjs','const RECEIPT='+json.dumps(receipt)+';\n'+download)
 
 
 
@@ -57,6 +66,16 @@ def qualify(args):
     token = '/'+uuid4().hex
 
     class Receipt(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path != token+'/original.png':
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header('Content-Type','image/png')
+            self.send_header('Content-Length',str(len(IMAGE)))
+            self.end_headers()
+            self.wfile.write(IMAGE)
+
         def do_POST(self):
             size = int(self.headers.get('content-length', '0'))
             if self.path != token or not 1 <= size <= 1000:
@@ -90,6 +109,8 @@ def browser_check(args, xpi, replies):
         reserve.bind(('127.0.0.1', 0))
         port = reserve.getsockname()[1]
     base = f'http://127.0.0.1:{port}'
+    downloads = args.output / 'fixture-downloads'
+    downloads.mkdir()
     session = None
     with (args.output/'geckodriver.log').open('xb') as log, subprocess.Popen(
         [str(args.geckodriver), '--host', '127.0.0.1', '--port', str(port)],
@@ -108,7 +129,8 @@ def browser_check(args, xpi, replies):
             else:
                 raise RuntimeError('Geckodriver did not become ready')
             launch = webdriver(base,'POST','/session', {'capabilities': {'alwaysMatch': {'browserName':'firefox','moz:firefoxOptions': {
-                'binary':str(args.firefox), 'args':['-headless'] + (['-wait-for-browser'] if os.name=='nt' else [])
+                'binary':str(args.firefox), 'args':['-headless'] + (['-wait-for-browser'] if os.name=='nt' else []),
+                'prefs':{'browser.download.folderList':2,'browser.download.dir':str(downloads),'browser.download.useDownloadDir':True}
             }}}})
             session = '/session/'+launch['sessionId']
             version = launch['capabilities']['browserVersion']
@@ -117,11 +139,14 @@ def browser_check(args, xpi, replies):
                 raise RuntimeError('Expected a new fixture-owned Firefox profile')
             assert webdriver(base,'POST',session+'/moz/addon/install',{'path':str(xpi),'temporary':True}) == ADDON
             for _ in range(120):
-                if replies:
+                if len(replies)>=2 or any(not result['verified'] for result in replies):
                     break
                 time.sleep(.1)
-            assert replies == [{'verified':True,'settings':True,'catalog':7,'presetRows':3}], replies
+            assert len(replies)==2 and {'verified':True,'settings':True,'catalog':7,'presetRows':3} in replies and {'verified':True,'saved':True,'rejected':True} in replies, replies
+            completed = [item for item in downloads.rglob('*') if item.is_file()]
+            assert len(completed)==1 and completed[0].suffix=='.png' and completed[0].read_bytes()==IMAGE, 'Expected one byte-exact PNG'
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
+            print('Firefox direct download: one complete, byte-exact PNG in the chosen test folder; unusable input refused.')
         finally:
             try:
                 if session:

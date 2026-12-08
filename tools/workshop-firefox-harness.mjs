@@ -12,6 +12,10 @@ async function verify() {
   }));
   const link=frame.contentDocument.querySelector('a[href="workshop.html"]');
   if(!settings || !link) throw Error('Sidebar settings or Workshop entry missing');
+  // The extension trusts only a top-level sidebar for this command.
+  const embedded=await new Promise(resolve=>chrome.runtime.sendMessage({type:'mfgx:download',
+    record:{url:RECEIPT+'/original.png'}},resolve));
+  if(embedded?.ok!==false || embedded?.error!=='Untrusted sender.')throw Error('Wrong document was not refused');
   await load(link.href);
   const doc=frame.contentDocument;
   if(doc.querySelectorAll('.catalog .listing').length!==7) throw Error('Catalog missing');
