@@ -270,3 +270,24 @@ test('requests the original known X photo rather than its thumbnail',()=>{
  const external={type:'image',url:'https://example.test/media/Fixture.png?name=small'};
  assert.equal(X.bestObservedRecord(external),external);
 });
+
+test('original photo rule does not rewrite avatars, posters, or ambiguous requesting URLs', () => {
+  for (const raw of [
+    'https://pbs.twimg.com/profile_images/123/face_normal.jpg',
+    'https://pbs.twimg.com/ext_tw_video_thumb/456/pu/img/poster.jpg',
+    'https://pbs.twimg.com/media/',
+    'https://pbs.twimg.com/media/nested/asset.jpg',
+    'https://alice@pbs.twimg.com/media/photo.jpg',
+    'https://pbs.twimg.com:8443/media/photo.jpg'
+  ]) {
+    assert.equal(X.originalPhotoUrl(raw), null, raw);
+    const row = {type:'image',url:raw};
+    assert.equal(X.bestObservedRecord(row), row, raw);
+  }
+  const raw = 'https://pbs.twimg.com/media/AbC_123-456.png?name=4096x4096&client=fixture';
+  const original = new URL(X.originalPhotoUrl(raw));
+  assert.equal(original.pathname, '/media/AbC_123-456');
+  assert.equal(original.searchParams.get('format'), 'png');
+  assert.equal(original.searchParams.get('name'), 'orig');
+  assert.equal(original.searchParams.get('client'), 'fixture');
+});

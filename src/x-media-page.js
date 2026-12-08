@@ -160,7 +160,12 @@
 
   function originalPhotoUrl(raw) {
     const u = safeUrl(raw, 'https://pbs.twimg.com/');
-    if (!u || u.protocol !== 'https:' || !PHOTO_HOSTS.has(u.hostname.toLowerCase())) return null;
+    if (!u || u.protocol !== 'https:' || !PHOTO_HOSTS.has(u.hostname.toLowerCase()) ||
+        u.username || u.password || u.port) return null;
+    // The CDN also hosts avatars and video posters. An original photo URL
+    // describes one opaque post-media leaf, not an arbitrary CDN path.
+    if (!/^\/media\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{2,6}(?::(?:small|medium|large|orig|thumb))?)?$/i.test(u.pathname) ||
+        !u.pathname.startsWith('/media/')) return null;
     u.pathname = photoPath(u);
     let fmt = u.searchParams.get('format');
     const dot = u.pathname.lastIndexOf('.');
