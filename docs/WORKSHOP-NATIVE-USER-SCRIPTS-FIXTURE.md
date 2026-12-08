@@ -34,8 +34,12 @@ file discloses its accepted paths and hash; it does not run the script.
 Registering is a separate button and is disabled until the browser's switch
 is on. The page reads back registered scopes and has explicit removal.
 Playwright exercises the actual buttons, browser registration, excluded path,
-narrow layout, reload and verified removal. The fixture's manifest holds the
-loopback test permission. Real-site optional browser grants and production
-Workshop integration are not part of this test or preview.
+narrow layout, reload and verified removal. One profile has the loopback host permission required by its fixture
+manifest. A second profile starts without it and tests a separate browser
+request after reviewing a file. A pending or declined request never
+registers code. Even if the browser grants the request, the user must still
+press Register. The headless Windows run observed a pending request, not an
+accepted optional permission. This does not qualify real-site grants or
+production Workshop integration.
 
 Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
