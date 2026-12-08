@@ -61,3 +61,36 @@ bash tools/package.sh artifacts/release HEAD --public
 ```
 
 A version bump cannot silently become a new test ZIP while the hold remains. Do not use direct release or tag tools to bypass the checkpoint. Browser runtime parity, meaningful performance budgets, data migration, and Noxviola acceptance remain open; keep media issue #1 independent. Work items and their exact accepted evidence stay in the tracker, not in release marketing.
+
+
+### Final candidate provenance
+
+The ordinary checkout gate and the exact package revision's committed policy
+both apply. Historical held candidates remain test-only, and public packaging
+requires a clean checkout of the exact target. The tag workflow additionally
+checks that the tag name and source revision match the package. After real
+packaged browser tests, the build seals the individual ZIP hashes and uploads the
+receipt with its attempt-specific build artifact.
+
+For a reviewed future release, retrieve the exact GitHub Actions artifact for a
+successful push on the release commit. Before promoting those same files, run:
+
+```sh
+python3 -B tools/workshop_publication.py verify DIRECTORY COMMIT RUN ATTEMPT --tag vVERSION
+```
+
+The verifier independently downloads the official artifact, validates its GitHub
+digest, checks the exact run/attempt and named packaged steps, and compares the
+sealed individual ZIP hashes to the local candidate. It does not publish or
+mark checklist rows verified. After an authorized publication, independently
+check the published tag and asset digests against the sealed set. The existing
+Chromium job is not browser-matrix or Opera GX execution evidence.
+
+### Performance attribution
+
+Use direct timing for first-party managed work only. Chrome's
+[Long Animation Frames](https://developer.chrome.com/docs/web-platform/long-animation-frames#better_script_attribution)
+can report a slow frame without identifying an isolated-world script that
+contributed. Distinguish page-level/unattributed frames from measured job
+cost. Verify measured managed work, uninstrumented isolation and page-only
+work separately before surfacing per-script attribution.
