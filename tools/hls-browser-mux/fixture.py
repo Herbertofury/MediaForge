@@ -18,7 +18,7 @@ def make_media(work,role,track):
  scale=int(t.attrib['timescale']); assert scale>0
  lines=['#EXTM3U','#EXT-X-VERSION:7','#EXT-X-TARGETDURATION:2','#EXT-X-PLAYLIST-TYPE:VOD',f'#EXT-X-MEDIA-SEQUENCE:{first}',f'#EXT-X-MAP:URI="init-stream{track}.m4s"']
  for s in t.findall('{*}SegmentTimeline/{*}S'):
-  repeats=int(s.attrib.get('r','0')); assert 0<=repeats<=10
+  repeats=int(s.attrib.get('r','0')); assert 0<=repeats<=60
   for _ in range(repeats+1):
    name=f'chunk-stream{track}-{i:05}.m4s'; assert (work/name).is_file()
    lines.extend([f'#EXTINF:{int(s.attrib["d"])/scale:.9f},',name]); i+=1
@@ -39,7 +39,7 @@ def packet_hashes(work, file):
 
 def build(work,mode):
     work.mkdir()
-    video,_,audio=fixture.build(work,variable=mode=='vfr',audio_delay=mode=='delayed',bframes=mode!='baseline')
+    video,_,audio=fixture.build(work,variable=mode in ('vfr','long'),audio_delay=mode=='delayed',bframes=mode!='baseline',duration=40 if mode=='long' else 2)
     make_media(work,'video',video)
     make_media(work,'audio',audio)
     master=['#EXTM3U','#EXT-X-VERSION:7',
@@ -67,7 +67,7 @@ def compare(work,saved):
 if __name__=='__main__':
     op,work,arg=sys.argv[1:]
     work=pathlib.Path(work)
-    if op=='build' and arg in ('baseline','bframes','vfr','delayed'):
+    if op=='build' and arg in ('baseline','bframes','vfr','delayed','long'):
         build(work,arg)
     elif op=='compare':
         compare(work,arg)

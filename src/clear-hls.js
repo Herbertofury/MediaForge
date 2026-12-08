@@ -4,6 +4,7 @@
   const MAX = 64 * 1024 * 1024;
   const DISK_MAX = 512 * 1024 * 1024;
   const SPLIT_INPUT_MAX = 15 * 1024 * 1024;
+  const DISK_SPLIT_MAX = 128*1024*1024;
   const STAGE_DIRECTORY = 'mediaforge-clear-hls-v1';
   const STAGE_FILE = 'pending.mp4';
   const META = 2 * 1024 * 1024;
@@ -324,11 +325,11 @@
       if (choice?.audioUrl) {
         if(typeof stageSplit==='function'){
           const stage=await stageSplit(controller.signal);
-          const prepared=await acquireSplit(choice,load,decode,cap-128*1024,progress,controller.signal,stage);
+          const prepared=await acquireSplit(choice,load,decode,Math.min(cap,DISK_SPLIT_MAX)-128*1024,progress,controller.signal,stage);
           controller.signal.throwIfAborted();
           const blob=await stage.finish(prepared,controller.signal);
           controller.signal.throwIfAborted();
-          if(!(blob instanceof Blob)||!blob.size||blob.size>cap)
+          if(!(blob instanceof Blob)||!blob.size||blob.size>Math.min(cap,DISK_SPLIT_MAX))
             fail('The temporary stream copy was incomplete. Nothing was saved.');
           return {blob,size:blob.size,segments:prepared.segments,quality:prepared.quality};
         }
@@ -402,7 +403,7 @@
           async add(name,bytes){
             signal.throwIfAborted();
             const end=position+bytes.length;
-            if(end>DISK_MAX)fail('The split stream exceeds the disk save limit.');
+            if(end>DISK_SPLIT_MAX)fail('The split stream exceeds the disk save limit.');
             const descriptor={name,position,length:bytes.length};
             await splitSink.write(bytes);
             signal.throwIfAborted();

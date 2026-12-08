@@ -79,7 +79,7 @@ const {chromium}=require('playwright');
     if(process.env.MFGX_TEST_SPLIT==='1'){
       const python=process.env.MFGX_PYTHON||(process.platform==='win32'?'python':'python3');
       const script=path.join(__dirname,'hls-browser-mux','fixture.py');
-      for(const mode of ['baseline','bframes','delayed','vfr']){
+      for(const mode of ['baseline','bframes','delayed','vfr',...(large?['long']:[])]){
         const work=path.join(temp,'fixture-'+mode);
         execFileSync(python,[script,'build',work,mode],{timeout:65000});
         const prefix='split-'+mode+'-';
@@ -92,7 +92,7 @@ const {chromium}=require('playwright');
         }
         splitCases.push({prefix,work,python,script});
       }
-      const prefix=splitCases.at(-1).prefix;
+      const prefix=splitCases[3].prefix;
       const audio=Buffer.from(data.get('/'+prefix+'audio.m3u8')).toString('ascii');
       const audioNames=audio.split(/\r?\n/).filter(line=>line.endsWith('.m4s')&&!line.startsWith('#'));
       const fragment=audioNames.at(-1);
@@ -102,6 +102,12 @@ const {chromium}=require('playwright');
       data.set('/broken-audio.m3u8',Buffer.from(audio.replace(fragment,'broken-audio.m4s')));
       const master=data.get('/'+prefix+'source.m3u8').toString('ascii');
       data.set('/broken-split.m3u8',Buffer.from(master.replace(prefix+'audio.m3u8','broken-audio.m3u8')));
+      const video=data.get('/'+prefix+'video.m3u8').toString('ascii');
+      const firstVideo=video.split(/\r?\n/).find(line=>!line.startsWith('#')&&line.endsWith('.m4s'));
+      assert.ok(firstVideo);
+      data.set('/cancel-split.m3u8',Buffer.from(master.replace(prefix+'video.m3u8','held-split-video.m3u8')));
+      data.set('/held-split-video.m3u8',Buffer.from(video.replace(firstVideo,'hold.m4s')));
+
     }
     server=http.createServer((req,res)=>{
       const name=new URL(req.url,'http://localhost').pathname;
@@ -248,6 +254,29 @@ const {chromium}=require('playwright');
       assert.equal(valid.streams.find(s=>s.codec_type==='audio').codec_name,'aac');
       assert.deepEqual(await stage(),['control.keep']);
     }
+    const splitStage=()=>panel.evaluate(async()=>{
+      const root=await navigator.storage.getDirectory();
+      const d=await root.getDirectoryHandle('mediaforge-clear-hls-v1');
+      const files=[];
+      for await(const [name] of d.entries())if(name.startsWith('pending-split-'))files.push(name);
+      return files;
+    });
+    if(splitCases.length){
+      await source.goto(origin+'/page-cancel-split');
+      await source.bringToFront();
+      const held=panel.locator('.media-card').filter({hasText:'cancel-split.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+      await held.waitFor({timeout:10000});
+      const before=(await worker.evaluate(()=>chrome.downloads.search({}))).length;
+      hits.length=0;
+      await held.click();
+      for(let tries=0;tries<100&&!hits.some(([name])=>name==='/hold.m4s');tries++)
+        await new Promise(resolve=>setTimeout(resolve,50));
+      assert.ok(hits.some(([name])=>name==='/hold.m4s'));
+      await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
+      await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
+      assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
+      assert.deepEqual(await splitStage(),[]);
+    }
     for(const {prefix,work,python,script} of splitCases){
       const item=prefix+'source';
       await source.goto(origin+'/page-'+item);
@@ -260,6 +289,8 @@ const {chromium}=require('playwright');
       await panel.waitForFunction(()=>/Stream MP4 saved.*1280x720 at 120 fps/.test(document.querySelector('#streamStatus').textContent),null,{timeout:25000});
       const saved=(await worker.evaluate(()=>chrome.downloads.search({state:'complete'}))).find(x=>!before.includes(x.id));
       assert.ok(saved?.filename);
+      if(prefix==='split-long-')assert.ok(saved.fileSize>64*1024*1024);
+      assert.deepEqual(await splitStage(),[]);
       assert.equal(hits.filter(([name])=>name==='/'+item+'.m3u8').length,1);
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.ok(hits.every(([,cookie,referer])=>!cookie&&!referer),JSON.stringify(hits));
