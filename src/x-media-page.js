@@ -32,6 +32,15 @@
     return m ? { width: Number(m[1]) || 0, height: Number(m[2]) || 0 } : { width: 0, height: 0 };
   }
 
+  function numericMetadata(value) {
+    return typeof value === 'number' || typeof value === 'string' ? Number(value) : 0;
+  }
+
+  function videoDimension(value) {
+    const n = numericMetadata(value);
+    return Number.isInteger(n) && n > 0 && n <= 32768 ? n : 0;
+  }
+
   function normalizeVideoVariant(v) {
     if (!isObject(v)) return null;
     const raw = v.url || v.src || v.playback_url;
@@ -40,19 +49,19 @@
     const type = String(v.content_type || v.mime_type || v.contentType || v.type || '').toLowerCase();
     const mp4 = !/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname) && (type.includes('video/mp4') || /\.mp4$/i.test(u.pathname));
     if (!mp4) return null;
-    const dimension = value => {
-      const n = Number(value);
-      return Number.isInteger(n) && n > 0 && n <= 32768 ? n : 0;
-    };
-    const advertised = {width:dimension(v.width),height:dimension(v.height)};
-    const path = dimensionsFromUrl(u.pathname);
-    const dims = advertised.width && advertised.height ? advertised :
-      dimension(path.width) && dimension(path.height) ? path : {width:0,height:0};
-    const rate = Number(v.bitrate ?? v.bit_rate ?? v.tbr);
+    let width = videoDimension(v.width), height = videoDimension(v.height);
+    if (!width || !height) {
+      const path = dimensionsFromUrl(u.pathname);
+      width = videoDimension(path.width);
+      height = videoDimension(path.height);
+      if (!width || !height) width = height = 0;
+    }
+    const rate = numericMetadata(v.bitrate ?? v.bit_rate ?? v.tbr);
     return {
       url: u.href,
       bitrate: Number.isFinite(rate) && rate > 0 && rate <= Number.MAX_SAFE_INTEGER ? rate : 0,
-      ...dims,
+      width,
+      height,
       contentType: 'video/mp4'
     };
   }
@@ -73,7 +82,9 @@
       // Two observations of the exact file can complement each other. Never
       // borrow any quality metadata from the preview or a sibling rendition.
       const dims = pixelArea(variant) > pixelArea(previous) ? variant : previous;
-      byUrl.set(variant.url,{...dims,bitrate:Math.max(variant.bitrate,previous.bitrate)});
+      const rate = Math.max(variant.bitrate,previous.bitrate);
+      if (dims === previous && rate === previous.bitrate) continue;
+      byUrl.set(variant.url,rate === dims.bitrate ? dims : {...dims,bitrate:rate});
     }
     return [...byUrl.values()].sort(compareVariants);
   }
@@ -322,7 +333,8 @@
       }
       return { ...existing, ...attribution };
     }
-    const all = [existing, ...(existing.variants || []), incoming, ...(incoming.variants || [])];
+    const seen = record => Array.isArray(record.variants) && record.variants.length ? record.variants : [record];
+    const all = [...seen(existing), ...seen(incoming)];
     const variants = normalizedVariants(all);
     const best = variants[0] || (incoming.url ? incoming : existing);
     return {

@@ -32,10 +32,18 @@ const {chromium}=require('playwright');
    if(url.startsWith('https://x.com/i/api/graphql/fixture/') && Object.hasOwn(feed,key))return route.fulfill({json:feed[key]});
    return route.abort();
   });
-  const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker',{timeout:18000});
+  const match=worker=>/^chrome-extension:\/\/[a-p]{32}\/src\/background\.js$/.test(worker.url());
+  const worker=context.serviceWorkers().find(match)||await context.waitForEvent('serviceworker',{predicate:match,timeout:18000});
   const page=await context.newPage();
   await page.goto(home);
-  const tab=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0].id,home);
+  // DOM readiness and extension IPC registration can complete on different
+  // turns in a cold packaged browser. Exercise the actual worker once ready.
+  let tab;
+  for(let attempt=0;attempt<40&&tab==null;attempt++){
+   tab=await worker.evaluate(async url=>chrome.tabs?.query?(await chrome.tabs.query({url}))[0]?.id:undefined,home);
+   if(tab==null)await new Promise(resolve=>setTimeout(resolve,50));
+  }
+  assert.ok(Number.isInteger(tab),'The extension worker can see the isolated fixture tab');
   const state=()=>worker.evaluate(async id=>await chrome.tabs.sendMessage(id,{type:'mfgx:getFastPageState'},{frameId:0}),tab);
   const check=async fn=>{
    const until=Date.now()+10000;
