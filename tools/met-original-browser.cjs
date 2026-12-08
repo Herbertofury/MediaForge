@@ -24,7 +24,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   // Use a synthetic object page, even in the optional live leg. The only
   // live requests are the separately documented public API and CC0 JPEG.
   await context.route(root+'*',r=>r.fulfill({contentType:'text/html',
-   body:'<title>Met fixture</title><main>Original image fixture</main>'}));
+   body:'<title>Met fixture '+new URL(r.request().url()).pathname.split('/').at(-1)+'</title><main>Original image fixture</main>'}));
   const worker=context.serviceWorkers().find(w=>w.url().endsWith('/src/background.js'))||
    await context.waitForEvent('serviceworker',{predicate:w=>w.url().endsWith('/src/background.js'),timeout:16000});
   const page=await context.newPage();
@@ -66,15 +66,16 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
   }else{
    assert.equal(await worker.evaluate(()=>globalThis.metDownloads[0]?.url),image);
    await page.goto(root+'56354');
-   await panel.getByText(/deep scan complete/).waitFor();
+   await panel.getByText('Met fixture 56354',{exact:true}).waitFor();
    await button.click();
    await panel.getByText(/did not provide a verified public-domain original/).waitFor();
    assert.equal(await worker.evaluate(()=>globalThis.metDownloads.length),1);
    await page.goto(pageUrl);
-   await panel.getByText(/deep scan complete/).waitFor();
+   await panel.getByText('Met fixture 56353',{exact:true}).waitFor();
    await worker.evaluate(()=>{globalThis.metDelay=true;});
    await button.click();
    for(let i=0;i<80&&!await worker.evaluate(()=>Boolean(globalThis.releaseMet));i++)await pause(25);
+   assert.ok(await worker.evaluate(()=>Boolean(globalThis.releaseMet)),'The delayed catalog request reached the worker');
    await page.goto(root+'56355');
    await worker.evaluate(()=>globalThis.releaseMet());
    await panel.waitForFunction(() => !document.querySelector('#metOriginalDownload').disabled);
