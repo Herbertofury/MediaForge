@@ -106,6 +106,8 @@
   cursor: pointer !important;
 }
 .mfgx-pvce-btn:hover { filter: brightness(1.15) saturate(1.15) !important; }
+.mfgx-pvce-btn:disabled { opacity: .48 !important; cursor: default !important; filter: none !important; }
+.mfgx-pvce-btn:focus-visible { outline: 2px solid #fff !important; outline-offset: -3px !important; }
 .mfgx-pvce-gif { background: linear-gradient(150deg, #115a76, #7254ff) !important; }
 
 .mfgx-viewer {

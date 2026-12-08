@@ -24,6 +24,7 @@
   let currentTarget = null;
   let hoverTimer = 0;
   let hideTimer = 0;
+  let picviewerSlot = null, picviewerRecord = null;
   let scanQueued = false;
   let fullXScanNeeded = isX;
   const dirtyXArticles = new Set();
@@ -75,12 +76,14 @@
 
   send({ type: 'mfgx:getSettings' }).then((r) => {
     if (r?.ok && r.settings) settings = { ...settings, ...r.settings };
+    updateHoverSettings();
     queueScan();
   });
 
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area !== 'local') return;
     for (const key of Object.keys(settings)) if (changes[key]) settings[key] = changes[key].newValue;
+    if (changes.integratePicviewer || changes.preferPicviewerBar || changes.hoverTools) updateHoverSettings();
     queueScan();
   });
 
@@ -1152,12 +1155,18 @@
     return bar;
   }
 
+  function updateHoverSettings() {
+    if (!settings.integratePicviewer) detachPicviewer();
+    if (!settings.hoverTools) bar?.classList.remove('mfgx-visible');
+    if (currentTarget?.isConnected && currentRecord) placeBar(currentTarget, currentRecord);
+  }
+
   function placeBar(target, rec) {
-    if (!settings.hoverTools || !target || !rec) return;
-    const pvBar = document.getElementById('pv-float-bar-container');
-    const pvVisible = pvBar && getComputedStyle(pvBar).display !== 'none' && getComputedStyle(pvBar).visibility !== 'hidden' && Number(getComputedStyle(pvBar).opacity || 1) > 0.02;
-    if (settings.preferPicviewerBar && settings.integratePicviewer && pvVisible) {
-      augmentPicviewer();
+    const pvBar = augmentPicviewer(rec);
+    const style = pvBar && settings.preferPicviewerBar && getComputedStyle(pvBar);
+    const pvVisible = style && style.display !== 'none' && style.visibility === 'visible' && Number(style.opacity || 1) > 0.02;
+    if (!settings.hoverTools || !target || !rec || pvVisible) {
+      bar?.classList.remove('mfgx-visible');
       return;
     }
     const b = ensureBar();
@@ -1229,15 +1238,31 @@
 
   document.addEventListener('pointerover', (event) => {
     const t = event.target instanceof Element ? event.target : null;
-    if (!t || t.closest('#mfgx-hoverbar,.mfgx-viewer,#mfgx-toast,#pv-float-bar-container')) return;
+    if (!t) return;
     clearTimeout(hoverTimer);
+    if (t.closest('#mfgx-hoverbar,.mfgx-viewer,#mfgx-toast')) return;
+    if (t.closest('#pv-float-bar-container')) {
+      // The upstream toolbar may appear after our bounded hover callback.
+      if (currentTarget?.isConnected && currentRecord) placeBar(currentTarget, currentRecord);
+      return;
+    }
+    const directTarget = t.closest('img,video,audio');
+    if (directTarget && directTarget !== currentTarget) {
+      // A click must not use the preceding thumbnail during the hover delay.
+      currentTarget = currentRecord = null;
+      detachPicviewer();
+      bar?.classList.remove('mfgx-visible');
+    }
     hoverTimer = setTimeout(() => {
       const rec = recordFromElement(t);
-      if (!rec) return;
+      if (!rec || !t.isConnected) {
+        currentTarget = currentRecord = null;
+        detachPicviewer();
+        return;
+      }
       currentRecord = rec;
       currentTarget = t instanceof HTMLSourceElement ? t.parentElement : (t.closest('img,video') || t);
       placeBar(currentTarget, rec);
-      augmentPicviewer();
     }, 55);
   }, true);
 
@@ -1246,25 +1271,41 @@
   }, true);
 
   // ---- Picviewer CE+ coexistence bridge ---------------------------------
-  function augmentPicviewer() {
-    if (!settings.integratePicviewer || !currentRecord) return;
-    const pv = document.getElementById('pv-float-bar-container');
-    if (!pv) return;
-    let slot = pv.querySelector(':scope > .mfgx-pvce-slot');
-    if (!slot) {
-      slot = document.createElement('span');
+  function detachPicviewer() {
+    picviewerSlot?.remove();
+    picviewerSlot = picviewerRecord = null;
+  }
+
+  function augmentPicviewer(record) {
+    const pv = settings.integratePicviewer && document.getElementById('pv-float-bar-container');
+    if (!pv || !record || !currentTarget?.isConnected) { detachPicviewer(); return null; }
+    if (picviewerSlot?.parentElement !== pv) detachPicviewer();
+    if (!picviewerSlot) {
+      const slot = document.createElement('span');
       slot.className = 'mfgx-pvce-slot';
       const dl = document.createElement('button');
-      dl.type = 'button'; dl.className = 'mfgx-pvce-btn'; dl.title = 'MediaForge GX: best/original download'; dl.textContent = 'GX↓';
+      dl.type = 'button'; dl.className = 'mfgx-pvce-btn'; dl.setAttribute('aria-label','MediaForge: download selected media'); dl.textContent = 'GX↓';
       const gif = document.createElement('button');
       gif.type = 'button'; gif.className = 'mfgx-pvce-btn mfgx-pvce-gif'; gif.title = 'MediaForge GX: save as real GIF'; gif.textContent = 'GIF';
-      dl.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); downloadRecord(currentRecord, false, dl); }, true);
-      gif.addEventListener('click', (e) => { e.preventDefault(); e.stopPropagation(); convertGif(currentRecord, gif); }, true);
+      const act = (button, action) => button.addEventListener('click', e => {
+        e.preventDefault(); e.stopPropagation();
+        if (!settings.integratePicviewer || !currentTarget?.isConnected || !picviewerRecord ||
+            button.disabled || button.hidden || picviewerSlot !== slot) return;
+        void action(picviewerRecord);
+      }, true);
+      act(dl,r=>downloadRecord(r,false,dl));
+      act(gif,r=>convertGif(r,gif));
       slot.append(dl, gif);
       pv.appendChild(slot);
+      picviewerSlot = slot;
     }
-    const gif = slot.querySelector('.mfgx-pvce-gif');
-    gif.hidden = !X?.gifConvertible?.(currentRecord);
+    picviewerRecord = record;
+    const download = picviewerSlot.firstElementChild;
+    const issue = Source?.directMediaIssue(record);
+    download.disabled = Boolean(issue);
+    download.title = issue || 'MediaForge GX: best/original download' + (record.filename ? ' · '+record.filename : '');
+    picviewerSlot.lastElementChild.hidden = !X?.gifConvertible?.(record);
+    return pv;
   }
 
   // ---- X inline action buttons ------------------------------------------
@@ -1336,7 +1377,6 @@
       if (!article.isConnected) continue;
       try { decorateXArticle(article); } catch (_) {}
     }
-    augmentPicviewer();
   }
 
   function queueScan(node = null, full = false) {
