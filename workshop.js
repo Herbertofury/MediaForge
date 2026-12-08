@@ -217,6 +217,8 @@ import { MAX_RULE_FILE_BYTES } from './src/workshop/pagetual-rule-review.mjs';
 
 const ruleForm = document.getElementById('rule-form');
 const ruleFile = document.getElementById('rule-file');
+const runRuleReview = document.getElementById('run-rule-review');
+const cancelRuleReview = document.getElementById('cancel-rule-review');
 const ruleFilter = document.getElementById('rule-filter');
 const ruleStatus = document.getElementById('rule-status');
 const ruleView = document.getElementById('rule-results');
@@ -235,6 +237,10 @@ const ruleErrors = {
 };
 let ruleMeasurement, ruleWorker, ruleTimer, ruleVersion = 0, currentRuleReport, ruleOffset = 0;
 
+function setRuleReviewBusy(busy) {
+  runRuleReview.disabled = busy;
+  cancelRuleReview.hidden = !busy;
+}
 function resetRuleReview() {
   ruleVersion++;
   ruleMeasurement?.('canceled');
@@ -242,6 +248,7 @@ function resetRuleReview() {
   ruleWorker?.terminate();
   clearTimeout(ruleTimer);
   ruleWorker = currentRuleReport = undefined;
+  setRuleReviewBusy(false);
   ruleOffset = 0;
   ruleRows.replaceChildren();
   ruleFilter.value = 'all';
@@ -264,11 +271,18 @@ function drawRuleResults() {
   ruleNext.disabled = ruleOffset+visible.length >= rows.length;
 }
 ruleFile.addEventListener('change',resetRuleReview);
+cancelRuleReview.addEventListener('click',() => {
+  if (!ruleMeasurement) return;
+  resetRuleReview();
+  ruleStatus.textContent = 'Review canceled. You can retry the same file.';
+  runRuleReview.focus();
+});
 ruleFilter.addEventListener('change',() => {ruleOffset=0;drawRuleResults();});
 rulePrev.addEventListener('click',() => {ruleOffset=Math.max(0,ruleOffset-RULE_PAGE_SIZE);drawRuleResults();});
 ruleNext.addEventListener('click',() => {ruleOffset+=RULE_PAGE_SIZE;drawRuleResults();});
-ruleForm.addEventListener('submit',async event => {
+ruleForm.addEventListener('submit',event => {
   event.preventDefault();
+  if (ruleMeasurement) return;
   resetRuleReview();
   const file = ruleFile.files[0], version = ruleVersion;
   if (!file || file.size > MAX_RULE_FILE_BYTES) {
@@ -277,6 +291,8 @@ ruleForm.addEventListener('submit',async event => {
   }
   const complete = ruleMeasurement = measured('rules');
   ruleStatus.textContent = 'Reviewing locally.';
+  setRuleReviewBusy(true);
+  cancelRuleReview.focus();
   function finish(report, workerMs) {
     if (version !== ruleVersion || ruleMeasurement!==complete) return;
     ruleMeasurement=undefined;
@@ -284,6 +300,7 @@ ruleForm.addEventListener('submit',async event => {
     ruleWorker?.terminate();
     clearTimeout(ruleTimer);
     ruleWorker = undefined;
+    setRuleReviewBusy(false);
     if (report.status !== 'reviewed') {
       ruleStatus.textContent = ruleErrors[report.status] || ruleErrors['review-failed'];
     } else {
@@ -295,16 +312,12 @@ ruleForm.addEventListener('submit',async event => {
     ruleStatus.focus();
   }
   try {
-    const bytes = await file.arrayBuffer();
-    if (version !== ruleVersion) return;
-    let input;
-    try { input = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
-    catch { finish({status:'invalid-json'}); return; }
+    // Send an immutable File handle; reading and decoding happen in the worker.
     ruleWorker = new Worker(new URL('./src/workshop/pagetual-review-worker.mjs',import.meta.url),{type:'module'});
     ruleWorker.addEventListener('message', ({data}) => finish(data.report,data.elapsedMs), {once:true});
     ruleWorker.addEventListener('error', () => finish({status:'review-failed'}), {once:true});
     ruleTimer = setTimeout(() => finish({status:'review-failed'}),5000);
-    ruleWorker.postMessage(input);
+    ruleWorker.postMessage(file);
   } catch {
     finish({status:'review-failed'});
   }

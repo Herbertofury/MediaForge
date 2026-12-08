@@ -260,6 +260,46 @@ async function main() {
     assert.equal(await page.locator('#rule-results').isVisible(),false);
     await page.getByRole('button',{name:'Review rules',exact:true}).click();
     await page.getByText('This file is not valid JSON.',{exact:true}).waitFor();
+    await choose(Buffer.from([0x5b,0x22,0xff,0x22,0x5d]));
+    const reviewRules=page.getByRole('button',{name:'Review rules',exact:true});
+    const cancelReview=page.getByRole('button',{name:'Cancel review',exact:true});
+    await reviewRules.click();
+    await page.getByText('This file is not valid JSON.',{exact:true}).waitFor();
+    // Hold a single owned worker before posting the reviewed File; the test
+    // must never depend on beating its scheduler with a second browser click.
+    await page.evaluate(()=>{
+      const NativeWorker=window.Worker;
+      window.Worker=class extends NativeWorker {
+        constructor(url,options){
+          super(url,options);
+          window.Worker=NativeWorker;
+        }
+        postMessage(file){
+          if (!(file instanceof File) || file.name!=='rules.json') throw Error('Expected local File handle');
+          window.__workshopTestPending=true;
+        }
+        terminate(){
+          window.__workshopTestTerminated=true;
+          super.terminate();
+        }
+      };
+    });
+    await choose(Buffer.from(JSON.stringify(collection)));
+    await reviewRules.focus();
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(()=>window.__workshopTestPending);
+    assert.ok(await reviewRules.isDisabled());
+    assert.ok(await cancelReview.evaluate(node=>node===document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.getByText('Review canceled. You can retry the same file.',{exact:true}).waitFor();
+    assert.ok(await page.evaluate(()=>window.__workshopTestTerminated));
+    assert.ok(await reviewRules.evaluate(node=>node===document.activeElement));
+    assert.equal(await page.locator('#rule-results').isVisible(),false);
+    assert.equal(await cancelReview.count(),0);
+    await page.keyboard.press('Enter');
+    await page.getByText(/Data shape only: 27/).waitFor();
+    assert.equal(await page.locator('#rule-rows li').count(),24);
+    console.log('Workshop rule review: UTF-8 rejection, keyboard cancellation terminates the worker, same-file retry, and File-based off-thread review.');
     if (process.env.MFGX_PAGETUAL_RULES_FIXTURE) {
       const thirdParty = await fs.readFile(process.env.MFGX_PAGETUAL_RULES_FIXTURE);
       await choose(thirdParty);
