@@ -1,10 +1,10 @@
 # MediaForge clear HLS planner (experimental CLI)
 
-This offline Rust tool reads an already-authorized HLS master playlist from stdin.
+By default this offline Rust tool reads an already-authorized HLS master playlist from stdin.
 It returns a zero-based video variant index and, if the manifest declares a
 separate default audio stream, a zero-based index into the parsed media entries.
-It never prints URIs, fetches a resource, reads browser state, handles keys, or
-transcodes media. The optional assembly mode writes one new file only when all
+The default build never prints URIs, fetches a resource, reads browser state,
+handles keys, or transcodes media. The optional assembly mode writes one new file only when all
 local segments have been validated. It is not part of the browser installer.
 
 Build and test with Rust 1.99.0:
@@ -43,14 +43,32 @@ removed on normal completion or error. Packet validation alone does not
 prove playback integrity or detect a shortened file ending on a whole packet;
 a later acquisition layer must verify completeness before invoking this mode.
 
+## Explicit HTTP acquisition experiment
+
+Build with `cargo build --locked --release --features fetch --manifest-path tools/hls-plan/Cargo.toml`
+to add `--fetch-clear-ts OUTPUT.ts`. Give the single authorized HLS master URL
+on stdin, not a command-line argument, and choose a new output filename in an
+owner-controlled directory. The build without this feature makes no requests.
+
+This preview requests only HTTPS (or literal loopback HTTP for tests) and only
+the exact origin explicitly supplied. It sends no auth, cookies, browser data,
+or referrer, uses standard TLS validation, and follows no redirects. It checks
+the whole selected child before acquiring segments and accepts only HTTP 200
+identity bodies with one bounded exact Content-Length. Partial responses,
+403, 429, cross-origin resources, AES/DRM, unknown audio, and separate track
+layouts are reported without any fallback. Network time, request count, and
+size are bounded. Any failure before atomic publication leaves no final file.
+The feature still has no extension integration or verified live-site coverage;
+independently validate decoded tracks/timecodes before calling an output usable.
+
 ## Fixture comparison
 
 On Windows, `compare_fixture.py` takes the pinned [yt-dlp 2026.12.06
 Windows executable](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06),
 an existing development scratch directory, and the compiled planner executable.
-It verifies the reference SHA-256 and generates two clear two-second streams
+Build the helper with `--features fetch` for the comparison. The harness verifies the reference SHA-256 and generates two clear two-second streams
 locally using FFmpeg and FFprobe. The reference sees only a temporary loopback
-server; the planner reads only the local manifest. The harness then remuxes its
+server; the opt-in downloader is tested against that same private fixture. The harness rejects a packet-aligned partial transfer, a redirect, cross-origin children, and denied segments. It then remuxes its
 selected clear fixture after byte-for-byte Rust assembly and compares decoded video hashes, frame
 timestamps, and audio to the reference. It authenticates no service and touches
 no browser profile. Planner time and full download time cover different work

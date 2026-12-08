@@ -22,7 +22,39 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         def log_message(self,*_): pass
         def do_GET(self):
             self.requested.append(self.path)
-            super().do_GET()
+            if self.path in ("/short/master.m3u8", "/cross/master.m3u8", "/denied/master.m3u8", "/limited/master.m3u8", "/unverifiable/master.m3u8"):
+                altered = master.read_bytes().replace(b"preview.m3u8", b"/preview.m3u8").replace(b"best.m3u8", b"child.m3u8")
+                self.reply(altered)
+            elif self.path in ("/short/child.m3u8", "/cross/child.m3u8", "/denied/child.m3u8", "/limited/child.m3u8", "/unverifiable/child.m3u8"):
+                changed = (root/"best.m3u8").read_bytes().replace(b"best-00.ts", b"/best-00.ts")
+                if self.path == "/cross/child.m3u8":
+                    changed = changed.replace(b"best-01.ts", b"http://127.0.0.1:1/must-not-contact.ts")
+                else:
+                    changed = changed.replace(b"best-01.ts", b"second.ts")
+                self.reply(changed)
+            elif self.path == "/short/second.ts":
+                packet = (root/"best-01.ts").read_bytes()
+                self.reply(packet[:-188], len(packet))
+            elif self.path == "/denied/second.ts":
+                self.send_error(403)
+            elif self.path == "/limited/second.ts":
+                self.send_error(429)
+            elif self.path == "/unverifiable/second.ts":
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write((root/"best-01.ts").read_bytes())
+            elif self.path == "/redirect/master.m3u8":
+                self.send_response(302)
+                self.send_header("Location", "/never-follow")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+            else:
+                super().do_GET()
+        def reply(self, body, advertised=None):
+            self.send_response(200)
+            self.send_header("Content-Length", str(advertised if advertised is not None else len(body)))
+            self.end_headers()
+            self.wfile.write(body)
     with http.server.ThreadingHTTPServer(('127.0.0.1',0),Handler) as srv:
         threading.Thread(target=srv.serve_forever,daemon=True).start()
         url=f'http://127.0.0.1:{srv.server_port}/clear-master.m3u8'
@@ -34,6 +66,7 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         started=time.perf_counter()
         run(*args,'--quiet','--no-progress','--no-part','-o',str(dst),url)
         elapsed=time.perf_counter()-started
+        requests_reference = [p for p in Handler.requested if p.endswith('.ts')]
         probe=json.loads(run('ffprobe','-v','error','-count_frames','-show_streams','-print_format','json',str(dst)))
         v=next(t for t in probe['streams'] if t['codec_type']=='video')
         a=next(t for t in probe['streams'] if t['codec_type']=='audio')
@@ -47,6 +80,28 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         child = json.loads(subprocess.check_output([helper, "--inspect-media"], input=(root/variant).read_bytes()))
         assert child == {"schema": 1, "kind": "media_playlist", "segments": 2, "media_sequence": 0,
                          "declared_duration_ms": 2000}, child
+        download = root/'fetched-native.ts'
+        before = len(Handler.requested)
+        fetched = json.loads(subprocess.check_output([helper, "--fetch-clear-ts", str(download)], input=url.encode()))
+        http_trace = Handler.requested[before:]
+        assert http_trace == ["/clear-master.m3u8", "/best.m3u8", "/best-00.ts", "/best-01.ts"], http_trace
+        source = (root/'best-00.ts').read_bytes() + (root/'best-01.ts').read_bytes()
+        assert fetched == {"schema": 1, "kind": "downloaded_ts", "width": 1280, "height": 720, "fps": 120,
+                           "segments": 2, "bytes": len(source)}, fetched
+        assert download.read_bytes() == source
+        for name, reason in [("short", "segment_transfer_incomplete"), ("cross", "cross_origin_child_not_authorized"),
+                             ("denied", "server_denied_access"), ("redirect", "redirect_not_followed"),
+                             ("limited", "server_rate_limited"), ("unverifiable", "missing_or_out_of_bounds_content_length")]:
+            negative = root/f'network-{name}-must-not-exist.ts'
+            before = len(Handler.requested)
+            case = f'http://127.0.0.1:{srv.server_port}/{name}/master.m3u8'
+            check = subprocess.run([helper, "--fetch-clear-ts", str(negative)], input=case.encode(), capture_output=True)
+            assert check.returncode == 1 and json.loads(check.stdout)["reason"] == reason, check
+            assert not negative.exists() and not list(root.glob(".mediaforge-http-*")), name
+            if name in ("denied", "limited"):
+                assert Handler.requested[before:].count(f"/{name}/second.ts") == 1
+            if name in ("cross", "redirect"):
+                assert "/best-00.ts" not in Handler.requested[before:] and "/never-follow" not in Handler.requested[before:]
         transport = root/'native-joined.ts'
         assembled = json.loads(subprocess.check_output(
             [helper, "--assemble-ts", str(root), str(transport)], input=(root/variant).read_bytes()))
@@ -73,7 +128,7 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         assert encoded_timing(native)==encoded_timing(dst), 'video timestamps changed'
         pcm=lambda f: run('ffmpeg','-v','error','-i',str(f),'-map','0:a:0','-f','s16le','-')
         assert pcm(native)==pcm(dst), 'decoded audio changed'
-        assert len([p for p in Handler.requested if p.startswith('/best-')])==2
+        assert sorted(requests_reference) == ['/best-00.ts','/best-01.ts']
         assert not any(p.startswith('/preview-') for p in Handler.requested)
-        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True}))
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'referenceSegments':requests_reference,'nativeHttpTrace':http_trace,'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True,'noPacketAlignedShortOutput':True,'redirectNotFollowed':True,'noCrossOriginSegments':True,'403Respected':True,'429Respected':True,'missingLengthRejected':True}))
         srv.shutdown()

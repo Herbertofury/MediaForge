@@ -1,0 +1,323 @@
+use super::{Audio, MAX_BYTES, inspect_media, plan, transport};
+use std::{
+    fs,
+    io::{self, Read},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+use url::{Host, Url};
+
+const MAX_SEGMENT: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
+const MAX_SEGMENTS: usize = 2048;
+const JOB_LIMIT: Duration = Duration::from_secs(180);
+
+fn validate_url(url: &Url) -> Result<(), &'static str> {
+    let loopback = match url.host() {
+        Some(Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(Host::Ipv6(ip)) => ip.is_loopback(),
+        _ => false,
+    };
+    if (url.scheme() != "https" && !(url.scheme() == "http" && loopback))
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.fragment().is_some()
+    {
+        return Err("invalid_or_unauthorized_url");
+    }
+    Ok(())
+}
+
+fn child(parent: &Url, resource: &str) -> Result<Url, &'static str> {
+    let url = parent.join(resource).map_err(|_| "invalid_child_url")?;
+    validate_url(&url)?;
+    if url.origin() != parent.origin() {
+        return Err("cross_origin_child_not_authorized");
+    }
+    Ok(url)
+}
+
+fn open(
+    agent: &ureq::Agent,
+    url: &Url,
+    timeout: Duration,
+    limit: u64,
+) -> Result<(ureq::Body, u64), &'static str> {
+    let res = agent
+        .get(url.as_str())
+        .config()
+        .timeout_global(Some(timeout))
+        .build()
+        .header("Accept-Encoding", "identity")
+        .call()
+        .map_err(|_| "transport_failed")?;
+    match res.status().as_u16() {
+        200 => {}
+        401 | 403 => return Err("server_denied_access"),
+        429 => return Err("server_rate_limited"),
+        300..=399 => return Err("redirect_not_followed"),
+        _ => return Err("unexpected_http_status"),
+    }
+    if res.headers().contains_key("transfer-encoding")
+        || res
+            .headers()
+            .get("content-encoding")
+            .is_some_and(|v| !v.as_bytes().eq_ignore_ascii_case(b"identity"))
+        || res.headers().contains_key("content-range")
+    {
+        return Err("unverifiable_http_body");
+    }
+    let mut lengths = res.headers().get_all("content-length").iter();
+    let len = lengths
+        .next()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|n| *n > 0 && *n <= limit)
+        .ok_or("missing_or_out_of_bounds_content_length")?;
+    if lengths.next().is_some() {
+        return Err("unverifiable_http_body");
+    }
+    Ok((res.into_body(), len))
+}
+
+fn manifest(agent: &ureq::Agent, url: &Url) -> Result<Vec<u8>, &'static str> {
+    let (mut response, len) = open(agent, url, Duration::from_secs(8), MAX_BYTES as u64)?;
+    let mut bytes = Vec::with_capacity(len as usize);
+    response
+        .as_reader()
+        .take(len + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "manifest_transfer_incomplete")?;
+    if bytes.len() as u64 != len {
+        return Err("manifest_transfer_incomplete");
+    }
+    Ok(bytes)
+}
+
+pub(super) struct Saved {
+    pub width: u64,
+    pub height: u64,
+    pub fps: f64,
+    pub bytes: u64,
+    pub segments: usize,
+}
+
+pub(super) fn download(raw: &[u8], output: &Path) -> Result<Saved, &'static str> {
+    let input = std::str::from_utf8(raw)
+        .map_err(|_| "invalid_or_unauthorized_url")?
+        .trim();
+    if input.len() > 16 * 1024 || input.chars().any(char::is_control) {
+        return Err("invalid_or_unauthorized_url");
+    }
+    let url = Url::parse(input).map_err(|_| "invalid_or_unauthorized_url")?;
+    validate_url(&url)?;
+    if output.extension().and_then(|s| s.to_str()) != Some("ts") {
+        return Err("output_must_be_ts");
+    }
+    if fs::symlink_metadata(output).is_ok() {
+        return Err("output_already_exists");
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .max_redirects(0)
+        .http_status_as_error(false)
+        .proxy(None)
+        .build()
+        .into();
+    let timer = Instant::now();
+    let top = manifest(&agent, &url)?;
+    let selection = plan(&top)?;
+    if selection.audio != Audio::InBand {
+        return Err("in_band_audio_required");
+    }
+    let selected = child(&url, &selection.uri)?;
+    let sub = manifest(&agent, &selected)?;
+    let receipt = inspect_media(&sub)?;
+    if receipt.segments > MAX_SEGMENTS {
+        return Err("segment_limit_exceeded");
+    }
+    // All links are validated before any segment request starts.
+    let sources = receipt
+        .segment_names
+        .iter()
+        .map(|name| child(&selected, name))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let parent = output
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let root = fs::canonicalize(parent)
+        .map_err(|_| "invalid_output_directory")?
+        .join(format!(".mediaforge-http-{}", std::process::id()));
+    fs::create_dir(&root).map_err(|_| "unable_to_create_staging_directory")?;
+    let mut stage = Staging {
+        root,
+        names: Vec::with_capacity(sources.len()),
+    };
+    let mut total: u64 = 0;
+    for (i, source) in sources.iter().enumerate() {
+        let left = JOB_LIMIT
+            .checked_sub(timer.elapsed())
+            .ok_or("job_deadline_exceeded")?;
+        let (mut body, len) = open(
+            &agent,
+            source,
+            left.min(Duration::from_secs(8)),
+            MAX_SEGMENT.min(MAX_TOTAL - total),
+        )?;
+        let name = format!("segment-{i:05}.ts");
+        let file_path = stage.root.join(&name);
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&file_path)
+            .map_err(|_| "unable_to_create_segment_file")?;
+        stage.names.push(name);
+        if io::copy(&mut body.as_reader().take(len + 1), &mut file)
+            .map_err(|_| "segment_transfer_incomplete")?
+            != len
+        {
+            return Err("segment_transfer_incomplete");
+        }
+        total += len;
+    }
+    if timer.elapsed() >= JOB_LIMIT {
+        return Err("job_deadline_exceeded");
+    }
+    let bytes = transport::assemble(&stage.names, &stage.root, output)?;
+    Ok(Saved {
+        width: selection.width,
+        height: selection.height,
+        fps: selection.fps,
+        bytes,
+        segments: sources.len(),
+    })
+}
+
+struct Staging {
+    root: PathBuf,
+    names: Vec<String>,
+}
+
+impl Drop for Staging {
+    fn drop(&mut self) {
+        for name in &self.names {
+            let _ = fs::remove_file(self.root.join(name));
+        }
+        let _ = fs::remove_dir(&self.root);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn resources_cannot_change_consent_origin_or_smuggle_credentials() {
+        let root = Url::parse("https://example.test/watch/master.m3u8").unwrap();
+        assert_eq!(
+            child(&root, "track/index.m3u8?x=a,b").unwrap().as_str(),
+            "https://example.test/watch/track/index.m3u8?x=a,b"
+        );
+        assert_eq!(
+            child(&root, "//other.test/blah"),
+            Err("cross_origin_child_not_authorized")
+        );
+        assert_eq!(
+            child(&root, "https://user@example.test/private"),
+            Err("invalid_or_unauthorized_url")
+        );
+        assert_eq!(
+            child(&root, "file:///x/test.ts"),
+            Err("invalid_or_unauthorized_url")
+        );
+        assert_eq!(
+            validate_url(&Url::parse("http://example.test/index.m3u8").unwrap()),
+            Err("invalid_or_unauthorized_url")
+        );
+    }
+
+    #[test]
+    fn complete_http_job_is_byte_exact_and_packet_aligned_short_job_does_not_publish() {
+        use std::{
+            io::{BufRead, BufReader, Write},
+            net::TcpListener,
+            thread,
+        };
+
+        fn fixture(short: bool) -> (String, thread::JoinHandle<()>) {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let worker = thread::spawn(move || {
+                let until = Instant::now() + Duration::from_secs(5);
+                for path in ["/master", "/playlist", "/one.ts", "/two.ts"] {
+                    let mut peer = loop {
+                        match listener.accept() {
+                            Ok((socket, _)) => break socket,
+                            Err(e)
+                                if e.kind() == io::ErrorKind::WouldBlock
+                                    && Instant::now() < until =>
+                            {
+                                thread::sleep(Duration::from_millis(4))
+                            }
+                            Err(e) => panic!("fixture did not receive {path}: {e}"),
+                        }
+                    };
+                    peer.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+                    let mut reader = BufReader::new(&mut peer);
+                    let mut line = String::new();
+                    reader.read_line(&mut line).unwrap();
+                    assert_eq!(line.split_ascii_whitespace().nth(1), Some(path));
+                    loop {
+                        line.clear();
+                        assert_ne!(reader.read_line(&mut line).unwrap(), 0);
+                        if line == "\r\n" {
+                            break;
+                        }
+                    }
+                    let mut body = match path {
+                        "/master" => b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720,FRAME-RATE=120,CODECS=\"avc1.42e01e,mp4a.40.2\"\nplaylist\n".to_vec(),
+                        "/playlist" => b"#EXTM3U\n#EXT-X-TARGETDURATION:1\n#EXTINF:1,\none.ts\n#EXTINF:1,\ntwo.ts\n#EXT-X-ENDLIST\n".to_vec(),
+                        _ => vec![0x47; 188*2],
+                    };
+                    let declared = body.len();
+                    if path == "/two.ts" && short {
+                        body.truncate(188);
+                    }
+                    write!(
+                        peer,
+                        "HTTP/1.1 200 OK\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n"
+                    )
+                    .unwrap();
+                    peer.write_all(&body).unwrap();
+                }
+            });
+            (format!("http://{addr}/master"), worker)
+        }
+
+        let root =
+            std::env::temp_dir().join(format!("mediaforge-http-test-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let full = root.join("full.ts");
+        let partial = root.join("partial.ts");
+        let (url, worker) = fixture(false);
+        let out = download(url.as_bytes(), &full).expect("complete transfer");
+        worker.join().unwrap();
+        assert_eq!(
+            (out.width, out.height, out.fps, out.bytes),
+            (1280, 720, 120., 752)
+        );
+        assert_eq!(fs::read(&full).unwrap(), vec![0x47; 752]);
+        let (url, worker) = fixture(true);
+        assert_eq!(
+            download(url.as_bytes(), &partial).err(),
+            Some("segment_transfer_incomplete")
+        );
+        worker.join().unwrap();
+        assert!(!partial.exists());
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1);
+        fs::remove_file(full).unwrap();
+        fs::remove_dir(root).unwrap();
+    }
+}

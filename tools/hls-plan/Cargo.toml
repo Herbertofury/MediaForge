@@ -7,3 +7,9 @@ publish = false
 
 [dependencies]
 m3u8-rs = "=6.0.1"
+
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"], optional = true }
+url = { version = "=2.5.9", optional = true }
+
+[features]
+fetch = ["dep:ureq", "dep:url"]

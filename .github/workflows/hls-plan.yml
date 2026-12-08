@@ -22,4 +22,5 @@ jobs:
       - run: rustup toolchain install 1.99.0 --profile minimal --component rustfmt --component clippy
       - run: cargo fmt --manifest-path tools/hls-plan/Cargo.toml --check
       - run: cargo test --locked --manifest-path tools/hls-plan/Cargo.toml
-      - run: cargo clippy --locked --all-targets --manifest-path tools/hls-plan/Cargo.toml -- -D warnings
+      - run: cargo test --locked --all-features --manifest-path tools/hls-plan/Cargo.toml
+      - run: cargo clippy --locked --all-targets --all-features --manifest-path tools/hls-plan/Cargo.toml -- -D warnings

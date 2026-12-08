@@ -1,3 +1,5 @@
+#[cfg(feature = "fetch")]
+mod fetch;
 mod transport;
 
 use m3u8_rs::{AlternativeMediaType, VariantStream, parse_master_playlist, parse_media_playlist};
@@ -25,6 +27,8 @@ struct Plan {
     height: u64,
     fps: f64,
     audio: Audio,
+    #[cfg(feature = "fetch")]
+    uri: String,
 }
 
 fn visual_quality(a: &VariantStream, b: &VariantStream) -> Ordering {
@@ -278,6 +282,8 @@ fn plan(bytes: &[u8]) -> Result<Plan, &'static str> {
         height: r.height,
         fps: winner.frame_rate.unwrap_or(0.),
         audio,
+        #[cfg(feature = "fetch")]
+        uri: winner.uri.clone(),
     })
 }
 
@@ -295,9 +301,15 @@ fn main() -> ExitCode {
         Plan,
         Inspect,
         Assemble(PathBuf, PathBuf),
+        #[cfg(feature = "fetch")]
+        Download(PathBuf),
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
         (None, None, None, None) => Mode::Plan,
+        #[cfg(feature = "fetch")]
+        (Some(flag), Some(output), None, None) if flag == "--fetch-clear-ts" => {
+            Mode::Download(output.into())
+        }
         (Some(flag), None, None, None) if flag == "--inspect-media" => Mode::Inspect,
         (Some(flag), Some(root), Some(output), None) if flag == "--assemble-ts" => {
             Mode::Assemble(root.into(), output.into())
@@ -316,6 +328,24 @@ fn main() -> ExitCode {
         .is_err()
     {
         return unavailable("unable_to_read_manifest");
+    }
+    #[cfg(feature = "fetch")]
+    if let Mode::Download(output) = mode {
+        return match fetch::download(&bytes, &output) {
+            Ok(saved) => {
+                let fps = if saved.fps == 0. {
+                    "null".to_owned()
+                } else {
+                    saved.fps.to_string()
+                };
+                println!(
+                    "{{\"schema\":1,\"kind\":\"downloaded_ts\",\"width\":{},\"height\":{},\"fps\":{},\"segments\":{},\"bytes\":{}}}",
+                    saved.width, saved.height, fps, saved.segments, saved.bytes
+                );
+                ExitCode::SUCCESS
+            }
+            Err(code) => unavailable(code),
+        };
     }
     if let Mode::Assemble(root, output) = mode {
         return match inspect_media(&bytes).and_then(|receipt| {
