@@ -1,0 +1,35 @@
+# Violentmonkey backup dry run
+
+From a MediaForge source checkout with Python 3 and Node installed:
+
+```text
+python -B tools/workshop_vm_backup.py backup.zip
+```
+
+This source-only tool reads a small Violentmonkey ZIP and prints a local
+receipt. It does not extract its files, modify an extension, restore values,
+or execute scripts. Do not post a real receipt publicly: script names and
+namespaces may be private. The receipt does not disclose stored values.
+
+Archive file names identify per-file records. The default declared name and
+namespace identify storage, even when a localized file name differs. A backup
+with storage omitted is different from a script with an explicitly empty
+record. Source enabled intent is reported separately from the inactive review.
+
+Verified with two actual archives exported by Violentmonkey 2.50.0's backup
+UI in an isolated Chromium test profile. Only synthetic scripts and settings
+were present; both had the same default name and different namespaces,
+localized names and enabled states. The archive with data exported four
+stored keys for the first script and an empty record for the second. The
+archive without data omitted both; equal per-script hashes confirmed the
+source bytes were unchanged.
+
+Bounds: up to 4 MiB compressed, 48 root items, 256 KiB per item, and 6 MiB
+total expanded. Archives that need subdirectories or exceed these bounds are
+not reviewed. Global settings and extra entries are not restored or assessed.
+A dry-run receipt is not a migration or script safety verification. Archive
+import, typed-value restoration, resources, other managers, and rollback
+remain separate acceptance work.
+
+Source reference: [Violentmonkey 2.50.0](https://github.com/violentmonkey/violentmonkey/releases/tag/v2.50.0)
+and [ScriptCat's pinned import regression](https://github.com/scriptscat/scriptcat/blob/7b9c3a42b041199d02ac09bf1b2a210e24b69e66/src/pkg/backup/import.test.ts#L109-L134).
