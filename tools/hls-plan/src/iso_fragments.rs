@@ -88,6 +88,103 @@ pub(super) fn check_part<R: Read + Seek>(
     Ok(())
 }
 
+// The separate-track route must not hand a mismatched or duplicated description
+// to FFmpeg. Read the bounded initialization or fragment headers only.
+fn children<R: Read + Seek>(
+    file: &mut R,
+    end: u64,
+    mut visit: impl FnMut(&mut R, [u8; 4], u64, u64) -> Result<(), &'static str>,
+) -> Result<(), &'static str> {
+    while file.stream_position().map_err(|_| "invalid_iso_box")? < end {
+        let (kind, len, last) = header(file, end)?;
+        visit(file, kind, len, last)?;
+        file.seek(io::SeekFrom::Start(last))
+            .map_err(|_| "invalid_iso_box")?;
+    }
+    Ok(())
+}
+
+pub(super) fn check_role<R: Read + Seek>(
+    file: &mut R,
+    len: u64,
+    expected: [u8; 4],
+) -> Result<(), &'static str> {
+    file.seek(io::SeekFrom::Start(0))
+        .map_err(|_| "invalid_iso_box")?;
+    let mut tracks = 0u32;
+    let mut role = None;
+    children(file, len, |f, box_type, _, end| {
+        if &box_type == b"moov" {
+            children(f, end, |f, box_type, _, end| {
+                if &box_type == b"trak" {
+                    tracks = tracks.checked_add(1).ok_or("unexpected_track_layout")?;
+                    children(f, end, |f, kind, _, end| {
+                        if &kind == b"mdia" {
+                            children(f, end, |f, kind, size, _| {
+                                if &kind == b"hdlr" {
+                                    if role.is_some() || size < 12 {
+                                        return Err("unexpected_track_layout");
+                                    }
+                                    let mut data = [0; 12];
+                                    f.read_exact(&mut data).map_err(|_| "invalid_iso_box")?;
+                                    role = Some(
+                                        <[u8; 4]>::try_from(&data[8..12])
+                                            .map_err(|_| "invalid_iso_box")?,
+                                    );
+                                }
+                                Ok(())
+                            })?;
+                        }
+                        Ok(())
+                    })?;
+                }
+                Ok(())
+            })?;
+        }
+        Ok(())
+    })?;
+    if tracks != 1 || role != Some(expected) {
+        return Err("unexpected_track_layout");
+    }
+    Ok(())
+}
+
+pub(super) fn check_sequence<R: Read + Seek>(
+    file: &mut R,
+    len: u64,
+    sequence: &mut Option<u32>,
+) -> Result<(), &'static str> {
+    file.seek(io::SeekFrom::Start(0))
+        .map_err(|_| "invalid_iso_box")?;
+    children(file, len, |f, kind, _, end| {
+        if &kind == b"moof" {
+            let mut next = None;
+            children(f, end, |f, kind, size, _| {
+                if &kind == b"mfhd" {
+                    if size != 8 || next.is_some() {
+                        return Err("unverified_fragment_sequence");
+                    }
+                    let mut data = [0u8; 8];
+                    f.read_exact(&mut data).map_err(|_| "invalid_iso_box")?;
+                    if data[..4] != [0; 4] {
+                        return Err("unverified_fragment_sequence");
+                    }
+                    next = Some(u32::from_be_bytes(
+                        data[4..].try_into().map_err(|_| "invalid_iso_box")?,
+                    ));
+                }
+                Ok(())
+            })?;
+            let next = next.ok_or("unverified_fragment_sequence")?;
+            if sequence.is_some_and(|previous| previous.checked_add(1) != Some(next)) {
+                return Err("unverified_fragment_sequence");
+            }
+            *sequence = Some(next);
+        }
+        Ok(())
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

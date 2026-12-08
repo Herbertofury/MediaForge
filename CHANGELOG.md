@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.24
+
+- The optional native Rust helper adds a clear split HLS preview: it selects the default audio for the best evidenced video and preserves both original tracks through a local stream copy. Unequal segment counts are allowed; missing, repeated, mismatched, or cross-origin material is rejected. See the source archive for build and usage. Browser support is unchanged.
+
 ## 0.5.23
 
 - Refuse a clear HLS download when movie fragments repeat, skip ahead, or arrive out of order, even if each URL returns a full HTTP response. No final file is saved on failure. Valid streams still keep their source bytes.

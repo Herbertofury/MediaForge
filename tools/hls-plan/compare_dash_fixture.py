@@ -18,14 +18,25 @@ def run(*args, root):
     return subprocess.check_output(args, cwd=root, stderr=subprocess.PIPE, timeout=35)
 
 
-def build(root):
+def build(root, *, variable=False, audio_delay=False, bframes=False):
+    # Preserve native source timing: deliberately do not normalize the high
+    # track back to CFR when generating the variable-cadence test case.
+    chain = (
+        r'[0:v]split=2[high_src][source];[high_src]select=not(eq(mod(n\,5)\,1)+eq(mod(n\,9)\,4))[high];'
+        '[source]scale=320:180,fps=30[low]'
+        if variable else '[0:v]split=2[high][source];[source]scale=320:180,fps=30[low]'
+    )
+    offsets = ['-itsoffset', '0.183'] if audio_delay else []
+    fps_mode = ['-fps_mode:v:0', 'passthrough'] if variable else []
+    picture_reorder = ['-bf', '3'] if bframes else []
+    rate = 44100 if audio_delay else 48000
     run('ffmpeg', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=120',
-        '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000', '-t', '2',
+        *offsets, '-f', 'lavfi', '-i', f'sine=frequency=880:sample_rate={rate}', '-t', '2',
         '-filter_complex_threads', '2', '-filter_complex',
-        '[0:v]split=2[high][source];[source]scale=320:180,fps=30[low]',
+        chain,
         '-map', '[high]', '-map', '[low]', '-map', '1:a:0',
         '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-threads', '2',
-        '-g:v:0', '120', '-g:v:1', '30', '-sc_threshold', '0', '-c:a', 'aac',
+        *fps_mode, '-g:v:0', '120', '-g:v:1', '30', '-sc_threshold', '0', *picture_reorder, '-c:a', 'aac',
         '-f', 'dash', '-seg_duration', '1', '-use_template', '1', '-use_timeline', '1',
         '-adaptation_sets', 'id=0,streams=v id=1,streams=a', 'authored.mpd', root=root)
     ns = 'urn:mpeg:dash:schema:mpd:2011'

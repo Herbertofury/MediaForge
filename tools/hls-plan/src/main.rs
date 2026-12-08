@@ -347,6 +347,8 @@ fn main() -> ExitCode {
         #[cfg(feature = "fetch")]
         Mux(PathBuf, PathBuf),
         #[cfg(feature = "fetch")]
+        MuxFragmented(PathBuf, PathBuf),
+        #[cfg(feature = "fetch")]
         Fragmented(PathBuf),
     }
     let mode = match (args.next(), args.next(), args.next(), args.next()) {
@@ -361,6 +363,10 @@ fn main() -> ExitCode {
             Mode::Fragmented(output.into())
         }
 
+        #[cfg(feature = "fetch")]
+        (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-fmp4-mp4" => {
+            Mode::MuxFragmented(tool.into(), output.into())
+        }
         #[cfg(feature = "fetch")]
         (Some(flag), Some(tool), Some(output), None) if flag == "--fetch-clear-mp4" => {
             Mode::Mux(tool.into(), output.into())
@@ -403,6 +409,12 @@ fn main() -> ExitCode {
             return report_download(
                 fetch::download_fragmented(&bytes, output),
                 "downloaded_fmp4",
+            );
+        }
+        Mode::MuxFragmented(tool, output) => {
+            return report_download(
+                fetch::download_split_fmp4(&bytes, tool, output),
+                "downloaded_split_fmp4",
             );
         }
         Mode::Mux(tool, output) => {

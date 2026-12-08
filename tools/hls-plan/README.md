@@ -67,6 +67,30 @@ size are bounded. Any failure before atomic publication leaves no final file.
 The feature still has no extension integration or verified live-site coverage;
 independently validate decoded tracks/timecodes before calling an output usable.
 
+## Split clear fMP4 HLS preview (native CLI)
+
+With the `fetch` feature, pipe one authorized same-origin master playlist URL
+to `mediaforge-hls-plan --fetch-clear-fmp4-mp4 ABSOLUTE_FFMPEG_PATH OUTPUT.mp4`.
+The helper selects the highest evidenced visual variant and its unambiguous
+default audio. A supported split source has one video track in the primary
+initialization, one audio track in the selected audio initialization, and
+separate consecutive movie-fragment sequences. Unequal audio/video segment
+counts are allowed: the tracks use their original timestamps, not segment
+numbers or an arbitrary offset.
+
+All selected fragments are checked and staged privately. A short, repeated,
+misassigned or cross-origin fragment leaves no final file. Only a new, generated
+local HLS master with fixed staging names is given to the explicitly chosen
+FFmpeg executable; it receives no remote inputs, authentication, or keys. Both
+tracks are copied without re-encoding. This is not yet part of the browser
+extension or a claim of live-site coverage.
+
+`compare_split_hls_fixture.py PLANNER_EXE FFMPEG_EXE SCRATCH_PARENT` verifies a
+fully authored loopback stream (including original encoded packet hashes and
+timing, decoded frames, PCM, selected requests and refusals). Repeat with
+`--mode bframes`, `--mode delayed` and `--mode vfr` to check out-of-order
+presentation, delayed 44.1 kHz audio and irregular cadence.
+
 ## Fixture comparison
 
 On Windows, `compare_fixture.py` takes the pinned [yt-dlp 2026.12.06
