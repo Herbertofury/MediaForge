@@ -54,3 +54,31 @@ test('activation binds approval to source bytes and site permission; deactivatio
  await deactivateReviewedNativeScript(api,id);
  assert.deepEqual(revoked,[id]);
 });
+
+test('replacement verifies both versions, does not expand scope, and never falls back',async()=>{
+ const {reviewNativeScript,replaceReviewedNativeScript}=await engine;
+ const source=bytes(), next=bytes('// @description Edited');
+ const before=await reviewNativeScript(source,origin), after=await reviewNativeScript(next,origin);
+ let stored=before.registration, calls=0;
+ const api={
+   getScripts:async filter=>{assert.deepEqual(filter,{ids:[before.registration.id]});return [stored];},
+   update:async ([change])=>{
+     calls++; assert.equal(change.id,before.registration.id);
+     assert.deepEqual(Object.keys(change).sort(),['id','js']);
+     stored={...stored,js:change.js};
+   },
+   register:async()=>assert.fail('No duplicate registration'),
+   unregister:async()=>assert.fail('No removal fallback'),
+ };
+ const args={api,origin,id:stored.id,bytes:next,expectedCurrentDigest:before.digest,expectedDigest:after.digest,permissions:{contains:async()=>true}};
+ await assert.rejects(replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest}),/registered version changed/);
+ await assert.rejects(replaceReviewedNativeScript({...args,permissions:{contains:async()=>false}}),/not been granted/);
+ const expanded=bytes('// @match https://example.invalid/other/*');
+ await assert.rejects(replaceReviewedNativeScript({...args,bytes:expanded,expectedDigest:(await reviewNativeScript(expanded,origin)).digest}),/changes the approved scope/);
+ await assert.rejects(replaceReviewedNativeScript({...args,api:{...api,update:async()=>{}}}),/could not be confirmed/);
+ assert.equal(calls,0);
+ assert.deepEqual(await replaceReviewedNativeScript(args),{id:stored.id,digest:after.digest,changed:true});
+ assert.deepEqual(await replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest}),{id:stored.id,digest:after.digest,changed:false});
+ assert.deepEqual(await replaceReviewedNativeScript({...args,bytes:source,expectedCurrentDigest:after.digest,expectedDigest:before.digest}),{id:stored.id,digest:before.digest,changed:true});
+ assert.equal(calls,2);
+});

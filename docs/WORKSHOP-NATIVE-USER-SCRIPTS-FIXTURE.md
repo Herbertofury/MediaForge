@@ -43,3 +43,7 @@ accepted optional permission. This does not qualify real-site grants or
 production Workshop integration.
 
 Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
+
+## Reviewed replacement and rollback
+
+The isolated Chromium rehearsal can replace the registered script using its browser-native update operation. The user selects and reviews a local file, sees both the new and current SHA-256, then deliberately applies it. A missing grant, stale baseline, changed routes, changed timing or unreadable registration is refused. The browser keeps one registration, reads back the updated bytes, and runs the replacement only on future matching loads. Rollback uses the same flow with the original local file; this rehearsal does not store or silently select it. Removal still unregisters only that slot. No production extension permission is changed. [Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
