@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.17
+
+- Download the largest comparable rendition of the image the page is actually showing, instead of a different crop or a lazy placeholder.
+- Preserve responsive URLs as supplied, including comma-bearing filenames and signed query values; do not mark a large rendition as an original without source evidence.
+
 ## 0.5.16
 
 - Use the best observed source for X video and GIF downloads and ZIPs, and request the original for recognized X photos. Don't recode originals.
