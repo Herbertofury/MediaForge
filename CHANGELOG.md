@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.42
+
+- Retry one short-lived server failure on the same original HLS or DASH media segment without substituting a lower-quality version. Access denials, server back-off, interrupted bodies, and byte-range responses are not retried. A persistently broken stream still saves nothing.
+
 ## 0.5.41
 
 - Keep Settings open and explain when saved preferences are still loading. Controls no longer accept an edit that startup could overwrite; failed reads offer Retry without writing defaults.
