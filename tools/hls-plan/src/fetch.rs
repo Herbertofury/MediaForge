@@ -202,6 +202,20 @@ fn download_track_job(
         root,
         names: Vec::with_capacity(sources.len() + 3),
     };
+    let fragment_name = "selected.mp4";
+    let fragment_path = stage.root.join(fragment_name);
+    let mut fragment = if fragmented {
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&fragment_path)
+            .map_err(|_| "unable_to_create_staging_file")?;
+        stage.names.push(fragment_name.to_owned());
+        Some(file)
+    } else {
+        None
+    };
     let mut total: u64 = 0;
     for (i, source) in sources.iter().enumerate() {
         let left = JOB_LIMIT
@@ -218,40 +232,37 @@ fn download_track_job(
             })
             .min(MAX_TOTAL - total),
         )?;
-        let name = format!("segment-{i:05}.ts");
-        let file_path = stage.root.join(&name);
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&file_path)
-            .map_err(|_| "unable_to_create_segment_file")?;
-        stage.names.push(name);
-        if io::copy(&mut body.as_reader().take(len + 1), &mut file)
-            .map_err(|_| "segment_transfer_incomplete")?
-            != len
-        {
-            return Err("segment_transfer_incomplete");
-        }
-        drop(file);
-        if fragmented && i == 0 {
-            iso_fragments::validate_init(&stage.root.join(&stage.names[0]))?;
+        let mut reader = body.as_reader().take(len + 1);
+        if let Some(file) = fragment.as_mut() {
+            if io::copy(&mut reader, file).map_err(|_| "segment_transfer_incomplete")? != len {
+                return Err("segment_transfer_incomplete");
+            }
+            // Parsed inside this response's byte range. A valid box header
+            // cannot consume bytes belonging to a different response.
+            iso_fragments::check_part(file, total, len, i == 0)?;
+        } else {
+            let name = format!("segment-{i:05}.ts");
+            let file_path = stage.root.join(&name);
+            let mut file = fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(&file_path)
+                .map_err(|_| "unable_to_create_segment_file")?;
+            stage.names.push(name);
+            if io::copy(&mut reader, &mut file).map_err(|_| "segment_transfer_incomplete")? != len {
+                return Err("segment_transfer_incomplete");
+            }
         }
         total += len;
     }
     if timer.elapsed() >= JOB_LIMIT {
         return Err("job_deadline_exceeded");
     }
-    let bytes = if fragmented {
-        let container = stage.root.join("selected.mp4");
-        let bytes = iso_fragments::assemble(
-            &stage.root.join(&stage.names[0]),
-            &stage.names[1..],
-            &stage.root,
-            &container,
-            output,
-        );
-        stage.names.push("selected.mp4".to_owned());
-        bytes?
+    let bytes = if let Some(file) = fragment {
+        file.sync_all().map_err(|_| "output_write_failed")?;
+        drop(file);
+        publish(&fragment_path, output)?;
+        total
     } else if let Some(ffmpeg) = mux {
         let tracks = ["selected-video.ts", "selected-audio.ts", "selected.mp4"];
         let video = stage.root.join(tracks[0]);
@@ -277,13 +288,7 @@ fn download_track_job(
         }
         file.sync_all().map_err(|_| "output_write_failed")?;
         drop(file);
-        fs::hard_link(&container, output).map_err(|error| {
-            if error.kind() == io::ErrorKind::AlreadyExists {
-                "output_already_exists"
-            } else {
-                "unable_to_publish_complete_output"
-            }
-        })?;
+        publish(&container, output)?;
         bytes
     } else {
         transport::assemble(&stage.names, &stage.root, output)?
@@ -294,6 +299,16 @@ fn download_track_job(
         fps: selection.fps,
         bytes,
         segments: sources.len() - usize::from(fragmented),
+    })
+}
+
+fn publish(staged: &Path, output: &Path) -> Result<(), &'static str> {
+    fs::hard_link(staged, output).map_err(|error| {
+        if error.kind() == io::ErrorKind::AlreadyExists {
+            "output_already_exists"
+        } else {
+            "unable_to_publish_complete_output"
+        }
     })
 }
 

@@ -1,11 +1,6 @@
-use std::{
-    fs::{self, File, OpenOptions},
-    io::{self, Read, Seek},
-    path::Path,
-};
+use std::io::{self, Read, Seek};
 
 pub(super) const MAX_META: u64 = 2 * 1024 * 1024;
-const MAX_TOTAL: u64 = 2 * 1024 * 1024 * 1024;
 
 fn has_protection_marker(bytes: &[u8]) -> bool {
     // A conservative refusal even when the playlist failed to advertise
@@ -41,14 +36,22 @@ fn header<R: Read + Seek>(file: &mut R, limit: u64) -> Result<([u8; 4], u64, u64
     Ok((kind, len - header_len, end))
 }
 
-fn check_part<R: Read + Seek>(file: &mut R, len: u64, init: bool) -> Result<(), &'static str> {
+pub(super) fn check_part<R: Read + Seek>(
+    file: &mut R,
+    offset: u64,
+    len: u64,
+    init: bool,
+) -> Result<(), &'static str> {
     if len == 0 || (init && len > MAX_META) {
         return Err("invalid_iso_part");
     }
+    let limit = offset.checked_add(len).ok_or("invalid_iso_part")?;
+    file.seek(io::SeekFrom::Start(offset))
+        .map_err(|_| "invalid_iso_box")?;
     let mut first = false;
     let mut second = false;
-    while file.stream_position().map_err(|_| "invalid_iso_box")? < len {
-        let (kind, size, end) = header(file, len)?;
+    while file.stream_position().map_err(|_| "invalid_iso_box")? < limit {
+        let (kind, size, end) = header(file, limit)?;
         match (&kind, init) {
             (b"ftyp", true) if !first && size >= 8 => first = true,
             (b"moov", true) | (b"moof", false) if (8..=MAX_META).contains(&size) => {
@@ -85,56 +88,6 @@ fn check_part<R: Read + Seek>(file: &mut R, len: u64, init: bool) -> Result<(), 
     Ok(())
 }
 
-pub(super) fn validate_init(path: &Path) -> Result<(), &'static str> {
-    let mut f = File::open(path).map_err(|_| "segment_unreadable")?;
-    let len = f.metadata().map_err(|_| "segment_unreadable")?.len();
-    check_part(&mut f, len, true)
-}
-
-pub(super) fn assemble(
-    initialization: &Path,
-    segments: &[String],
-    stage: &Path,
-    staged_output: &Path,
-    dest: &Path,
-) -> Result<u64, &'static str> {
-    if segments.is_empty() {
-        return Err("missing_iso_media_segments");
-    }
-    let mut out = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(staged_output)
-        .map_err(|_| "unable_to_create_staging_file")?;
-    let mut total = 0u64;
-    for (i, path) in std::iter::once(initialization.to_path_buf())
-        .chain(segments.iter().map(|name| stage.join(name)))
-        .enumerate()
-    {
-        let mut file = File::open(path).map_err(|_| "segment_unreadable")?;
-        let len = file.metadata().map_err(|_| "segment_unreadable")?.len();
-        total = total
-            .checked_add(len)
-            .filter(|sum| *sum <= MAX_TOTAL)
-            .ok_or("output_limit_exceeded")?;
-        check_part(&mut file, len, i == 0)?;
-        file.rewind().map_err(|_| "segment_unreadable")?;
-        if io::copy(&mut file.take(len + 1), &mut out).map_err(|_| "output_write_failed")? != len {
-            return Err("segment_changed_or_truncated");
-        }
-    }
-    out.sync_all().map_err(|_| "output_write_failed")?;
-    drop(out);
-    fs::hard_link(staged_output, dest).map_err(|e| {
-        if e.kind() == io::ErrorKind::AlreadyExists {
-            "output_already_exists"
-        } else {
-            "unable_to_publish_complete_output"
-        }
-    })?;
-    Ok(total)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,7 +103,24 @@ mod tests {
     }
 
     fn check(bytes: &[u8], init: bool) -> Result<(), &'static str> {
-        check_part(&mut Cursor::new(bytes), bytes.len() as u64, init)
+        check_part(&mut Cursor::new(bytes), 0, bytes.len() as u64, init)
+    }
+
+    #[test]
+    fn validates_only_the_new_range_in_the_shared_staging_file() {
+        let init = [iso_box(b"ftyp", b"isom0000"), iso_box(b"moov", b"metadata")].concat();
+        let part = [iso_box(b"moof", b"metadata"), iso_box(b"mdat", b"payload")].concat();
+        let mut file = Cursor::new([init.clone(), part.clone(), part.clone()].concat());
+        let start = init.len() as u64;
+        let len = part.len() as u64;
+        assert_eq!(
+            check_part(&mut file, start, len - 1, false),
+            Err("invalid_iso_box")
+        );
+        assert_eq!(check_part(&mut file, start, len, false), Ok(()));
+        assert_eq!(file.position(), start + len);
+        assert_eq!(check_part(&mut file, start + len, len, false), Ok(()));
+        assert_eq!(file.position(), start + 2 * len);
     }
 
     #[test]
