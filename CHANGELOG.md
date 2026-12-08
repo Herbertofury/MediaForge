@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.54
+
+- Report a video resolution only for the rendition the browser actually measured. Other declared files remain available without inheriting the playing video's dimensions.
+
 ## 0.5.53
 
 - Speed up the GIF color-mapping stage with exact cached dither arithmetic and closer bounds on palette searches. Palette indices, frame delays, and output bytes stay the same.
