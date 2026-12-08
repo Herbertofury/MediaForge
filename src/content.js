@@ -393,11 +393,12 @@
     let items = imageItems;
     let linkIsRendition = Boolean(link && (link===directMediaUrl(img.src) || imageItems.some(item=>item.url===link)));
     const picture = img.parentElement?.localName === 'picture' ? img.parentElement : null;
+    // Ranking can be uncertain even when the link is a known rendition.
+    const fallback = () => linkIsRendition ? {url:current,width:0,linkIsRendition} : null;
     if (picture) {
       // An art-directed source can be a different image. Never borrow a
       // larger URL from another crop or from an inactive format branch.
-      if (!current) return null;
-      let activeSource = false;
+      let matchingSources = 0;
       for (const source of picture.children) {
         if (source === img) break;
         if (source.localName !== 'source') continue;
@@ -406,21 +407,20 @@
         if(!activeMedia&&!link)continue;
         const group = parseSrcset(source.getAttribute('srcset'), base);
         if(link&&group.some(item=>item.url===link))linkIsRendition=true;
-        if(!activeMedia)continue;
-        if (!group.some((item) => item.url === current)) continue;
-        if (activeSource) return null;
+        if (!activeMedia || !group.some(item => item.url === current)) continue;
+        matchingSources++;
         items = group;
-        activeSource = true;
       }
-      if (!activeSource && items.length && current !== directMediaUrl(img.src) && !items.some((item) => item.url === current)) return null;
+      if (!current || matchingSources > 1) return fallback();
+      if (!matchingSources && items.length && current !== directMediaUrl(img.src) && !items.some(item => item.url === current)) return fallback();
     }
-    if (!items.length) return null;
+    if (!items.length) return fallback();
     const widths = items[0].width > 0;
-    if (items.some((item) => (item.width > 0) !== widths)) return null;
+    if (items.some((item) => (item.width > 0) !== widths)) return fallback();
     const active = items.find((item) => item.url === current) ||
       (!widths && current === directMediaUrl(img.src) ? { url: current, width: 0, density: 1 } : null);
     const best=items.reduce((ranked,item)=>!ranked||(widths?item.width>ranked.width:item.density>ranked.density)?item:ranked,active);
-    return best?{...best,linkIsRendition}:null;
+    return best?{...best,linkIsRendition}:fallback();
   }
 
   const MEDIA_EXT_RE = /\.(?:avif|bmp|gif|ico|jpe?g|jxl|png|svg|webp|apng|mp4|m4v|mov|webm|mkv|mp3|m4a|aac|ogg|oga|opus|wav|flac)(?:$|[?#])/i;

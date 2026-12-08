@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.67
+
+- Preserve the displayed image when responsive sources share a thumbnail but identify different crops. Known alternate renditions are never promoted to originals.
+
 ## 0.5.66
 
 - Find actual social-card media without listing image descriptions, dimensions or MIME types as downloadable files.

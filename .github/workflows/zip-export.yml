@@ -8,7 +8,7 @@ permissions:
 jobs:
   zip-export:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -18,6 +18,14 @@ jobs:
           node-version: 24.19.0
       - run: npm run qa
       - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - name: Use the official Ubuntu archive on EC2 runners
+        run: |
+          # Keep the runner's signed Ubuntu suites, components and keyrings.
+          for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+            if test -f "$source"; then
+              sudo sed -Ei '/^(URIs:|deb )/s@https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\1@g' "$source"
+            fi
+          done
       - run: npx playwright install --with-deps chromium
       - run: node tools/zip-worker-browser.mjs
       - run: node tools/gif-recovery-browser.cjs

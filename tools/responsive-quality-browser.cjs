@@ -30,6 +30,10 @@ const body = '<title>Responsive source fixture</title><base href="/files/">' +
   '<a href="independent-full.svg"><img src="preview.svg" srcset="preview.svg 1x, intermediate.svg 2x" width="80" alt="Independent link"></a>' +
   '<a href="appears-elsewhere.svg"><img src="appears-elsewhere.svg" srcset="appears-elsewhere.svg 1x, larger-elsewhere.svg 2x" alt="Other set"></a>' +
   '<img src="appears-elsewhere.svg" alt="Independently visible">' +
+  '<a href="inactive-linked-crop.svg"><picture>' +
+  '<source sizes="80px" srcset="ambiguous-shared.svg 160w, ambiguous-first.svg 1800w">' +
+  '<source sizes="80px" srcset="ambiguous-shared.svg 160w, inactive-linked-crop.svg 3500w">' +
+  '<img src="ambiguous-fallback.svg" width="80" alt="Ambiguous crop"></picture></a>' +
   '<img src="plain.svg" srcset="javascript:bad 9000w, ignored.svg 900x bad, plain.svg 1x" width="80" alt="Plain">';
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
@@ -85,6 +89,11 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
       assert.equal(snapshot.records.some(row => /unrelated-fallback|ignored\.svg|javascript:/.test(row.url) || row.url.includes(inactive)), false);
       assert.equal(snapshot.records.find(row => row.alt === 'Retina').url, origin + '/files/retina.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Original').url, origin + '/files/full.svg');
+      assert.equal(await page.getByAltText('Ambiguous crop').evaluate(img => new URL(img.currentSrc).pathname), '/files/ambiguous-shared.svg');
+      const ambiguous = snapshot.records.find(row => row.alt === 'Ambiguous crop');
+      assert.equal(ambiguous.url, origin + '/files/ambiguous-shared.svg', 'conflicting groups must keep the displayed image, not the linked alternate crop');
+      assert.equal(ambiguous.original, false);
+      assert.equal(snapshot.records.find(row => row.url === origin + '/files/inactive-linked-crop.svg')?.responsivePreview, true);
       assert.equal(snapshot.records.find(row => row.alt === 'Plain').url, origin + '/files/plain.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Wrapped original').url, origin + '/files/wrapped-original.svg');
       assert.equal(snapshot.records.find(row => row.alt === 'Independent link').url, origin + '/files/independent-full.svg');
@@ -118,7 +127,7 @@ const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" w
     assert.equal(await checkbox.isChecked(),false);
     await preview.locator('label.card-check').click();
     assert.equal(await checkbox.isChecked(),true,'All still permits selecting a linked rendition');
-    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true }));
+    console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true }));
   } finally {
     await context?.close();
     server.close();
