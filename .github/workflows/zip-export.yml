@@ -22,7 +22,6 @@ jobs:
       - run: node tools/zip-worker-browser.mjs
       - run: node tools/gif-recovery-browser.cjs
       - run: node tools/download-receipt-browser.cjs
-      - run: node tools/x-attribution-browser.cjs
       - run: node tools/creator-selection-browser.cjs
       - run: node tools/responsive-quality-browser.cjs
       - name: Build and verify installable candidate ZIPs
@@ -59,6 +58,7 @@ jobs:
           MFGX_NASA_VIDEO=1 MFGX_EXTENSION_DIR="$runtime" node tools/nasa-original-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/image-header-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/video-dimension-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/x-attribution-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/document-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/browser-scale.cjs

@@ -637,10 +637,20 @@
         }
         if (!el.closest('video,[data-testid="videoPlayer"],[data-testid="videoComponent"]') && (el instanceof HTMLImageElement || el.closest('img'))) {
           const img = el instanceof HTMLImageElement ? el : el.closest('img');
-          const src = img?.currentSrc || img?.src || '';
-          const key = X?.mediaKey?.(src);
-          const rec = records.find((r) => r.type === 'photo' && (r.key === key || X?.mediaKey?.(r.thumb) === key)) || records.find((r) => r.type === 'photo') || null;
-          return rec ? { ...rec, width: rec.width || img?.naturalWidth || 0, height: rec.height || img?.naturalHeight || 0, source: 'x-api', pageUrl: location.href, hostname: location.hostname, ...semanticHintsForElement(img, rec.url), xPostMedia: true, contentPriority: 1400 } : null;
+          const displayed = directMediaUrl(img?.currentSrc);
+          const original = X?.originalPhotoUrl?.(displayed || img?.src);
+          // Bind the toolbar to this first-party photo, not to the first
+          // photo in the article or an avatar with a matching filename.
+          const key = original && X.mediaKey(original);
+          const rec = key && records.find(r => r.type === 'photo' &&
+            X.originalPhotoUrl(r.url) && X.mediaKey(r.url) === key);
+          if (rec) {
+            const exact = rec.url === displayed;
+            return { ...rec, width: rec.width || (exact ? img.naturalWidth : 0),
+              height: rec.height || (exact ? img.naturalHeight : 0), source: 'x-api',
+              pageUrl: location.href, hostname: location.hostname,
+              ...semanticHintsForElement(img, rec.url), xPostMedia: true, contentPriority: 1400 };
+          }
         }
       }
     }

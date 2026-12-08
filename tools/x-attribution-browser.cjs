@@ -12,7 +12,11 @@ const {chromium}=require('playwright');
    video_info:{variants:[{content_type:'video/mp4',url:'https://video.twimg.com/ext_tw_video/'+id+'/pu/vid/'+size+'/'+filename+'.mp4',bitrate}]}});
  const post=(items,user)=>({rest_id:own,...(user?{user:{screen_name:user}}:{}),
    legacy:{id_str:own,extended_entities:{media:items}}});
+ const photo = (key, id, size) => ({type:'photo',media_key:'3_'+id,media_url_https:'https://pbs.twimg.com/media/'+key+'?format=png&name=small',original_info:size});
+ const photoSrc = key => 'https://pbs.twimg.com/media/'+key+'?format=png&name=small';
+ const avatar = 'https://pbs.twimg.com/profile_images/120009/SecondPhoto.png';
  const feed={
+   photos:post([photo('FirstPhoto','400001',{width:2400,height:1200}),photo('SecondPhoto','400002',{})],'ClipOwner'),
    first:post([makeVideo('120001','640x360',{},'preview',6000000),makeVideo('120002','1280x720',{source_status_id_str:shared})],'ClipOwner'),
    better:post([makeVideo('120001','1280x720')]),
    measured:post([makeVideo('120001','1280x720',{},'measured',2200000)])
@@ -33,6 +37,8 @@ const {chromium}=require('playwright');
    if(url.startsWith('chrome-extension://'))return route.continue();
    if(url===home) return route.fulfill({contentType:'text/html',body:
     '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><div data-testid="User-Name"><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></div></article></main>'});
+   if(url.startsWith('https://pbs.twimg.com/'))return route.fulfill({contentType:'image/svg+xml',body:
+     '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="teal"/></svg>'});
    const key=new URL(url).pathname.split('/').at(-1);
    if(url.startsWith('https://x.com/i/api/graphql/fixture/') && Object.hasOwn(feed,key))return route.fulfill({json:feed[key]});
    return route.abort();
@@ -127,7 +133,33 @@ const {chromium}=require('playwright');
   for(let i=0;i<75&&!await worker.evaluate(()=>globalThis.selectedDownloadUrls.length);i++)
    await new Promise(resolve=>setTimeout(resolve,40));
   assert.deepEqual(await worker.evaluate(()=>globalThis.selectedDownloadUrls),[betterDom]);
-  console.log(JSON.stringify({bestRenditionRequested:true,knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
+  await page.evaluate(async()=>await (await fetch('/i/api/graphql/fixture/photos')).json());
+  await check(rows=>rows.some(row=>row.url.includes('/media/SecondPhoto')));
+  await page.evaluate(({avatar,second,third})=>{
+   const article=document.querySelector('article');
+   for(const [id,src] of Object.entries({avatar,second,third})){
+    const img=document.createElement('img');
+    img.id=id; img.src=src; img.width=160; img.height=90; img.style.display="block";
+    article.append(img);
+   }
+  },{avatar,second:photoSrc('SecondPhoto'),third:photoSrc('ThirdPhoto')});
+  await page.waitForFunction(()=>[...document.querySelectorAll('article img')].every(img=>img.naturalWidth===160));
+  const original=src=>src.replace('name=small','name=orig');
+  const expected=[betterDom,original(photoSrc('SecondPhoto')),avatar,original(photoSrc('ThirdPhoto'))];
+  for(const [index,id] of ['second','avatar','third'].entries()){
+   await page.locator('#'+id).hover();
+   const toolbar=page.getByRole('button',{name:'Download best/original',exact:true});
+   // The pointer event schedules the toolbar for the new image. Wait on its
+   // position, not the previous image's already-visible download button.
+   const image=await page.locator('#'+id).boundingBox();
+   await page.waitForFunction(y=>Math.abs(document.querySelector('#mfgx-hoverbar')?.getBoundingClientRect().top-Math.max(8,Math.min(innerHeight-44,y+10)))<2,image.y,{timeout:8000});
+   await toolbar.click();
+   for(let n=0;n<75&&(await worker.evaluate(()=>globalThis.selectedDownloadUrls.length))<index+2;n++)
+    await new Promise(resolve=>setTimeout(resolve,40));
+  }
+  assert.deepEqual(await worker.evaluate(()=>globalThis.selectedDownloadUrls),expected,
+   'photo hover saves that attachment, not the first photo in its surrounding post');
+  console.log(JSON.stringify({exactPhotoHover:true,bestRenditionRequested:true,knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});

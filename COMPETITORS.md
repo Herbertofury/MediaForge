@@ -155,3 +155,19 @@ The browser DASH planner reuses the native Rust parser and packages a local Wasm
 ### Measure the shipped extension, not just a model
 
 Run `node tools/browser-scale.cjs` with Playwright Chromium available and optionally set `MFGX_EXTENSION_DIR` to an extracted release. The loopback page contains 2,400 extra DOM blocks and four real media sources (article image, iframe image, CSS background, open Shadow DOM). The installed extension must find all four in its real sidebar. A separate, seeded 20,000-record sidebar run checks sorted results, retention of selection across filtering, and bounded initial card mounting. The fixture reports first-query and warm discovery latency, actual filter/render timings, and sidebar JavaScript heap. It does not measure full browser startup, process-wide memory, protected or cross-origin frames, or activity on real accounts. No machine-independent timing threshold is used.
+
+### X photo hover: original quality is per attachment
+
+[X Enhanced Gallery](https://github.com/PiesP/xcom-enhanced-gallery) offers an
+original-quality gallery in a userscript and browser extension.
+[Twitter Click'n'Save](https://github.com/AlttiRi/twitter-click-and-save)
+provides individual original-image actions and describes image renditions that
+may be unavailable. Their single-item experience sets the comparison: the
+selected photo, not the first photo in the post, is the unit of downloading.
+
+The isolated Chromium test now covers a matching second photo, an avatar with
+the same filename as that photo, and an attachment missing from structured
+metadata. MediaForge requests the selected photo's original rendition; the
+avatar stays its own URL. A thumbnail's decoded dimensions are not used for
+another file. This verifies the real hover action's requested URLs, not live
+X downloads, upstream success or comparative speed. No upstream code is bundled.
