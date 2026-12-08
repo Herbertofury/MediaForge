@@ -351,6 +351,25 @@
     return [...byKey.values()].sort((a, b) => String(a.tweetId).localeCompare(String(b.tweetId)) || (a.index || 0) - (b.index || 0));
   }
 
+  function creatorMediaHandle(input) {
+    if (typeof input!=='string' || input.length>4096) return null;
+    let url;
+    try { url=new URL(input); } catch { return null; }
+    if (!url || url.protocol!=='https:' || url.username || url.password || url.port ||
+        !/^(?:www\.|mobile\.)?(?:x\.com|twitter\.com)$/i.test(url.hostname)) return null;
+    const handle=url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i)?.[1]?.toLowerCase();
+    return handle && !['i','home','explore','search','notifications','messages','settings'].includes(handle) ? handle : null;
+  }
+  function confirmedCreatorVideo(record, owner) {
+    if (!owner || !record || record.nonDownloadable || !['video','gif'].includes(record.type) ||
+        record.xAuthorAmbiguous || record.xForeignPostId || !numericId(record.tweetId)) return false;
+    const by=validHandle(record.xAuthor), witnessed=validHandle(record.xObservedPost?.author);
+    return by?.toLowerCase()===owner && witnessed?.toLowerCase()===owner &&
+      record.xObservedPost.id===record.tweetId &&
+      Boolean(normalizeVideoVariant({url:record.url,content_type:Array.isArray(record.variants) ?
+        record.variants.find(v=>v?.url===record.url)?.contentType : undefined}));
+  }
+
   function qualityLabel(rec) {
     if (!rec) return 'Original';
     if (rec.type === 'photo') return rec.width && rec.height ? `${rec.width}×${rec.height}` : 'Original';
@@ -366,6 +385,8 @@
     dimensionsFromUrl,
     normalizeVideoVariant,
     chooseBestVariant,
+    creatorMediaHandle,
+    confirmedCreatorVideo,
     originalPhotoUrl,
     fileExt,
     mediaIdFromUrl,

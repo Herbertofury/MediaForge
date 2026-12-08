@@ -220,3 +220,28 @@ test('the two shipped X parser worlds have identical behavior and bytes', () => 
   assert.deepEqual(fs.readFileSync(require.resolve('../src/x-media-page.js')),
     fs.readFileSync(require.resolve('../src/x-media.js')));
 });
+
+
+test('creator quick filter is available only for a real X or Twitter profile media tab',()=>{
+  assert.equal(X.creatorMediaHandle('https://x.com/Mixed_CASE/media?ref=fixture'),'mixed_case');
+  assert.equal(X.creatorMediaHandle('https://mobile.twitter.com/author/media/'),'author');
+  for(const url of ['/author/media','https://x.com/author/likes','https://x.com/i/media',
+      'https://x.com/author/media/extra','https://x.com:8443/author/media',
+      'https://x.com.evil.test/author/media','https://user@x.com/author/media',
+      'http://x.com/author/media','https://x.com/%61uthor/media']) {
+    assert.equal(X.creatorMediaHandle(url),null,url);
+  }
+});
+
+test('creator batch matches observed post and explicit author, not filename or page URL',()=>{
+  const own={type:'video',url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/source.mp4',
+    tweetId:'123456789',xAuthor:'Creator',xObservedPost:{id:'123456789',author:'CREATOR'}};
+  assert.equal(X.confirmedCreatorVideo(own,'creator'),true);
+  assert.equal(X.confirmedCreatorVideo({...own,type:'gif'},'creator'),true);
+  for(const change of [{xAuthor:null},{xAuthor:'Other'},{xAuthorAmbiguous:true},{xForeignPostId:'987654321'},
+     {xObservedPost:undefined},{xObservedPost:{id:'987654321',author:'Creator'}},{xObservedPost:{id:'123456789',author:'Other'}},
+     {tweetId:'none'},{nonDownloadable:true},{type:'photo'},{url:'https://elsewhere.example/source.mp4'},
+     {url:'https://video.twimg.com/live.m3u8',variants:{}}]){
+    assert.equal(X.confirmedCreatorVideo({...own,pageUrl:'https://x.com/Creator/media',handle:'Creator',...change},'creator'),false);
+  }
+});

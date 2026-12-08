@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.11
+
+- On an X profile’s Media tab, filter loaded videos and GIFs to that creator before selecting a batch. Unattributed, copied and unobserved posts are excluded from this filter only. Other discovery modes stay unchanged.
+- Creator-scoped actions recheck the active profile before export. A list of loaded matches is not an account-wide archive.
+
 ## 0.5.10
 
 - X media keeps its source author when a higher-quality rendition arrives without author metadata. Explicit reposted attachments or conflicting source authors no longer inherit the enclosing post author.
