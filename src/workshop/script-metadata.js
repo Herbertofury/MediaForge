@@ -33,6 +33,15 @@ function empty(status, warning) {
 }
 
 export function inspectUserscriptMetadata(source) {
+  return scanMetadata(source, false);
+}
+
+export function extractUserscriptHeader(source) {
+  const result = scanMetadata(source, true);
+  return result.status === 'ok' ? result.header : '';
+}
+
+function scanMetadata(source, captureHeader) {
   if (typeof source !== 'string') return empty('malformed', 'Paste userscript text to inspect it.');
   if (source.length > MAX_USERSCRIPT_LENGTH) {
     return empty('too-large', 'Source exceeds the 256 Ki-code-unit inspection limit.');
@@ -41,7 +50,7 @@ export function inspectUserscriptMetadata(source) {
   let position = source.charCodeAt(0) === 0xfeff ? 1 : 0;
   let lineNumber = 0;
   let opening = -1;
-  let headerStart = 0;
+  let headerStart = 0, openerStart = 0;
   let leadingBlockComment = false;
   let malformed = false;
   const fields = Object.create(null);
@@ -76,6 +85,7 @@ export function inspectUserscriptMetadata(source) {
     if (opening < 0) {
       if (!leadingBlockComment && OPEN.test(line)) {
         opening = lineNumber;
+        openerStart = start;
         headerStart = position;
         continue;
       }
@@ -112,7 +122,8 @@ export function inspectUserscriptMetadata(source) {
         malformed = true;
         warnings.push('The header declares both @grant none and other grants.');
       }
-      return {status: malformed ? 'malformed' : 'ok', fields, warnings, unknown: [...unknown]};
+      return {status: malformed ? 'malformed' : 'ok', fields, warnings, unknown: [...unknown],
+        ...(captureHeader && !malformed ? {header: source.slice(openerStart, position)} : {})};
     }
 
     const text = line.trim();

@@ -100,3 +100,11 @@ test('source, preamble, header and line bounds discard partial disclosures', asy
     assert.deepEqual(Object.keys(result.fields), []);
   }
 });
+test('extracts only a valid complete header, preserving declarations and line endings', async () => {
+  const {extractUserscriptHeader: extract} = await api;
+  const header = wrap(['// @name Example','// @version 2.1','// @match https://example.invalid/*'], '\r\n');
+  assert.equal(extract('\ufeff/* License */\r\n' + header + '\r\nsecretFunction()'), header + '\r\n');
+  assert.equal(extract(header), header);
+  assert.equal(extract('secretFunction();\n' + header), '');
+  assert.equal(extract(wrap(['// @name Ambiguous', '// @name Duplicate'])), '');
+});
