@@ -18,7 +18,7 @@ def run(*args, root):
     return subprocess.check_output(args, cwd=root, stderr=subprocess.PIPE, timeout=35)
 
 
-def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2):
+def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2, time_names=False):
     assert type(duration) is int and 1 <= duration <= 60
     # Preserve native source timing: deliberately do not normalize the high
     # track back to CFR when generating the variable-cadence test case.
@@ -27,6 +27,7 @@ def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2)
         '[source]scale=320:180,fps=30[low]'
         if variable else '[0:v]split=2[high][source];[source]scale=320:180,fps=30[low]'
     )
+    segment_names = ['-media_seg_name', 'time-$RepresentationID$-$Time$.m4s'] if time_names else []
     offsets = ['-itsoffset', '0.183'] if audio_delay else []
     fps_mode = ['-fps_mode:v:0', 'passthrough'] if variable else []
     picture_reorder = ['-bf', '3'] if bframes else []
@@ -39,7 +40,7 @@ def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2)
         '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-threads', '2',
         *fps_mode, '-g:v:0', '120', '-g:v:1', '30', '-sc_threshold', '0', *picture_reorder, '-c:a', 'aac',
         '-f', 'dash', '-seg_duration', '1', '-use_template', '1', '-use_timeline', '1',
-        '-adaptation_sets', 'id=0,streams=v id=1,streams=a', 'authored.mpd', root=root)
+        '-adaptation_sets', 'id=0,streams=v id=1,streams=a', *segment_names, 'authored.mpd', root=root)
     ns = 'urn:mpeg:dash:schema:mpd:2011'
     ET.register_namespace('', ns)
     manifest = ET.parse(root/'authored.mpd')
@@ -52,6 +53,15 @@ def build(root, *, variable=False, audio_delay=False, bframes=False, duration=2)
     manifest.write(root/'selected.mpd', encoding='utf-8', xml_declaration=True)
     sound = audio.find('{*}Representation')
     assert sound is not None
+    if time_names:
+        # FFmpeg names its first AAC file after encoder priming (-1024) while
+        # authoring a zero-start DASH timeline. Publish the same encoded bytes
+        # at the manifest's advertised name; do not change the stream clock.
+        priming = root / f"time-{sound.attrib['id']}--1024.m4s"
+        advertised = root / f"time-{sound.attrib['id']}-0.m4s"
+        if priming.exists() and not advertised.exists():
+            priming.rename(advertised)
+        assert advertised.is_file()
     return best.attrib['id'], preview.attrib['id'], sound.attrib['id']
 
 

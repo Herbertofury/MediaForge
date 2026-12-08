@@ -27,7 +27,8 @@ extra host permission, preview fallback, or split byte-range tracks. For larger
 compatible clear streams,
 the separately published [native Windows tool](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.28)
 is available. The browser can also save supported clear same-origin DASH
-(static single-period H.264/AAC with explicit segment timelines). Unsupported,
+(static single-period H.264/AAC with explicit segment timelines and numbered
+or timestamp-addressed segment files). Unsupported,
 access-restricted, and incomplete streams do not
 silently save a preview or a partial file.
 

@@ -129,6 +129,15 @@ const {chromium}=require('playwright');
     const dashOriginal=await fs.readFile(path.join(dashFixture,'crowded.mpd'));
     data.set('/dash-original.mpd',dashOriginal);
     data.set('/dash-protected.mpd',Buffer.from(dashOriginal.toString().replace('</AdaptationSet>','<ContentProtection/></AdaptationSet>')));
+    const timeFixture=path.join(temp,'owned-dash-time');
+    await fs.mkdir(timeFixture);
+    execFileSync(py,['-B','-c','import sys; from pathlib import Path; sys.path.insert(0,sys.argv[1]); from compare_dash_fixture import build; build(Path(sys.argv[2]),time_names=True)',
+      path.join(__dirname,'hls-plan'),timeFixture],{timeout:50000});
+    for(const name of await fs.readdir(timeFixture))if(/^time-.+\.m4s$/.test(name))data.set('/'+name,await fs.readFile(path.join(timeFixture,name)));
+    data.set('/dash-time.mpd',await fs.readFile(path.join(timeFixture,'crowded.mpd')));
+    for(const name of ['init-stream0.m4s','init-stream1.m4s','init-stream2.m4s']){
+      assert.deepEqual(await fs.readFile(path.join(timeFixture,name)),data.get('/'+name));
+    }
     if(large){
       data.set('/large.m3u8',largeList);
       data.set('/large-init.mp4',largeInit);
@@ -374,8 +383,12 @@ const {chromium}=require('playwright');
         ['yuv420p10le','bt2020',trc,'bt2020nc']);
       originalCodecProofs.push({name,codec,bytes:file.length,frames:+video.nb_read_frames,audioFrames:+audio.nb_read_frames,range});
     }
-    let dashProof;
-    for(const key of ['dash-original','dash-protected']){
+    const reference=path.join(dashFixture,'reference.mp4');
+    execFileSync(ff,['-v','error','-protocol_whitelist','file','-i','crowded.mpd','-map','0:v:0','-map','0:a:0','-c','copy',reference],
+      {cwd:dashFixture,timeout:30000});
+    const dashProof={};
+    const dashHashes=[];
+    for(const key of ['dash-original','dash-time','dash-protected']){
       await source.goto(origin+'/page-'+key);
       await source.bringToFront();
       const action=panel.locator('.media-card').filter({hasText:key+'.mpd'}).getByRole('button',{name:'Save stream MP4',exact:true});
@@ -386,7 +399,7 @@ const {chromium}=require('playwright');
       for(let tries=0;tries<150&&!hits.some(([name])=>name==='/'+key+'.mpd');tries++)
         await new Promise(resolve=>setTimeout(resolve,50));
       assert.ok(hits.some(([name])=>name==='/'+key+'.mpd'));
-      const expected=key==='dash-original'?/Stream MP4 saved.*1280x720 at 120 fps/:/not a supported clear, complete MP4/;
+      const expected=key!=='dash-protected'?/Stream MP4 saved.*1280x720 at 120 fps/:/not a supported clear, complete MP4/;
       try{await panel.waitForFunction(re=>new RegExp(re).test(document.querySelector('#streamStatus').textContent),expected.source,{timeout:25000});}
       catch(error){throw new Error(key+': '+await status.textContent()+'; paths='+JSON.stringify(hits.map(([url])=>url)),{cause:error});}
       assert.ok(hits.every(([,cookie,referer])=>!cookie&&!referer));
@@ -398,12 +411,11 @@ const {chromium}=require('playwright');
       }
       assert.equal(newFiles.length,1);
       const paths=hits.map(x=>x[0]);
-      assert.deepEqual(paths.slice().sort(),['/dash-original.mpd','/init-stream0.m4s','/init-stream2.m4s',
-        '/chunk-stream0-00001.m4s','/chunk-stream0-00002.m4s',
-        '/chunk-stream2-00001.m4s','/chunk-stream2-00002.m4s','/chunk-stream2-00003.m4s'].sort());
-      const reference=path.join(dashFixture,'reference.mp4');
-      execFileSync(ff,['-v','error','-protocol_whitelist','file','-i','crowded.mpd','-map','0:v:0','-map','0:a:0','-c','copy',reference],
-        {cwd:dashFixture,timeout:30000});
+      const parts=key==='dash-time'?
+        ['/time-0-0.m4s','/time-0-15360.m4s','/time-2-0.m4s','/time-2-47104.m4s','/time-2-95232.m4s']:
+        ['/chunk-stream0-00001.m4s','/chunk-stream0-00002.m4s',
+          '/chunk-stream2-00001.m4s','/chunk-stream2-00002.m4s','/chunk-stream2-00003.m4s'];
+      assert.deepEqual(paths.slice().sort(),['/'+key+'.mpd','/init-stream0.m4s','/init-stream2.m4s',...parts].sort());
       const dest=newFiles[0].filename;
       for(let i=0;i<40;i++){
         try{await fs.stat(dest);break;}catch(e){if(e.code!=='ENOENT')throw e;}
@@ -415,8 +427,13 @@ const {chromium}=require('playwright');
       const video=frameProof(dest),audio=audioProof(dest);
       assert.equal(video.length,240);assert.deepEqual(video,frameProof(reference));
       assert.deepEqual(audio,audioProof(reference));
-      dashProof={frames:video.length,pcmBytes:audio.length,sourceRequests:paths.length};
+      const digest=createHash('sha256');
+      for await(const bytes of disk.createReadStream(dest))digest.update(bytes);
+      dashHashes.push(digest.digest('hex'));
+      dashProof[key]={frames:video.length,pcmBytes:audio.length,sourceRequests:paths.length};
     }
+    assert.equal(dashHashes.length,2);assert.equal(dashHashes[0],dashHashes[1]);
+    const completedBeforeCancel=(await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id).sort();
     await source.goto(origin+'/page-cancel');
     await source.bringToFront();
     const button=panel.locator('.media-card').filter({hasText:'cancel.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
@@ -429,7 +446,7 @@ const {chromium}=require('playwright');
     await panel.getByRole('button',{name:'Cancel stream',exact:true}).click();
     await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent.includes('Stream canceled'));
     assert.deepEqual(hits.map(x=>x[0]),['/cancel.m3u8','/init.mp4','/hold.m4s']);
-    assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,9);
+    assert.deepEqual((await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id).sort(),completedBeforeCancel);
     let largeBytes=null;
     if(large){
       const stage=async()=>panel.evaluate(async()=>{
@@ -454,8 +471,8 @@ const {chromium}=require('playwright');
       await button.click();
       await panel.waitForFunction(()=>document.querySelector('#streamStatus').textContent==='Stream MP4 saved.',null,{timeout:45000});
       const rows=await worker.evaluate(()=>chrome.downloads.search({state:'complete'}));
-      assert.equal(rows.length,10);
-      const saved=rows.find(r=>r.fileSize>64*1024*1024);
+      assert.equal(rows.length,completedBeforeCancel.length+1);
+      const saved=rows.find(r=>!completedBeforeCancel.includes(r.id));
       assert.equal(saved?.fileSize,largeExpected.total);
       assert.deepEqual(hits.map(x=>x[0]),['/large.m3u8','/large-init.mp4',...largeParts.keys()]);
       for(let i=0;i<40;i++){
