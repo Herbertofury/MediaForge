@@ -124,7 +124,7 @@
       <p id="selection-search-status" class="inspection-state" role="status"></p>
       <details class="rules" id="preset-preview">
         <summary>Preview a SearchJumper collection</summary>
-        <p class="hint">Check which entries look like simple keyword searches or bookmarks. Nothing is imported, opened, or saved. Icons, headers and advanced actions are ignored.</p>
+        <p class="hint">Check which entries look like simple keyword searches or bookmarks. Preview is local. For recognized providers, review the words and destination before opening a search. Icons, headers and advanced actions are ignored.</p>
         <form id="preset-form" class="rules-form">
           <label for="preset-file">Search preset JSON</label>
           <input id="preset-file" type="file" accept=".json,application/json" required>
@@ -133,6 +133,11 @@
         <p id="preset-status" class="inspection-state" role="status" tabindex="-1"></p>
         <div id="preset-results" hidden>
           <ol class="rule-rows" id="preset-rows"></ol>
+          <div id="preset-confirm" hidden>
+            <p id="preset-destination" class="hint" tabindex="-1"></p>
+            <button type="button" class="button button-primary" id="preset-open">Send search words</button>
+            <button type="button" class="button button-quiet" id="preset-dismiss">Cancel search</button>
+          </div>
           <div class="rule-nav">
             <button class="button button-quiet" id="preset-prev" type="button">Previous presets</button>
             <span class="hint" role="status" id="preset-page"></span>

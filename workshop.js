@@ -1,4 +1,4 @@
-import {MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
+import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
@@ -56,6 +56,7 @@ selectionRead.addEventListener('click',async()=>{
       return;
     }
     selectionQuery.value=response.text;
+    clearPresetChoice();
     renderSelectionSearch();
     selectionStatus.textContent='From '+response.hostname+'. Nothing was sent. Review the words before opening a search.';
     selectionQuery.focus();
@@ -224,6 +225,28 @@ const presetResults=document.getElementById('preset-results');
 const presetRows=document.getElementById('preset-rows');
 const presetPage=document.getElementById('preset-page');
 const presetPrev=document.getElementById('preset-prev');
+const presetConfirm=document.getElementById('preset-confirm');
+const presetDestination=document.getElementById('preset-destination');
+const presetOpen=document.getElementById('preset-open');
+let presetChoice=null;
+function clearPresetChoice(restoreFocus=false){
+  if(restoreFocus && presetChoice?.trigger?.isConnected) presetChoice.trigger.focus();
+  presetChoice=null;
+  presetDestination.textContent='';
+  presetConfirm.hidden=true;
+}
+document.getElementById('preset-dismiss').addEventListener('click',()=>clearPresetChoice(true));
+selectionQuery.addEventListener('input',()=>clearPresetChoice());
+presetOpen.addEventListener('click',()=>{
+  if(!presetChoice || presetChoice.query!==selectionQuery.value.trim()) {
+    clearPresetChoice(true);
+    return;
+  }
+  const target=knownPresetTarget(presetChoice.provider,presetChoice.query);
+  clearPresetChoice(true);
+  if(target) window.open(target,'_blank','noopener,noreferrer');
+});
+
 const presetNext=document.getElementById('preset-next');
 const presetLabels={keyword:'Keyword shape',bookmark:'Bookmark shape',advanced:'Advanced / unsupported',invalid:'Invalid'};
 const PRESET_PAGE_SIZE=24;
@@ -233,17 +256,38 @@ function resetPresetReview(){
   presetWorker=undefined;
   clearTimeout(presetTimer);
   presetResults.hidden=true;
+  clearPresetChoice();
   presetRows.replaceChildren();
   presetStatus.textContent='';
   previewRows=[];
   presetOffset=0;
 }
 function renderPresetReview(){
+  clearPresetChoice();
   const visible=previewRows.slice(presetOffset,presetOffset+PRESET_PAGE_SIZE);
   presetRows.replaceChildren(...visible.map(row=>{
     const item=element('li');
     item.value=row.index;
     item.append(element('strong',row.name),document.createTextNode(' · '+row.group+' · '+presetLabels[row.state]+(row.host?' · '+row.host:'')));
+    if(row.provider){
+      const trigger=element('button','Review search on '+row.host);
+      trigger.type='button'; trigger.className='button button-quiet';
+      trigger.addEventListener('click',()=>{
+        const query=selectionQuery.value.trim();
+        const target=knownPresetTarget(row.provider,query);
+        if(!target) {
+          presetStatus.textContent='Enter search words above before reviewing a preset.';
+          selectionQuery.focus();
+          return;
+        }
+        const destination=new URL(target);
+        presetChoice={provider:row.provider,query,trigger};
+        presetDestination.textContent='Send “'+query+'” to '+destination.hostname+destination.pathname+'?';
+        presetConfirm.hidden=false;
+        presetDestination.focus();
+      });
+      item.append(document.createTextNode(' '),trigger);
+    }
     return item;
   }));
   presetPage.textContent=visible.length?(presetOffset+1)+'–'+(presetOffset+visible.length)+' of '+previewRows.length:'No entries';
