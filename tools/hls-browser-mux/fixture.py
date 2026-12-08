@@ -1,5 +1,4 @@
 """Create an authored loopback split HLS fixture and compare the actual saved file."""
-import fractions
 import importlib.util
 import json
 import pathlib
@@ -7,6 +6,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.dont_write_bytecode=True
+from fixture_clock import reject_altered_timing, verify_timeline
 source=pathlib.Path(__file__).resolve().parents[1]/'hls-plan/compare_dash_fixture.py'
 spec=importlib.util.spec_from_file_location('fixture',source)
 fixture=importlib.util.module_from_spec(spec)
@@ -27,16 +27,15 @@ def make_media(work,role,track):
  (work/f'{role}.m3u8').write_text('\n'.join(lines)+'\n',encoding='ascii')
  return i-first
 
-def packets(work, file):
- r=json.loads(fixture.run('ffprobe','-v','error','-show_packets','-show_streams','-show_data_hash','SHA256','-show_entries','packet=stream_index,pts,dts,duration,data_hash:stream=index,codec_type,time_base,start_pts','-of','json',file,root=work))
- stream={v['index']:(v['codec_type'],fractions.Fraction(v['time_base'])) for v in r['streams']}
- starts={stream[v['index']][0]:str(v['start_pts']*stream[v['index']][1]) for v in r['streams']}
- values={}
- for v in r['packets']:
-  k,s=stream[v['stream_index']]
-  values.setdefault(k,[]).append((v['data_hash'],*[v.get(x,0)*s for x in ('pts','dts','duration')]))
- return starts,values
-
+def packet_hashes(work, file):
+    data=json.loads(fixture.run('ffprobe','-v','error','-show_packets','-show_streams',
+        '-show_data_hash','SHA256','-show_entries','packet=stream_index,data_hash:stream=index,codec_type',
+        '-of','json',file,root=work))
+    kinds={track['index']:track['codec_type'] for track in data['streams']}
+    values={}
+    for packet in data['packets']:
+        values.setdefault(kinds[packet['stream_index']],[]).append(packet['data_hash'])
+    return values
 
 def build(work,mode):
     work.mkdir()
@@ -57,21 +56,12 @@ def compare(work,saved):
     reference_frames,reference_pcm=fixture.probe(work,'expected.mp4')
     actual_frames,actual_pcm=fixture.probe(work,saved)
     assert actual_frames==reference_frames and actual_pcm==reference_pcm
-    starts,reference=packets(work,'expected.mp4')
-    actual_starts,actual=packets(work,saved)
-    if (starts,reference)!=(actual_starts,actual):
-        reasons={'referenceStarts':starts,'actualStarts':actual_starts,'tracks':{}}
-        for kind in sorted(set(reference)|set(actual)):
-            wanted,got=reference.get(kind,[]),actual.get(kind,[])
-            differences={}
-            for i,(left,right) in enumerate(zip(wanted,got)):
-                for field,expected,value in zip(('hash','pts','dts','duration'),left,right):
-                    if expected!=value:
-                        differences.setdefault(field,{'packet':i,'expected':str(expected),'actual':str(value)})
-            reasons['tracks'][kind]={'expectedPackets':len(wanted),'actualPackets':len(got),'firstDifferences':differences}
-        ffprobe=fixture.run('ffprobe','-version',root=work).decode('utf-8').splitlines()[0]
-        raise AssertionError(json.dumps({'probe':ffprobe,**reasons},sort_keys=True))
-
+    assert packet_hashes(work,'expected.mp4')==packet_hashes(work,saved), 'encoded packet contents changed'
+    # ffprobe 6.1.1 reports the remuxer's rounded video offset and guesses a
+    # full last AAC packet. Read the original trun and output stts/ctts/elst.
+    verify_timeline(work,saved)
+    if work.name.endswith("baseline"):
+        reject_altered_timing(work,saved)
     print(json.dumps({'frames':len(actual_frames),'pcmBytes':len(actual_pcm),'encodedPacketsExact':True,'originalTimelineExact':True}))
 
 if __name__=='__main__':

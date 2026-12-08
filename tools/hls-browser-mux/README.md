@@ -18,3 +18,9 @@ input is capped at 15 MiB; the standalone native helper is better for large
 clear split downloads. The pre-existing in-band disk path is unchanged.
 
 For extension CSP, the bundle replaces the pinned js-sys global-object fallback with a fixed globalThis function. Unexpected code is rejected; JavaScript eval remains forbidden.
+
+The test uses FFmpeg to check decoded pictures, full PCM and ordered encoded
+packet hashes. It separately compares the authored fMP4 track ticks with the
+saved classic MP4's timing tables and edit list, at exact rational precision.
+This avoids relying on a reference muxer's timescale rounding or ffprobe's
+heuristic duration for the last AAC packet.
