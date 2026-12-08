@@ -1,4 +1,8 @@
 # Changelog
+## 0.5.58
+
+- Export GIFs faster by drawing frames as soon as a paused video has finished seeking and has data at the requested time. Keep the presentation wait for other playback states, and preserve frame timing and GIF bytes.
+
 ## 0.5.57
 
 - Download the verified public-domain primary JPEG of a Met collection work directly from the sidebar. The action uses the official Open Access catalog and never substitutes a preview.
