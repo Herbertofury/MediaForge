@@ -11,5 +11,10 @@ copies are deduplicated even if you rename the source file. Different versions
 are not overwritten. Download a copy before clearing browser extension data if
 you need to keep it. Removing a library copy does not affect its source file.
 
+To review a proposed update, choose **Use as current header** on a saved copy.
+The version comparison opens with the declared header only, leaving the proposed
+side intact. Paste the proposed header and compare; neither file is installed
+or changed by reviewing it.
+
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.

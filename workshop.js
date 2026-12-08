@@ -1,6 +1,6 @@
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {listLocalCopies, MAX_COPIES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
-import { compareUserscriptMetadata, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
+import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
@@ -263,7 +263,8 @@ const compareStatus = document.getElementById('compare-status');
 const compareResult = document.getElementById('compare-result');
 const currentText = document.getElementById('current-script');
 const proposedText = document.getElementById('proposed-script');
-function clearComparison() { compareResult.replaceChildren(); compareStatus.textContent = ''; }
+let comparisonGeneration = 0;
+function clearComparison() { comparisonGeneration++; compareResult.replaceChildren(); compareStatus.textContent = ''; }
 for (const input of [currentText, proposedText]) {
   input.addEventListener('input', clearComparison);
   input.addEventListener('paste', event => {
@@ -358,12 +359,31 @@ async function renderLocalCopies() {
       const context=element('p',(entry.version ? 'Version '+entry.version : 'No version declared')+' · Inactive · '+entry.size.toLocaleString()+' bytes');
       const recover=element('button','Download copy');
       const remove=element('button','Remove saved copy');
-      for (const button of [recover,remove]) {
+      const compare=element('button','Use as current header');
+      for (const button of [compare,recover,remove]) {
         button.type='button';
         button.className='button button-quiet';
         button.setAttribute('aria-label',button.textContent+' of '+storedName(entry));
       }
       const identity=element('code','SHA-256 '+entry.id);
+      compare.addEventListener('click',async()=>{
+        const generation = ++comparisonGeneration;
+        compare.disabled = true;
+        try {
+          const bytes = await readLocalCopy(entry.id);
+          if (generation !== comparisonGeneration || !compare.isConnected) return;
+          if (!(bytes instanceof ArrayBuffer)) throw Error('Copy is missing');
+          const header = extractUserscriptHeader(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+          if (!header) throw Error('Header is unavailable');
+          clearComparison();
+          currentText.value = header;
+          document.getElementById('compare').open = true;
+          compareStatus.textContent = 'Current header loaded from your inactive library. Add proposed metadata to compare.';
+          proposedText.focus();
+        } catch {
+          if (generation === comparisonGeneration && compare.isConnected) sayLocal('Could not read this saved header. Refresh the library and retry.');
+        } finally { compare.disabled = false; }
+      });
       recover.addEventListener('click',async()=>{
         recover.disabled=true;
         try {
@@ -390,7 +410,7 @@ async function renderLocalCopies() {
       });
       const actions=element('div','');
       actions.className='inspect-actions';
-      actions.append(recover,remove);
+      actions.append(compare,recover,remove);
       row.append(title,context,identity,actions);
       return row;
     }));
