@@ -32,6 +32,26 @@ def git(*args):
     return subprocess.check_output(['git', '-C', str(ROOT), *args])
 
 
+GATE_POLICY = 'docs/workshop-release-gate.json'
+
+def bind_policy(revision, version, *, public):
+    # The running policy may make historical packaging stricter, never looser.
+    # Do not use a ready checkout to override a held explicit source revision.
+    checked = json.loads((ROOT / GATE_POLICY).read_text(encoding='utf-8'))
+    evaluate(checked, version, public=public)
+    present = git('ls-tree', '--name-only', revision, '--', GATE_POLICY)
+    committed = json.loads(git('show', f'{revision}:{GATE_POLICY}')) if present else None
+    if committed is not None:
+        evaluate(committed, version, public=public)
+    if public:
+        head = git('rev-parse', 'HEAD').decode().strip()
+        if committed is None or head != revision or checked != committed:
+            raise ValueError('Public packaging requires the checked-out revision and its committed Workshop policy')
+        if git('status', '--porcelain', '--untracked-files=no', '--ignore-submodules=none'):
+            raise ValueError('Public packaging requires a clean tracked checkout')
+    return committed or checked
+
+
 def package(out, revision, *, public=False):
     sha = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
     def blob(name):
@@ -42,10 +62,7 @@ def package(out, revision, *, public=False):
     for data in [blob('manifest.json'), *manifests.values()]:
         if json.loads(data)['version'] != version:
             raise ValueError('Package and extension manifest versions disagree')
-    # The checkout policy prevents a bump or a public packaging request
-    # from turning an incomplete Workshop into the next release.
-    policy = json.loads((ROOT / 'docs/workshop-release-gate.json').read_text(encoding='utf-8'))
-    evaluate(policy, version, public=public)
+    policy = bind_policy(sha, version, public=public)
     workshop = b'href="workshop.html"' in blob('sidepanel.html')
     runtime = (*RUNTIME, 'workshop.html', 'workshop.css', 'workshop.js',
                'src/workshop/script-metadata.js') if workshop else RUNTIME

@@ -3,8 +3,18 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+import hashlib
+from io import BytesIO
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+from zipfile import ZipFile
 
 root = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(root / 'tools'))
+import package as packager
+import workshop_publication as proof
+
 spec = importlib.util.spec_from_file_location("workshop_release_gate", root / "tools/workshop_release_gate.py")
 gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
@@ -43,6 +53,125 @@ class ReleaseGateTests(unittest.TestCase):
         self.policy["requirements"][-1]["status"] = "candidate"
         with self.assertRaisesRegex(ValueError, "acceptance is unfinished"):
             gate.evaluate(self.policy, "0.5.72", public=True)
+
+
+
+class PackagedEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.commit = 'a' * 40
+        self.version, self.run, self.attempt = '0.5.72', 17, 2
+        self.hosted = dict(id=self.run, run_attempt=self.attempt, head_sha=self.commit,
+                           path=proof.WORKFLOW, event='push',
+                           repository={'full_name': proof.REPO, 'id': 42},
+                           status='completed', conclusion='success')
+        self.jobs = [dict(name='zip-export', head_sha=self.commit, run_id=self.run,
+                          run_attempt=self.attempt, status='completed', conclusion='success',
+                          steps=[dict(name=name, status='completed', conclusion='success')
+                                 for name in proof.REQUIRED_STEPS])]
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.out = Path(self.tmp.name)
+        self.archives = proof.names(self.version, False)
+        for name in self.archives:
+            (self.out / name).write_bytes(('synthetic archive ' + name).encode())
+        self.checks = self.out / ('MediaForge-GX-v' + self.version + '-SHA256.txt')
+        self.receipt = self.out / proof.RECEIPT
+        self.write_seal()
+        self.hosted_seal = json.loads(self.receipt.read_text(encoding='utf-8'))
+
+    def write_seal(self):
+        archives = {name: hashlib.sha256((self.out / name).read_bytes()).hexdigest()
+                    for name in self.archives}
+        self.checks.write_text(''.join(f'{value}  {name}\n' for name, value in archives.items()), encoding='utf-8')
+        self.receipt.write_text(json.dumps(dict(schema=1, commit=self.commit, version=self.version,
+                                               run=self.run, attempt=self.attempt,
+                                               evaluation=False, archives=archives)), encoding='utf-8')
+
+    def verify(self, tag='v0.5.72'):
+        proof.verify_receipt(self.out, self.commit, self.version, tag, self.run, self.attempt,
+                             self.hosted, self.jobs, self.hosted_seal)
+
+    def test_exact_receipt_accepts_and_tag_must_match(self):
+        self.verify()
+        with self.assertRaisesRegex(ValueError, 'tag'):
+            self.verify('v0.5.71')
+
+    def test_unrelated_sha_attempt_or_failed_step_cannot_attest(self):
+        self.hosted['head_sha'] = 'b' * 40
+        with self.assertRaisesRegex(ValueError, 'exact release revision'):
+            self.verify()
+        self.hosted['head_sha'] = self.commit
+        self.jobs[0]['run_attempt'] = 1
+        with self.assertRaisesRegex(ValueError, 'Required packaged browser'):
+            self.verify()
+        self.jobs[0]['run_attempt'] = self.attempt
+        self.jobs[0]['steps'][0]['conclusion'] = 'skipped'
+        with self.assertRaisesRegex(ValueError, 'Required packaged browser'):
+            self.verify()
+
+    def test_local_reseal_cannot_override_hosted_archive_bytes(self):
+        (self.out / self.archives[0]).write_bytes(b'altered')
+        with self.assertRaisesRegex(ValueError, 'checksum'):
+            self.verify()
+        self.write_seal()
+        with self.assertRaisesRegex(ValueError, 'Hosted receipt'):
+            self.verify()
+
+    def test_artifact_digest_identity_and_size_are_checked(self):
+        data = BytesIO()
+        with ZipFile(data, 'w') as zipout:
+            for file in self.out.iterdir():
+                zipout.write(file, file.name)
+        archive = data.getvalue()
+        metadata = dict(name=proof.ARTIFACT+'-attempt-2', expired=False, size_in_bytes=len(archive),
+                        digest='sha256:'+hashlib.sha256(archive).hexdigest(),
+                        workflow_run=dict(id=self.run,head_sha=self.commit,repository_id=42,head_repository_id=42))
+        args = (self.commit, self.version, self.run, self.attempt, 42)
+        self.assertEqual(proof.read_verified_artifact(metadata,archive,*args), self.hosted_seal)
+        with self.assertRaisesRegex(ValueError, 'official digest'):
+            proof.read_verified_artifact(metadata, b'x' + archive[1:], *args)
+        with self.assertRaisesRegex(ValueError, 'does not belong'):
+            proof.read_verified_artifact({**metadata, 'name':proof.ARTIFACT+'-attempt-1'}, archive, *args)
+
+
+class TargetPolicyTests(unittest.TestCase):
+    def test_both_sources_are_checked_and_public_requires_same_clean_revision(self):
+        policy = json.loads((root / 'docs/workshop-release-gate.json').read_text(encoding='utf-8'))
+        policy['state'] = 'hold'
+        for row in policy['requirements']:
+            row.update(status='pending',evidence=[])
+        ready = copy.deepcopy(policy)
+        ready['state'] = 'ready'
+        for row in ready['requirements']:
+            row.update(status='verified', evidence=[dict(commit='a'*40,
+                run='https://github.com/Herbertofury/MediaForge/actions/runs/1', scope='Fixture only')])
+        with TemporaryDirectory() as temp:
+            workspace = Path(temp)
+            policy_path = workspace / packager.GATE_POLICY
+            policy_path.parent.mkdir()
+            policy_path.write_text(json.dumps(ready),encoding='utf-8')
+            revision = 'c' * 40
+            target_policy, head, dirty = policy, revision, b''
+            def mocked_git(*args):
+                if args[0]=='ls-tree':
+                    return b'policy'
+                if args[0]=='show':
+                    return json.dumps(target_policy).encode()
+                if args[0]=='status':
+                    return dirty
+                return head.encode()
+            with patch.object(packager, 'ROOT', workspace), patch.object(packager, 'git', mocked_git):
+                self.assertEqual(packager.bind_policy(revision,'0.5.71',public=False)['state'],'hold')
+                with self.assertRaisesRegex(ValueError,'publication is held'):
+                    packager.bind_policy(revision,'0.5.71',public=True)
+                target_policy, head = ready, 'd' * 40
+                with self.assertRaisesRegex(ValueError,'checked-out revision'):
+                    packager.bind_policy(revision,'0.5.72',public=True)
+                head, dirty = revision,b' M tools/package.py'
+                with self.assertRaisesRegex(ValueError,'clean tracked checkout'):
+                    packager.bind_policy(revision,'0.5.72',public=True)
+                dirty = b''
+                self.assertEqual(packager.bind_policy(revision,'0.5.72',public=True)['state'],'ready')
 
 
 if __name__ == "__main__":
