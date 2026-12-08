@@ -105,3 +105,19 @@ actions, and the save matches the exact selected original bytes. It also
 checks delayed bar placement and an unchanged upstream-owned control. This
 fixture does not run the original userscript or certify original-mode parity,
 all Picviewer rules, or real-site compatibility.
+
+### Opera GX evaluation
+
+The current read-only Workshop package was exercised in an isolated Windows
+Opera GX 140.0.6074.73 profile, not the primary browser profile. Catalog and
+keyboard browsing, local script storage and fingerprints, worker-backed rule
+review, selected-media viewing, and the Picviewer contract fixture passed.
+The page responsiveness fixture preserved all 144 key events in each lane
+and the same three gallery assets in both discovery lanes.
+
+Opera GX opened its own GX Corner startup page even in the no-extension
+control. The browser harness blocks external requests everywhere and counts
+requests from the test's own pages and unknown initiators; it does not treat
+requests demonstrably from the already-open startup tab as Workshop traffic.
+This is not evidence for signed-in sites, native userscript registration in
+Opera GX, store distribution, or parity on the rest of the browser matrix.
