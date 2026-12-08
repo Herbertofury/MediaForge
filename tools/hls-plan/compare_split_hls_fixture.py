@@ -82,9 +82,12 @@ def run(root, binary, ffmpeg, mode):
             assert (frames, pcm) == fixture.probe(root, 'reference.mp4')
             assert len(frames) == (170 if mode == 'vfr' else 240) and pcm
             def packet_rows(name):
-                raw = fixture.run('ffprobe', '-v', 'error', '-show_packets', '-show_data_hash', 'SHA256',
-                    '-show_entries', 'packet=stream_index,pts,dts,duration,data_hash', '-of', 'json', name, root=root)
-                return json.loads(raw)['packets']
+                raw = fixture.run('ffprobe', '-v', 'error', '-show_packets', '-show_streams',
+                    '-show_data_hash', 'SHA256', '-show_entries',
+                    'packet=stream_index,pts,dts,duration,data_hash:stream=index,codec_type,time_base',
+                    '-of', 'json', name, root=root)
+                probe = json.loads(raw)
+                return (probe['streams'], probe['packets'])
             assert packet_rows('candidate.mp4') == packet_rows('reference.mp4')
             Handler.duplicate = ('/'+aparts[-1], '/'+aparts[-2])
             bad = product('repeated-audio.mp4')
