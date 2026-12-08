@@ -32,6 +32,7 @@ const {chromium}=require('playwright');
   await panel.goto(prefix+'/sidepanel.html');
   for(const [ms,fps,count] of cases){
    const url=`${origin}/motion-${ms}.webm`;
+   const previous=await panel.evaluate(async()=> (await chrome.downloads.search({state:'complete'})).map(item=>item.id));
    const result=await panel.evaluate(({url,fps})=>chrome.runtime.sendMessage({type:'mfgx:convertGif',record:{url,type:'video'},options:{quality:'clean',fps}}),{url,fps});
    assert.equal(result.ok,true,JSON.stringify(result));
    const workerUrl=prefix+'/converter.html#'+result.jobId;
@@ -42,7 +43,7 @@ const {chromium}=require('playwright');
    }
    assert.ok(converter,'missing converter tab');
    await converter.getByText('GIF saved.',{exact:true}).waitFor({timeout:24000});
-   const saved=await panel.evaluate(url=>chrome.downloads.search({state:'complete',query:[new URL(url).pathname.split('/').at(-1).replace('.webm','.gif')]}),url);
+   const saved=(await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).filter(item=>!previous.includes(item.id));
    assert.equal(saved.length,1,JSON.stringify(saved));
    const bytes=await fs.readFile(saved[0].filename);
    const decoded=await panel.evaluate(async b64=>{
