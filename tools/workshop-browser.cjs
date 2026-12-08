@@ -241,6 +241,54 @@ async function main() {
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.setViewportSize({width:1120,height:840});
 
+    await page.locator('#selection-search > summary').click();
+    await page.getByText('Preview a SearchJumper collection',{exact:true}).click();
+    const presetJSON=page.getByLabel('Search preset JSON');
+    const sample=[{type:'Fixture',sites:[
+      {name:'Exact search',url:'https://chosen-search.invalid/?q=%s',icon:'https://never-request.invalid/icon.png'},
+      {name:'Static bookmark',url:'https://never-request.invalid/help'},
+      {name:'Private header',url:'https://chosen-search.invalid/?q=%s',headers:{authorization:'private-header-fixture'}},
+      {name:'Form action',url:'https://never-request.invalid/#p{input=%s}'},
+      {name:'Broken',url:null},
+      ...Array.from({length:24},(_,i)=>({name:'Bookmark '+i,url:'https://never-request.invalid/'+i})),
+    ]}];
+    const inputPresets=buffer=>presetJSON.setInputFiles({name:'engines.json',mimeType:'application/json',buffer});
+    await inputPresets(Buffer.from(JSON.stringify(sample)));
+    const presetScope=page.locator('#preset-preview');
+    const presetReview=presetScope.getByRole('button',{name:'Preview collection'});
+    assert.equal(await presetScope.getByText('Exact search').count(),0);
+    const previewStarted=attempts.length;
+    await presetReview.click();
+    await presetScope.getByText(/Keyword shape: 1.*Bookmark shape: 25.*Advanced \/ unsupported: 2.*Invalid: 1/).waitFor();
+    assert.equal(await presetScope.locator('#preset-rows li').count(),24);
+    await presetScope.getByText('Exact search',{exact:true}).hover();
+    assert.equal(await presetScope.locator('a[href], img').count(),0);
+    assert.equal(await presetScope.getByText(/private-header-fixture/).count(),0);
+    await presetScope.getByRole('button',{name:'Next presets'}).click();
+    assert.equal(await presetScope.locator('#preset-rows li').count(),5);
+    assert.equal(attempts.length,previewStarted);
+    await inputPresets(Buffer.from('['));
+    assert.equal(await presetScope.locator('#preset-results').isVisible(),false);
+    await presetReview.click();
+    await presetScope.getByText('This file is not valid UTF-8 JSON.').waitFor();
+    if(process.env.MFGX_PRESET_FIXTURE_DIR){
+      for(const [name,wanted] of [
+        ['ai', 'Keyword shape: 6 · Bookmark shape: 76 · Advanced / unsupported: 5 · Invalid: 2'],
+        ['image','Keyword shape: 36 · Bookmark shape: 5 · Advanced / unsupported: 39 · Invalid: 5'],
+        ['misc','Keyword shape: 24 · Bookmark shape: 848 · Advanced / unsupported: 193 · Invalid: 2'],
+      ]){
+        await inputPresets(await fs.readFile(path.join(process.env.MFGX_PRESET_FIXTURE_DIR,name+'.json')));
+        await presetReview.click();
+        await presetScope.getByText(wanted,{exact:true}).waitFor();
+        assert.equal(await presetScope.locator('#preset-rows li').count(),24);
+        assert.equal(await presetScope.locator('a[href], img').count(),0);
+      }
+      assert.equal(attempts.length,previewStarted);
+      console.log('Workshop SearchJumper exact pinned source: parsed 1,241 entries across three English bundles without contacting any destination.');
+    }
+    await page.locator('#selection-search > summary').click();
+    console.log('Workshop SearchJumper preview: local shape categories, paginated details, hidden headers, no links or requests.');
+
     await page.getByText('Review a Pagetual rule collection',{exact:true}).click();
     const basic = {name:'Rule',url:'^https://example.invalid/',pageElement:'main article',nextLink:'a[rel=next]'};
     const collection = Array.from({length:29},(_,i)=>({...basic,name:'Rule '+i}));

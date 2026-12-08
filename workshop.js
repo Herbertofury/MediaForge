@@ -1,3 +1,4 @@
+import {MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
@@ -214,6 +215,84 @@ document.getElementById('inspect-form').addEventListener('submit', event => {
   status.focus();
 });
 import { MAX_RULE_FILE_BYTES } from './src/workshop/pagetual-rule-review.mjs';
+
+
+const presets=document.getElementById('preset-form');
+const presetFile=document.getElementById('preset-file');
+const presetStatus=document.getElementById('preset-status');
+const presetResults=document.getElementById('preset-results');
+const presetRows=document.getElementById('preset-rows');
+const presetPage=document.getElementById('preset-page');
+const presetPrev=document.getElementById('preset-prev');
+const presetNext=document.getElementById('preset-next');
+const presetLabels={keyword:'Keyword shape',bookmark:'Bookmark shape',advanced:'Advanced / unsupported',invalid:'Invalid'};
+const PRESET_PAGE_SIZE=24;
+let presetWorker, presetTimer, previewRows=[], presetOffset=0;
+function resetPresetReview(){
+  presetWorker?.terminate();
+  presetWorker=undefined;
+  clearTimeout(presetTimer);
+  presetResults.hidden=true;
+  presetRows.replaceChildren();
+  presetStatus.textContent='';
+  previewRows=[];
+  presetOffset=0;
+}
+function renderPresetReview(){
+  const visible=previewRows.slice(presetOffset,presetOffset+PRESET_PAGE_SIZE);
+  presetRows.replaceChildren(...visible.map(row=>{
+    const item=element('li');
+    item.value=row.index;
+    item.append(element('strong',row.name),document.createTextNode(' · '+row.group+' · '+presetLabels[row.state]+(row.host?' · '+row.host:'')));
+    return item;
+  }));
+  presetPage.textContent=visible.length?(presetOffset+1)+'–'+(presetOffset+visible.length)+' of '+previewRows.length:'No entries';
+  presetPrev.disabled=presetOffset===0;
+  presetNext.disabled=presetOffset+visible.length>=previewRows.length;
+}
+presetFile.addEventListener('change',resetPresetReview);
+presetPrev.addEventListener('click',()=>{presetOffset=Math.max(0,presetOffset-PRESET_PAGE_SIZE); renderPresetReview();});
+presetNext.addEventListener('click',()=>{presetOffset+=PRESET_PAGE_SIZE; renderPresetReview();});
+presets.addEventListener('submit',event=>{
+  event.preventDefault();
+  resetPresetReview();
+  const file=presetFile.files[0];
+  if (!file || file.size>MAX_PRESET_BYTES) {
+    presetStatus.textContent='Choose one JSON collection of 512 KiB or less.';
+    presetStatus.focus();
+    return;
+  }
+  presetStatus.textContent='Checking the collection locally.';
+  try {
+    const worker=presetWorker=new Worker(new URL('./src/workshop/search-preset-preview-worker.mjs',import.meta.url),{type:'module'});
+    const finish=report=>{
+      if(presetWorker!==worker) return;
+      resetPresetReview();
+      if(report?.status==='reviewed'){
+        previewRows=report.rows;
+        presetStatus.textContent=Object.entries(report.counts).map(([state,count])=>presetLabels[state]+': '+count).join(' · ');
+        renderPresetReview();
+        presetResults.hidden=false;
+      } else {
+        presetStatus.textContent={
+          'invalid-json':'This file is not valid UTF-8 JSON.',
+          'expected-groups':'Expected a SearchJumper collection with grouped sites.',
+          'too-many':'Preview up to 128 groups and 1,200 entries per collection.',
+          'too-large':'Choose one JSON collection of 512 KiB or less.',
+        }[report?.status]||'This browser could not finish the local preview.';
+      }
+      presetStatus.focus();
+    };
+    worker.addEventListener('message',({data})=>finish(data),{once:true});
+    worker.addEventListener('error',()=>finish(),{once:true});
+    presetTimer=setTimeout(()=>finish(),5000);
+    worker.postMessage(file);
+  } catch {
+    resetPresetReview();
+    presetStatus.textContent='This browser could not finish the local preview.';
+    presetStatus.focus();
+  }
+});
 
 const ruleForm = document.getElementById('rule-form');
 const ruleFile = document.getElementById('rule-file');
