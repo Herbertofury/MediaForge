@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const Z = require('../src/zip-core.js');
+const MediaForgeClassifier = require('../src/media-classifier.js');
 
 async function runWorker(records, fetcher, downloadState = 'complete') {
   const messages = [], downloads = [], blobs = [], revoked = [];
@@ -13,7 +14,7 @@ async function runWorker(records, fetcher, downloadState = 'complete') {
   const context = {
     document:{getElementById:id=>elements[id]}, location:{hash:'#fixture'},
     chrome:{storage:{session:{get:async()=>({'zipJob:fixture':{records,filename:'fixture.zip'}})}},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:zipComplete')complete();return Promise.resolve();}},downloads:{download:async options=>{downloads.push(options);return 17;},onChanged:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},search:async()=>{if(typeof downloadState==='function')return downloadState({messages,listeners,elements,revoked});return [{id:17,state:downloadState,error:downloadState==='interrupted'?'USER_CANCELED':undefined}];}} ,tabs:{}},
-    MediaForgeZipCore:Z, Uint8Array, fetch:fetcher,
+    MediaForgeZipCore:Z, MediaForgeClassifier, Uint8Array, fetch:fetcher,
     URL:{createObjectURL:blob=>{blobs.push(blob);return 'blob:fixture';},revokeObjectURL:url=>revoked.push(url)},
     requestAnimationFrame:fn=>fn(),setTimeout:()=>0
   };
@@ -134,4 +135,17 @@ test('ZIP preserves all selected bytes under case-insensitive extraction names',
   assert.equal(new Set(entries.map(e=>e.name.toUpperCase())).size,4);
   assert.deepEqual(entries.map(e=>e.data),[[0],[1],[2],[3]]);
   assert.deepEqual(entries.map(e=>e.name),['Photo.PNG','photo (2).png','PHOTO (2) (2).PNG','PHOTO (3).PNG']);
+});
+
+test('buffered ZIP rejects successful HTML that masquerades as media',async()=>{
+ const selected=[{url:'https://fixture.test/media.mp4',type:'video',filename:'media.mp4'}];
+ const bad=await runWorker(selected,async()=>new Response('<!doctype html><p>Sign in</p>',{
+   headers:{'Content-Type':'text/html; charset=utf-8'},
+ }));
+ assert.equal(bad.downloads.length,0);
+ assert.equal(bad.messages.find(m=>m.type==='mfgx:zipDone').ok,false);
+ const generic=await runWorker(selected,async()=>new Response(Uint8Array.of(7,9),{
+   headers:{'Content-Type':'application/octet-stream'},
+ }));
+ assert.deepEqual(archiveEntries(new Uint8Array(await generic.blobs[0].arrayBuffer())).map(e=>e.data),[[7,9]]);
 });

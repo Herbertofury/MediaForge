@@ -1,4 +1,9 @@
 # Changelog
+## 0.5.20
+
+- A browser-complete response explicitly identified as a web page is no longer counted as saved media. The receipt shows the issue and leaves the browser file untouched.
+- ZIP export rejects a web page in place of selected media instead of silently archiving it. Real originals and generic-MIME media still keep their exact bytes.
+
 ## 0.5.19
 
 - Save supported clear HLS directly from the sidebar as a complete MP4, without re-encoding or sending cookies. Ranked variants choose picture detail and frame rate before bitrate. Shows checked fragments and waits for a verified browser save.

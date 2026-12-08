@@ -504,7 +504,7 @@ function showDownloadReceipt(receipt) {
   receiptSection.hidden=!receipt;
   if(!receipt)return;
   const rows=Array.isArray(receipt.items)?receipt.items:[];
-  const counts={saved:0,pending:0,failed:0,missing:0,unconfirmed:0};
+  const counts={saved:0,pending:0,failed:0,missing:0,unconfirmed:0,unexpected:0};
   for(const row of rows)if(Object.hasOwn(counts,row.state))counts[row.state]++;
   const parts=[`${counts.saved} saved`];
   if(receipt.phase==='queueing')parts.push(startingDownloadBatch
@@ -512,18 +512,18 @@ function showDownloadReceipt(receipt) {
   if(receipt.unconfirmedStarts)parts.push(`${receipt.unconfirmedStarts} start unconfirmed; check browser Downloads`);
   if(receipt.notAttempted)parts.push(`${receipt.notAttempted} not attempted`);
   for(const [num,label] of [[counts.pending,'in progress'],[(receipt.failedToStart||0)+counts.failed,'failed'],
-    [counts.missing,'missing'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
+    [counts.missing,'missing'],[counts.unexpected,'web page, not media'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
     [receipt.skipped,'skipped'],[receipt.duplicate,'duplicate(s) skipped']]) {
     if(num)parts.push(`${num} ${label}`);
   }
   if(receipt.error)parts.push(String(receipt.error).slice(0,200));
   receiptMessage.textContent=parts.join(' · ');
-  const problematic=rows.filter(row=>['failed','missing','unconfirmed'].includes(row.state));
+  const problematic=rows.filter(row=>['failed','missing','unconfirmed','unexpected'].includes(row.state));
   receiptDetails.hidden=!problematic.length;
   const issues=problematic.slice(0,30).map(row=>{
     const li=document.createElement('li');
     const reason=row.reason?.toLowerCase().replaceAll('_',' ');
-    li.textContent=`${row.name || 'File'}: ${reason || row.state}`;
+    li.textContent=`${row.name || 'File'}: ${row.state==='unexpected'?'the browser saved a web page instead of media; the file was left untouched':reason || row.state}`;
     return li;
   });
   if(problematic.length>30){

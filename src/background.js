@@ -204,7 +204,11 @@ function serializeDownloadReceipt(run) {
 function browserDownloadResult(previous, item) {
   const {reason:_priorReason,...row}=previous;
   if (!item || item.id !== row.id) return {...row, state:'unconfirmed'};
-  if (item.state === 'complete') return {...row, state:item.exists === false ? 'missing' : 'saved'};
+  if (item.state === 'complete') {
+    if (item.exists === false) return {...row,state:'missing'};
+    if (sourceClassifier?.unexpectedDocument(item.mime,row)) return {...row,state:'unexpected',reason:'HTML_INSTEAD_OF_MEDIA'};
+    return {...row,state:'saved'};
+  }
   if (item.state === 'interrupted') return {...row, state:'failed',
     reason:/^[A-Z_]{1,60}$/.test(item.error || '') ? item.error : 'INTERRUPTED'};
   return item.state === 'in_progress' ? {...row,state:'pending'} : {...row,state:'unconfirmed'};
@@ -289,6 +293,7 @@ async function trackSelectionBatch(records, skipped, pageLocal) {
         try {
           const result=await startDownload(rec,{saveAs:false, settings});
           row={id:result.downloadId,name:result.filename.split('/').at(-1),state:'pending'};
+          if(sourceClassifier?.expectedMedia(rec)&&!sourceClassifier.expectedMedia(row))row.expectedMedia=true;
         } catch { receipt.failedToStart++; }
         if (row) receipt.items.push(row);
         const key=JOURNAL_KEYS[Math.floor(settled/JOURNAL_CHUNK_SIZE)];

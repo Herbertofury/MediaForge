@@ -45,6 +45,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/gif-tail-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/adaptive-download-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/clear-hls-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/media-response-browser.cjs
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
           name: MediaForge-GX-installable-candidate
