@@ -82,9 +82,12 @@
         const avc=/^(?:avc[13]\.[a-f0-9]{6},mp4a\.40\.2|mp4a\.40\.2,avc[13]\.[a-f0-9]{6})$/i.test(declared||'');
         const av1Token=/^av01\.[0-2]\.(?:0\d|1\d|2[0-3])[MH]\.(?:08|10|12)$/;
         const codecs=(declared||'').split(',');
-        const hevcToken=/^(?:hvc1|hev1)\.[ABC]?\d{1,2}\.[0-9a-f]{1,8}\.[LH][1-9]\d{0,2}(?:\.[0-9a-f]{2}){0,6}$/i;
+        // FFmpeg versions can group the trailing constraint bytes (e.g.
+        // B01 instead of B0.1). Bound the whole field and verify hvcC below.
+        const hevcToken=/^(?:hvc1|hev1)\.[ABC]?\d{1,2}\.[0-9a-f]{1,8}\.[LH][1-9]\d{0,2}(?:\.[0-9a-f]{1,12}){0,6}$/i;
+        const hevc=x=>hevcToken.test(x)&&x.split('.').slice(4).join('').length<=12;
         const video=codecs.length===2&&codecs.includes('mp4a.40.2')?
-          codecs.find(x=>av1Token.test(x)||hevcToken.test(x)):null;
+          codecs.find(x=>av1Token.test(x)||hevc(x)):null;
         // The byte-copy route can verify in-band codec entries without asking
         // the H.264/AAC split-track muxer to handle another format.
         const trackProof=declared===undefined?'infer':video?.slice(0,4).toLowerCase()||null;
