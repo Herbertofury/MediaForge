@@ -65,6 +65,25 @@
     return {type,ext,url:bytes.href,filename:name,original:true,provider:'wikimedia-commons',source:'provider:commons-original'};
   }
 
+  function metObjectId(raw) {
+    const u=safeUrl(raw);
+    if (u?.origin!=='https://www.metmuseum.org' || u.username || u.password) return 0;
+    return Number(/^\/art\/collection\/search\/([1-9]\d{0,8})\/?$/.exec(u.pathname)?.[1]) || 0;
+  }
+
+  function metPublicOriginal(page,data) {
+    const id=metObjectId(page);
+    if (!id || data?.objectID!==id || data.isPublicDomain!==true || metObjectId(data.objectURL)!==id) return null;
+    const url=safeUrl(data.primaryImage);
+    if (url?.origin!=='https://images.metmuseum.org' || url.username || url.password || url.search || url.hash) return null;
+    const match=/^\/CRDImages\/[a-z0-9_-]+\/original\/([a-z0-9][a-z0-9_.-]*\.jpe?g)$/i.exec(url.pathname);
+    if (!match) return null;
+    return {type:'photo',ext:'jpg',mime:'image/jpeg',url:url.href,filename:match[1],
+      title:typeof data.title==='string'?data.title.slice(0,180):match[1],
+      original:true,provider:'met-open-access',source:'provider:met-open-access',pageUrl:page};
+  }
+
+
   function nasaDetailId(raw){
     const url=safeUrl(raw);
     if(url?.origin!=='https://images.nasa.gov'||url.username||url.password)return '';
@@ -333,5 +352,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { metObjectId, metPublicOriginal, commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });
