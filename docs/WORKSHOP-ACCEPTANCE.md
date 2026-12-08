@@ -17,6 +17,8 @@ shape is not evidence that the original rule still works: the reviewed
 WordPress developer-reference rule pointed at an element that was absent
 on the current [Functions listing](https://developer.wordpress.org/reference/functions/).
 
+**Compare script versions** compares two complete local metadata headers before an update. It puts differences in site scope, grants, execution settings, dependencies, update sources and unrecognized fields first, including removals and changes in directive order. It makes no claims about changes to the executable body or whether a broader-looking pattern really grants more access. The form does not fetch, save, approve or install either version.
+
 ## Verified source inventory, not a feature-completion verdict
 
 The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.

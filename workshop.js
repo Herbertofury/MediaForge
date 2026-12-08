@@ -1,4 +1,4 @@
-import { inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
+import { compareUserscriptMetadata, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
@@ -247,4 +247,59 @@ ruleForm.addEventListener('submit',async event => {
   } catch {
     finish({status:'review-failed'});
   }
+});
+
+const compareForm = document.getElementById('compare-form');
+const compareStatus = document.getElementById('compare-status');
+const compareResult = document.getElementById('compare-result');
+const currentText = document.getElementById('current-script');
+const proposedText = document.getElementById('proposed-script');
+function clearComparison() { compareResult.replaceChildren(); compareStatus.textContent = ''; }
+for (const input of [currentText, proposedText]) {
+  input.addEventListener('input', clearComparison);
+  input.addEventListener('paste', event => {
+    if (!event.clipboardData) return;
+    if (input.value.length - (input.selectionEnd-input.selectionStart) + event.clipboardData.getData('text/plain').length <= MAX_USERSCRIPT_LENGTH) return;
+    event.preventDefault();
+    clearComparison();
+    compareStatus.textContent = messages['too-large'];
+  });
+}
+compareForm.addEventListener('reset', clearComparison);
+compareForm.addEventListener('submit', event => {
+  event.preventDefault();
+  clearComparison();
+  const report = compareUserscriptMetadata(currentText.value, proposedText.value);
+  if (report.status !== 'compared') {
+    const input = report.side === 'current' ? currentText : proposedText;
+    compareStatus.textContent = (report.side === 'current' ? 'Current header: ' : 'Proposed header: ') + messages[report.reason];
+    input.focus();
+    return;
+  }
+  const sensitive = report.changes.filter(change => change.review).length;
+  compareStatus.textContent = report.changes.length ?
+    report.changes.length + (report.changes.length === 1 ? ' changed directive. ' : ' changed directives. ') + sensitive + ' to review first.' :
+    'No declaration changes found. Script code is not compared.';
+  if (report.identityChanged) compareResult.append(element('p','The name or namespace changed. Check that this is the intended script.'));
+  if (report.unknown.length) compareResult.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'. Review these even if unchanged.'));
+  if (report.changes.length) {
+    const display = value => value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
+      char => '\\u'+char.codePointAt(0).toString(16).padStart(4,'0'));
+    const list=element('ul','');
+    for (const change of report.changes.slice(0,24)) {
+      const row=element('li','');
+      row.append(element('strong','@'+change.key+(change.review ? ' / REVIEW' : '')));
+      const pair=element('dl','');
+      for (const [label,values] of [['Current',change.before],['Proposed',change.after]]) {
+        const shown=values.slice(0,4).map(value=>value ? (value.length > 200 ? display(value.slice(0,200))+'…' : display(value)) : 'Flag present');
+        if (values.length > 4) shown.push('+'+(values.length-4)+' more · inspect the full header');
+        pair.append(element('dt',label),element('dd',shown.join('\n') || 'Not declared'));
+      }
+      row.append(pair);
+      list.append(row);
+    }
+    compareResult.append(list);
+    if (report.changes.length > 24) compareResult.append(element('p','First 24 changes shown. Inspect both headers individually for the full declarations.'));
+  }
+  compareStatus.focus();
 });

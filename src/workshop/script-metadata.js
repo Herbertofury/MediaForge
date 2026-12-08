@@ -151,4 +151,27 @@ export function inspectUserscriptMetadata(source) {
   if (opening < 0) return empty('missing', 'No leading userscript metadata block was found.');
   warnings.push('The metadata block is missing its closing marker.');
   return {status: 'malformed', fields, warnings, unknown: [...unknown]};
+}// A literal header comparison, not a matcher, permission decision, or approval.
+const reviewFirst = new Set([
+  'match','include','exclude','exclude-match','grant','connect','require','resource',
+  'run-at','run-in','sandbox','world','inject-into','noframes','unwrap','top-level-await',
+  'downloadurl','updateurl'
+]);
+
+export function compareUserscriptMetadata(current, proposed) {
+  const old = inspectUserscriptMetadata(current);
+  if (old.status !== 'ok') return {status:'unavailable',side:'current',reason:old.status};
+  const next = inspectUserscriptMetadata(proposed);
+  if (next.status !== 'ok') return {status:'unavailable',side:'proposed',reason:next.status};
+  const unknown = [...new Set([...old.unknown, ...next.unknown])].sort();
+  const keys = [...new Set([...Object.keys(old.fields), ...Object.keys(next.fields)])].sort();
+  const changes = [];
+  for (const key of keys) {
+    const before = old.fields[key] ?? [];
+    const after = next.fields[key] ?? [];
+    if (before.length === after.length && before.every((value,index)=>value===after[index])) continue;
+    changes.push({key,before,after,review:reviewFirst.has(key)||unknown.includes(key)});
+  }
+  changes.sort((a,b)=>Number(b.review)-Number(a.review));
+  return {status:'compared',changes,unknown,identityChanged:changes.some(change=>change.key==='namespace'||change.key==='name')};
 }

@@ -109,6 +109,22 @@
         </div>
       </section>
     </div>
+    <details class="pane rules compare" id="compare">
+      <summary>Compare script versions</summary>
+      <p class="section-copy">See which declarations changed before you decide whether to update. The comparison is local and does not inspect or execute script code.</p>
+      <form id="compare-form" autocomplete="off">
+        <div class="compare-inputs">
+          <label for="current-script">Current metadata<textarea id="current-script" rows="5" autocomplete="off" spellcheck="false" required></textarea></label>
+          <label for="proposed-script">Proposed metadata<textarea id="proposed-script" rows="5" autocomplete="off" spellcheck="false" required></textarea></label>
+        </div>
+        <div class="inspect-actions">
+          <button type="submit" class="button button-primary">Compare declarations</button>
+          <button type="reset" class="button button-quiet">Clear comparison</button>
+        </div>
+      </form>
+      <p id="compare-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <div id="compare-result" class="compare-result"></div>
+    </details>
     <details class="pane rules" id="rules">
       <summary>Review a Pagetual rule collection</summary>
       <p class="section-copy">Choose a local JSON file to separate simple data shapes from entries that need the original script or more review. This does not test website selectors, open links, or install rules.</p>

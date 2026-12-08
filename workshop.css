@@ -159,3 +159,12 @@ footer span { color: var(--accent); }
   .catalog-controls { grid-template-columns: 1fr; }
   .catalog-controls select { min-height: 40px; }
 }
+
+.compare-inputs { display: grid; gap: 12px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.compare-inputs label { display: grid; gap: 6px; color: var(--ink); font-size: .86rem; }
+.compare-inputs textarea { width: 100%; resize: vertical; color: var(--ink); background: #080505; border: 1px solid #5b443e; border-radius: 9px; padding: 9px; font: .8rem/1.5 var(--mono); }
+.compare-result { color: var(--ink); font-size: .85rem; overflow-wrap: anywhere; }
+.compare-result > ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); list-style: none; padding: 0; gap: 8px; }
+.compare-result li { padding: 12px; border: 1px solid #5b443e; border-radius: 8px; min-width: 0; }
+.compare-result dd { white-space: pre-wrap; }
+@media (max-width: 620px) { .compare-inputs { grid-template-columns: minmax(0,1fr); } }
