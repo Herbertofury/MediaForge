@@ -77,3 +77,45 @@ These are upstream-documented strategies, not measured leaderboard results. An i
 - [ ] Compare browser tools and CLI references within their actual capability overlap. Report correctness first, then click count, cold/warm latency, resource cost and failure visibility. Keep engine and reference versions pinned; refresh reviewed rules from fixture failures, not an unreviewed remote feed.
 
 On the loopback fixture, the published 0.5.16 returned the lazy placeholder on desktop. The candidate selected the 1800w desktop and 3500w mobile versions of their respective crops. The desktop hover action saved the selected response byte for byte. This test is not a live-provider or rival performance result.
+
+### Native HLS planner experiment
+
+The optional [local Rust planner](tools/hls-plan/README.md) selects the same 1280×720, 120 fps rendition as pinned yt-dlp on the clear two-variant corpus. FFmpeg remux readback matched all 240 decoded frames and timestamps and the full decoded audio. The offline executable also checks complete, clear child playlist declarations and assembles reviewed local MPEG-TS segments byte for byte, with networking disabled by default. The opt-in HTTP path acquires the selected clear rendition from the explicitly supplied origin, rejects partial or denied transfers, and matches the loopback reference without claiming extension, DASH, protected-content, or live-provider acceptance. Streaming adoption still requires a consented acquisition path, separate-track output tests, and equivalent whole-job benchmarks.
+## December 8 follow-up: current references and acceptance gaps
+
+Verified release markers from the upstream project pages. Treat scripts' coverage
+claims as hypotheses until recreated with authorized, owned fixtures. The
+extension does not install, execute, or import settings from competing scripts.
+
+| Reference | Useful bar for MediaForge | Test or decision |
+| --- | --- | --- |
+| [Streamlink 8.6.3](https://github.com/streamlink/streamlink/releases/tag/8.6.3) | `best` chooses an adaptive stream at the player/recorder layer; a preview should not be fetched just to outrank it. | Run on the same clear loopback fixture and compare selected segment paths, decoded frames and audio. Never copy authentication or enable fallback to file/other origins. |
+| [N_m3u8DL-RE v0.6.0-beta](https://github.com/nilaoda/N_m3u8DL-RE/releases/tag/v0.6.0-beta) | Separate video/audio/subtitle acquisition and stream-copy muxing rather than re-encoding playback. | Implement one atomic MP4 for the default separate MPEG-TS audio, with timestamp and decoded-audio proof. Fragmented MP4, subtitles and arbitrary language selection need their own tested paths. |
+| [HLS.js 1.7.4](https://github.com/video-dev/hls.js/releases/tag/v1.7.4) and [Shaka Player 5.3.7](https://github.com/shaka-project/shaka-player/releases/tag/v5.3.7) | Use as playback/manifest references for alternate audio, initialization segments and multi-period precedence, not as proof that the chosen stream is downloadable. | Next corpus: clear AAC/video fMP4 initialization, discontinuous timelines, DASH multi-period, and subtitle preservation; no new runtime player dependency. |
+| [IG Clean Downloader](https://greasyfork.org/en/scripts/607739-ig-clean-downloader-hq-media-thumbnails-avatars-picker) and [Instaloader v4.16.1](https://github.com/instaloader/instaloader/releases/tag/v4.16.1) | Convenient per-post and carousel actions, plus an archive workflow. | Test original-size per attachment and batch resume on authorized fixtures. Scope stays on the selected post or creator; no private-message collection, cookie export or blanket host grant. |
+| [Download Original Picture](https://greasyfork.org/en/scripts/396746-download-original-picture) and [Pixiv Batch Downloader](https://github.com/ATabor89/pixiv-batch-downloader) | Original images from supported pages and one action for multi-image artwork; timed animation is a separate media type. | Add explicit original provenance and an ordered multi-image/variable-duration animation fixture. No script installation or wholesale code import. |
+
+A complete original should preserve dimensions, frame cadence, audio language,
+and every expected segment. Coverage is a matrix, not a catch-all claim:
+responsive pictures and observed direct files are already in the extension;
+the new standalone HLS prototype has clear in-band MPEG-TS or simple fragmented MP4, and one verified
+separate-audio MPEG-TS-to-MP4 path. Live streams, general DASH, ambiguous languages,
+denied URLs and encrypted media are not silently labeled complete.
+
+On the two-second clear loopback fixture, MediaForge, yt-dlp 2026.12.06 and Streamlink 8.6.3 chose the same 1280x720, 120 fps source without fetching the preview. Streamlink matched all 240 decoded video frame hashes, but its transport bytes and decoded audio hash differed in this one run. The native MediaForge download matched the supplied transport bytes exactly; the independent MP4 readback matched the yt-dlp fixture's frame timestamps and decoded audio. This is one fixture, not a cross-site superiority or speed claim. The separate-audio test also preserved the matching default audio and all 240 video frames without re-encoding, and rejected an unaligned variant before fetching its segments.
+
+A separate clear fragmented-MP4 test preserved 5,817,618 source bytes, 240 decoded video frames, and decoded audio. Its single initialization file was requested exactly once. A protection marker in the initialization prevented any media-segment requests. This is deliberately narrower than general HLS fMP4 or DASH compatibility.
+
+Malformed fragmented responses are now rejected before requesting the next segment, even if the server's HTTP byte count is accurate. The accepted path appends each response once to a single unpublished file and validates that byte range in place before continuing. The result still matches every supplied byte on the loopback fixture.
+
+### Clear DASH acceptance: preserve both track timelines
+
+The owned Windows loopback sample compares a 1280x720 120 fps rendition with a
+more heavily advertised 320x180 preview. [yt-dlp 2026.12.06](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06)
+selected the 720p stream and retained all 240 decoded picture hashes, but its
+saved timeline differed from the original-manifest playback and the decoded audio
+was 192,000 bytes instead of 194,048. Naive per-track concatenation and remux
+gave the same byte count. The draft Rust route matched all 240 frame hashes and
+timestamps and all 194,048 decoded audio bytes. It did not fetch the preview.
+These are one authored case and one tool version, not a cross-site ranking.
+The supported subset intentionally excludes live, multi-period, and protected DASH.
