@@ -460,3 +460,29 @@ test('missing optional frame rate does not erase a uniquely highest-resolution s
   await assert.rejects(hls.assemble(main,root+'/watch',{request:invalid.request}),/outside the supported clear MP4/);
   assert.deepEqual(invalid.hits,['/best.m3u8']);
 });
+
+test('in-band AV1 with no manifest codecs is verified from the clear initialization',async()=>{
+  const avc=type=>box(type,Buffer.alloc(78),box(type==='av01'?'av1C':'avcC',Buffer.from([0x81,0,0,0])));
+  const audio=type=>box(type,Buffer.alloc(28),box('esds',Buffer.alloc(4)));
+  const params=(role,sampleEntry)=>box('trak',box('mdia',box('hdlr',Buffer.alloc(8),Buffer.from(role)),
+    box('minf',box('stbl',box('stsd',Buffer.from('0000000000000001','hex'),sampleEntry)))));
+  const makeInit=(video='av01',sound='mp4a')=>Buffer.concat([box('ftyp',Buffer.from('isomtest')),
+    box('moov',params('vide',avc(video)),params('soun',audio(sound)))]);
+  const header='#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=240000,RESOLUTION=320x180';
+  const inputs=[header+'\nselected.m3u8',header+',CODECS="av01.0.00M.08,mp4a.40.2"\nselected.m3u8'];
+  for(const playlist of inputs){
+    const start=makeInit();
+    const {request,hits}=fixture({'/best.m3u8':playlist,'/selected.m3u8':media,'/init.mp4':start});
+    const result=await hls.assemble(main,root+'/watch',{request});
+    assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([start,sample]));
+    assert.deepEqual(hits,['/best.m3u8','/selected.m3u8','/init.mp4','/segment.m4s']);
+    for(const invalid of [makeInit('fake'),makeInit('av01','Opus'),makeInit('encv'),init]){
+      const refused=fixture({'/best.m3u8':playlist,'/selected.m3u8':media,'/init.mp4':invalid});
+      await assert.rejects(hls.assemble(main,root+'/watch',{request:refused.request}));
+      assert.deepEqual(refused.hits,['/best.m3u8','/selected.m3u8','/init.mp4']);
+    }
+  }
+  const mismatch=fixture({'/best.m3u8':inputs[1],'/selected.m3u8':media,'/init.mp4':makeInit('avc1')});
+  await assert.rejects(hls.assemble(main,root+'/watch',{request:mismatch.request}),/track format/i);
+  assert.deepEqual(mismatch.hits,['/best.m3u8','/selected.m3u8','/init.mp4']);
+});
