@@ -94,3 +94,14 @@ can report a slow frame without identifying an isolated-world script that
 contributed. Distinguish page-level/unattributed frames from measured job
 cost. Verify measured managed work, uninstrumented isolation and page-only
 work separately before surfacing per-script attribution.
+
+### Picviewer coexistence
+
+The candidate Chromium test `tools/picviewer-coexistence-browser.cjs` uses a
+local float-bar contract patterned after the pinned upstream DOM. It checks
+that the preferred bar does not duplicate MediaForge's overlay, opt-out
+immediately removes only MediaForge's additions, moving away clears stale
+actions, and the save matches the exact selected original bytes. It also
+checks delayed bar placement and an unchanged upstream-owned control. This
+fixture does not run the original userscript or certify original-mode parity,
+all Picviewer rules, or real-site compatibility.

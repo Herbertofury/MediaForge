@@ -73,6 +73,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/viewer-instant-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/picviewer-coexistence-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
           MFGX_COMMONS_MIDI=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
           MFGX_WIKIPEDIA_FILE=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
