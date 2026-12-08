@@ -210,6 +210,11 @@ const {chromium}=require('playwright');
       const card=panel.locator('.media-card').filter({hasText:key+'.m3u8'});
       const button=card.getByRole('button',{name:'Save stream MP4',exact:true});
       await button.waitFor({timeout:10000});
+      if(key==='good'){
+        assert.equal(await card.getByRole('button',{name:'Save as…',exact:true}).isEnabled(),true,
+          'a supported stream must offer the same per-item Save as choice as direct files');
+        assert.match(await button.getAttribute('title'),/without re-encoding/i);
+      }
       hits.length=0;
       await button.click();
       await panel.waitForFunction(regex=>new RegExp(regex,'i').test(document.querySelector('#streamStatus')?.textContent),message.source,{timeout:18000});
@@ -244,10 +249,17 @@ const {chromium}=require('playwright');
     ]){
       await source.goto(origin+'/page-'+key);
       await source.bringToFront();
-      const action=panel.locator('.media-card').filter({hasText:key+'.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+      const prompt=key==='whole-range';
+      const action=panel.locator('.media-card').filter({hasText:key+'.m3u8'}).getByRole('button',
+        {name:prompt?'Save as…':'Save stream MP4',exact:true});
       await action.waitFor({timeout:10000});
       const before=(await worker.evaluate(()=>chrome.downloads.search({}))).map(x=>x.id);
       hits.length=0;
+      if(prompt){
+        // A scripting-only click must not initiate a media fetch or chooser.
+        await action.evaluate(el=>el.click());
+        assert.deepEqual(hits,[]);
+      }
       await action.click();
       await panel.waitForFunction(regex=>new RegExp(regex,'i').test(document.querySelector('#streamStatus')?.textContent),message.source,{timeout:18000});
       assert.deepEqual(hits,[['/'+key+'.m3u8','','',''],...want.map(range=>[resource,'','',range])]);
@@ -260,6 +272,12 @@ const {chromium}=require('playwright');
           await new Promise(resolve=>setTimeout(resolve,50));
         }
         assert.deepEqual(await fs.readFile(rows[0].filename),original);
+        const requested=await panel.evaluate(()=>window.requestedDownloads.at(-1));
+        assert.equal(requested.saveAs,prompt);
+        if(prompt){
+          assert.match(requested.filename,/^Transfers\/_COM1\/Originals\/Stream-[^/]+\.mp4$/);
+          assert.equal(Boolean(await panel.evaluate(async()=> (await chrome.storage.local.get('saveAs')).saveAs)),false);
+        }
       }else assert.equal(rows.length,0);
       const left=await panel.evaluate(async()=>{
         const dir=await (await navigator.storage.getDirectory()).getDirectoryHandle('mediaforge-clear-hls-v1');
@@ -376,7 +394,7 @@ const {chromium}=require('playwright');
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
     }
-    console.log(JSON.stringify({splitProofs,oneClickVerified:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
+    console.log(JSON.stringify({splitProofs,oneClickVerified:true,perItemSaveAs:true,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
     if(server){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}

@@ -5,7 +5,7 @@
   },
   "name": "MediaForge GX",
   "short_name": "MediaForge GX",
-  "version": "0.5.33",
+  "version": "0.5.34",
   "description": "Instant-first, zero-lag deep media discovery with semantic content prioritization, best-quality X media, smart bulk filtering, ZIP/GIF export, and Picviewer CE+ integration.",
   "minimum_chrome_version": "114",
   "permissions": [

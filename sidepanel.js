@@ -315,12 +315,13 @@ function createMediaCard(rec) {
   const actions=document.createElement('div');actions.className='card-actions';
   const canStream=canSaveStream(rec);
   const dl=button(canStream?'Save stream MP4':rec.nonDownloadable?'Stream':'Download',canStream?'stream':'download','download');
-  const save=button('Save as…','save');
+  const save=button('Save as…',canStream?'stream-save':'save');
   if(rec.nonDownloadable){
     const explanation=Classifier?.directMediaIssue?.(rec)||'Not a direct downloadable file.';
     dl.disabled=!canStream;
-    dl.title=canStream?'Save clear HLS with in-band audio. Keep the sidebar open.':explanation;
-    save.disabled=true;save.title=explanation;
+    dl.title=canStream?'Save supported clear HLS without re-encoding. Keep the sidebar open.':explanation;
+    save.disabled=!canStream;
+    save.title=canStream?'Choose where to save this MP4. Keep the sidebar open.':explanation;
   }
   actions.append(dl,save);
   if(!rec.streamingPage)actions.append(button('View','view'));
@@ -421,9 +422,11 @@ function savedStream(id,expectedBytes){
 }
 stopStream?.addEventListener('click',()=>activeStream?.abort());
 
-async function saveStream(rec){
+async function saveStream(rec,requestSaveAs=false){
   const page=pageState?.page?.url;
   const tabId=activeTabId;
+  const saveAs=requestSaveAs||Boolean(settings.saveAs);
+  const folder=settings.folder;
   if(activeStream)return {ok:false,error:'Another stream is already being saved.'};
   if(!canSaveStream(rec,page))return {ok:false,error:'Open the page that owns this playlist.'};
   const controller=new AbortController();
@@ -455,8 +458,8 @@ async function saveStream(rec){
       temporaryUrl=URL.createObjectURL(result.blob);
       const stem=filename(rec).replace(/\.[^.]+$/,'').normalize('NFKC').replace(/[^a-z0-9 _-]+/gi,'_').trim().slice(0,72);
       try{
-        const id=await chrome.downloads.download({url:temporaryUrl,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, 'Stream-'+(stem||'video')+'.mp4'),
-          saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
+        const id=await chrome.downloads.download({url:temporaryUrl,filename:globalThis.MediaForgeDownloadPath.downloadPath(folder, 'Stream-'+(stem||'video')+'.mp4'),
+          saveAs,conflictAction:'uniquify'});
         handedOff=true;
         await savedStream(id,result.blob.size);
       }finally{URL.revokeObjectURL(temporaryUrl);temporaryUrl=null;}
@@ -488,7 +491,7 @@ list.addEventListener('click',async(event)=>{
   if(!action&&event.target.closest('.thumb'))action='view'; if(!action)return;
   const btn=event.target.closest('button');btn?.classList.add('busy');
   let r={ok:false};
-  if(action==='stream'&&event.isTrusted)r=await saveStream(rec);
+  if((action==='stream'||action==='stream-save')&&event.isTrusted)r=await saveStream(rec,action==='stream-save');
   if(action==='download')r=await downloadOne(rec,false);
   if(action==='save')r=await downloadOne(rec,true);
   if(action==='gif'||action==='gif-clip')r=await sendRuntime({type:'mfgx:convertGif',record:rec,options:{fps:settings.gifFps,maxWidth:settings.gifMaxWidth,quality:settings.gifQuality,sourceTabId:activeTabId,reviewRange:action==='gif-clip'}});
