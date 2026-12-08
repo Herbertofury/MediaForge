@@ -47,7 +47,24 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         child = json.loads(subprocess.check_output([helper, "--inspect-media"], input=(root/variant).read_bytes()))
         assert child == {"schema": 1, "kind": "media_playlist", "segments": 2, "media_sequence": 0,
                          "declared_duration_ms": 2000}, child
-        run('ffmpeg','-v','error','-i',str(root/variant),'-map','0:v:0','-map','0:a:0','-c','copy',str(native))
+        transport = root/'native-joined.ts'
+        assembled = json.loads(subprocess.check_output(
+            [helper, "--assemble-ts", str(root), str(transport)], input=(root/variant).read_bytes()))
+        source_bytes = (root/'best-00.ts').read_bytes() + (root/'best-01.ts').read_bytes()
+        assert assembled == {"schema": 1, "kind": "assembled_ts", "segments": 2, "bytes": len(source_bytes)}, assembled
+        assert transport.read_bytes() == source_bytes
+        repeat = subprocess.run([helper, "--assemble-ts", str(root), str(transport)],
+                                input=(root/variant).read_bytes(), capture_output=True)
+        assert repeat.returncode == 1 and json.loads(repeat.stdout)["reason"] == "output_already_exists"
+        assert transport.read_bytes() == source_bytes
+        broken = root/'best-01.ts'
+        broken.write_bytes(broken.read_bytes()[:-1])
+        partial = root/'must-not-exist.ts'
+        bad = subprocess.run([helper, "--assemble-ts", str(root), str(partial)],
+                             input=(root/variant).read_bytes(), capture_output=True)
+        assert bad.returncode == 1 and json.loads(bad.stdout)["reason"] == "incomplete_transport_packet"
+        assert not partial.exists() and not list(root.glob(".mediaforge-segments-*.part"))
+        run('ffmpeg','-v','error','-i',str(transport),'-map','0:v:0','-map','0:a:0','-c','copy',str(native))
         native_frames=run('ffmpeg','-v','error','-i',str(native),'-map','0:v:0','-f','framemd5','-')
         assert hashes(native_frames)==hashes(out), 'decoded video frames changed'
         encoded_timing=lambda f: json.loads(run('ffprobe','-v','error','-select_streams','v:0','-show_entries',
@@ -58,5 +75,5 @@ with tempfile.TemporaryDirectory(dir=parent, prefix='loopback-hls-') as scratch:
         assert pcm(native)==pcm(dst), 'decoded audio changed'
         assert len([p for p in Handler.requested if p.startswith('/best-')])==2
         assert not any(p.startswith('/preview-') for p in Handler.requested)
-        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True}))
+        print(json.dumps({'reference':run(exe,'--version').decode().strip(),'formats':formats,'selected':f"{v['width']}x{v['height']}@120",'videoFrameHashes':240,'audio':a['codec_name'],'segments':[p for p in Handler.requested if p.endswith('.ts')],'referenceDownloadSeconds':round(elapsed,3),'rustPlanStartupSeconds':round(plan_seconds,4),'equalFrameTimestamps':True,'equalDecodedAudio':True,'verifiedChildPlaylist':True,'assembledByteForByte':len(source_bytes),'noPartialOutput':True,'neverOverwroteOutput':True}))
         srv.shutdown()

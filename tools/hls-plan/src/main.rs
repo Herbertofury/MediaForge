@@ -1,7 +1,10 @@
+mod transport;
+
 use m3u8_rs::{AlternativeMediaType, VariantStream, parse_master_playlist, parse_media_playlist};
 use std::{
     cmp::Ordering,
     io::{self, Read},
+    path::PathBuf,
     process::ExitCode,
 };
 
@@ -64,6 +67,7 @@ struct MediaReceipt {
     segments: usize,
     sequence: u64,
     duration_ms: u64,
+    segment_names: Vec<String>,
 }
 
 fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
@@ -132,6 +136,7 @@ fn inspect_media(bytes: &[u8]) -> Result<MediaReceipt, &'static str> {
         segments: declared,
         sequence: media.media_sequence,
         duration_ms,
+        segment_names: media.segments.into_iter().map(|s| s.uri).collect(),
     })
 }
 
@@ -286,11 +291,21 @@ fn is_audio_codec(raw: &str) -> bool {
 
 fn main() -> ExitCode {
     let mut args = std::env::args_os().skip(1);
-    let media_mode = match (args.next(), args.next()) {
-        (None, None) => false,
-        (Some(flag), None) if flag == "--inspect-media" => true,
+    enum Mode {
+        Plan,
+        Inspect,
+        Assemble(PathBuf, PathBuf),
+    }
+    let mode = match (args.next(), args.next(), args.next(), args.next()) {
+        (None, None, None, None) => Mode::Plan,
+        (Some(flag), None, None, None) if flag == "--inspect-media" => Mode::Inspect,
+        (Some(flag), Some(root), Some(output), None) if flag == "--assemble-ts" => {
+            Mode::Assemble(root.into(), output.into())
+        }
         _ => {
-            eprintln!("Usage: mediaforge-hls-plan [--inspect-media] < local playlist");
+            eprintln!(
+                "Usage: mediaforge-hls-plan [--inspect-media | --assemble-ts DIRECTORY OUTPUT.ts] < local playlist"
+            );
             return ExitCode::from(2);
         }
     };
@@ -302,7 +317,21 @@ fn main() -> ExitCode {
     {
         return unavailable("unable_to_read_manifest");
     }
-    if media_mode {
+    if let Mode::Assemble(root, output) = mode {
+        return match inspect_media(&bytes).and_then(|receipt| {
+            transport::assemble(&receipt.segment_names, &root, &output)
+                .map(|length| (receipt.segments, length))
+        }) {
+            Ok((segments, length)) => {
+                println!(
+                    "{{\"schema\":1,\"kind\":\"assembled_ts\",\"segments\":{segments},\"bytes\":{length}}}"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(code) => unavailable(code),
+        };
+    }
+    if matches!(mode, Mode::Inspect) {
         return match inspect_media(&bytes) {
             Ok(m) => {
                 println!(
@@ -359,7 +388,8 @@ mod tests {
             Ok(MediaReceipt {
                 segments: 2,
                 sequence: 5,
-                duration_ms: 3500
+                duration_ms: 3500,
+                segment_names: vec!["one.ts".to_owned(), "two.ts".to_owned()],
             })
         );
         assert_eq!(
