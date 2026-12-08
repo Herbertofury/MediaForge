@@ -174,6 +174,18 @@ async function main() {
       await page.getByLabel('Show',{exact:true}).selectOption('candidate');
       await page.getByText(/Data shape only: 24/).waitFor();
     }
+    await page.getByText('Workshop performance',{exact:true}).click();
+    const timing=page.locator('#operation-timing-rows');
+    await timing.getByText('Review Pagetual rules',{exact:true}).first().waitFor();
+    assert.ok(await timing.getByText(/in the rule worker/).count()>0);
+    assert.ok(await timing.getByText(/elapsed/).count()>0);
+    assert.ok(await timing.getByText('Compare declarations',{exact:true}).count()>0);
+    assert.equal(await timing.getByText(/fixture|never-load|example\.invalid/).count(),0);
+    await page.getByRole('button',{name:'Clear timings',exact:true}).click();
+    assert.equal(await timing.locator('li').count(),0);
+    await page.getByText('No Workshop operations recorded in this tab.',{exact:true}).waitFor();
+    console.log('Workshop measured only direct local operations, separated rule-worker processing from elapsed time, and cleared ephemeral timings.');
+
     assert.deepEqual(attempts, [], 'Opening, browsing and inspecting must not start external requests');
     console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, off-thread Pagetual rule review, no execution, external network or implicit source persistence.');
   } finally {
