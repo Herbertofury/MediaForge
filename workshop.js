@@ -10,6 +10,58 @@ const catalog = document.querySelector('.catalog');
 const category = document.getElementById('catalog-category');
 const count = document.getElementById('result-count');
 const layouts = Array.from(document.querySelectorAll('input[name="layout"]'));
+const selectionQuery=document.getElementById('selection-query');
+const selectionLinks=document.getElementById('selection-search-links');
+const selectionStatus=document.getElementById('selection-search-status');
+const selectionRead=document.getElementById('read-search-selection');
+const rawTab=new URL(location.href).searchParams.get('sourceTab');
+const selectionTab=rawTab && /^\d{1,10}$/.test(rawTab) && Number(rawTab)<=2147483647 ? Number(rawTab) : null;
+let selectionGeneration=0;
+const searchChoices=[
+  ['selection-duckduckgo','https://duckduckgo.com/','q'],
+  ['selection-wikipedia','https://en.wikipedia.org/wiki/Special:Search','search'],
+];
+function renderSelectionSearch() {
+  const query=selectionQuery.value.trim();
+  const ready=query.length>0 && query.length<=240;
+  selectionLinks.hidden=!ready;
+  for (const [id,base,key] of searchChoices) {
+    const link=document.getElementById(id);
+    if (!ready) { link.removeAttribute('href'); continue; }
+    const url=new URL(base); url.searchParams.set(key,query); link.href=url.href;
+  }
+}
+selectionQuery.addEventListener('input',()=>{
+  selectionGeneration++;
+  selectionStatus.textContent='';
+  renderSelectionSearch();
+});
+selectionRead.hidden=selectionTab===null;
+selectionRead.addEventListener('click',async()=>{
+  if (selectionTab===null) return;
+  const own=++selectionGeneration;
+  selectionRead.disabled=true;
+  selectionStatus.textContent='Reading the selected text from the source tab…';
+  try {
+    const response=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedSearchSelection'},{frameId:0});
+    if (own!==selectionGeneration) return;
+    if (response?.ok!==true || typeof response.text!=='string' || response.text.length>240 ||
+        !response.text.trim() || typeof response.hostname!=='string' || response.hostname.length>255) {
+      selectionStatus.textContent={
+        'editable':'Text in form fields and editors stays on the page. You can enter search words yourself.',
+        'too-long':'Select no more than 240 characters. Your search words were kept.',
+        'empty':'No page text is selected. Your search words were kept.',
+      }[response?.reason] || 'The source tab is unavailable. You can enter search words yourself.';
+      return;
+    }
+    selectionQuery.value=response.text;
+    renderSelectionSearch();
+    selectionStatus.textContent='From '+response.hostname+'. Nothing was sent. Review the words before opening a search.';
+    selectionQuery.focus();
+  } catch {
+    if (own===selectionGeneration) selectionStatus.textContent='The source tab is unavailable. You can enter search words yourself.';
+  } finally { selectionRead.disabled=false; }
+});
 const iconPaths = {
   Images: 'M5 4h22v24H5zM7 24l6-7 5 4 4-4 4 5M22 10a2 2 0 1 0 0 .01',
   Browsing: 'M7 4h14l4 4v19H7zM11 11h8m-8 5h8m-8 5h5M22 18h7m-3-3 3 3-3 3',
@@ -36,8 +88,8 @@ const cards = new Map(entries.map(entry => {
   if (entry.extra) {
     extra.href = entry.extra;
     if (entry.extra.startsWith('#')) {
-      extra.textContent = 'Review a local rule collection';
-      extra.addEventListener('click', () => { document.getElementById('rules').open = true; });
+      extra.textContent = entry.extra==='#selection-search' ? 'Search selected text' : 'Review a local rule collection';
+      extra.addEventListener('click', () => { document.getElementById(entry.extra.slice(1)).open = true; });
     } else {
       extra.textContent = 'Original project documentation';
       extra.target = '_blank';

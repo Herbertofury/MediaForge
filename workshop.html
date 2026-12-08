@@ -110,6 +110,20 @@
       </section>
     </div>
 
+    <details class="pane rules" id="selection-search">
+      <summary>Search selected text</summary>
+      <p class="hint">Review ordinary page text first. Only the search provider you open receives it. No searches run automatically.</p>
+      <div class="inspect-actions">
+        <button id="read-search-selection" class="button button-quiet" type="button" hidden>Read selection from source tab</button>
+      </div>
+      <label for="selection-query">Search words <input id="selection-query" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+      <div id="selection-search-links" class="inspect-actions" hidden>
+        <a id="selection-duckduckgo" class="button button-quiet" target="_blank" rel="noopener noreferrer">Search DuckDuckGo</a>
+        <a id="selection-wikipedia" class="button button-quiet" target="_blank" rel="noopener noreferrer">Search Wikipedia</a>
+      </div>
+      <p id="selection-search-status" class="inspection-state" role="status"></p>
+    </details>
+
     <details class="pane rules library" id="local-library">
       <summary>My inactive scripts</summary>
       <p class="section-copy">Keep exact copies of your scripts for later review. Choosing a file does not save it. Saved copies stay in this browser profile, never run, and can be removed or downloaded.</p>

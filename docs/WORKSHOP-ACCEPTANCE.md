@@ -121,3 +121,15 @@ requests from the test's own pages and unknown initiators; it does not treat
 requests demonstrably from the already-open startup tab as Workshop traffic.
 This is not evidence for signed-in sites, native userscript registration in
 Opera GX, store distribution, or parity on the rest of the browser matrix.
+
+### First-party selection search
+
+The SearchJumper card links to a native preview that can read a small
+explicitly selected passage from the sidebar's source tab with one click.
+The text appears in an editable local field; it is neither searched nor
+stored by reading it. Form fields and content editors are excluded. Clicking
+one destination opens a new tab with only the reviewed query, using the
+[DuckDuckGo URL contract](https://duckduckgo.com/duckduckgo-help-pages/settings/params)
+or the [Wikipedia search page](https://en.wikipedia.org/wiki/Special:Search).
+This does not run the original script or implement its full menu, shortcut,
+engine configuration, or browser compatibility surface.
