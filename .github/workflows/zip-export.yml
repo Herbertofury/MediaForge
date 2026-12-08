@@ -67,6 +67,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/x-attribution-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/responsive-quality-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/download-receipt-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/tiktok-permission-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/document-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/browser-scale.cjs

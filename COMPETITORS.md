@@ -209,3 +209,27 @@ or guessing among conflicting declarations. The Chromium fixture saves an
 opaque FLAC endpoint with the proper name and byte-identical audio, and refuses
 to save an opaque HLS playlist as a complete direct file. These are synthetic
 acceptance cases, not proof of uploader originals or live provider results.
+
+### TikTok: distinguish a permitted file from a playback rendition (2026-12-08)
+
+Compared [yt-dlp 2026.12.06](https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06)
+for independently ranked video formats, [gallery-dl 1.32.22](https://github.com/mikf/gallery-dl/releases/tag/v1.32.22)
+and [gallery-dl-rs](https://github.com/aagedal/gallery-dl-rs) for ordered post
+items, and [Cobalt](https://github.com/imputnet/cobalt/blob/main/docs/api.md)
+plus its [userscript pattern](https://greasyfork.org/en/scripts/585478-cobalt-downloader-for-youtube-tiktok)
+for one-click and picker ergonomics. These are source comparisons, not measured
+TikTok fidelity rankings. No cookies, URLs or credentials are sent to a proxy.
+[TikTok's download guidance](https://support.tiktok.com/en/using-tiktok/exploring-videos/video-downloads)
+distinguishes creator-enabled saves from playback. Its
+[portability API](https://developers.tiktok.com/products/data-portability-api/)
+covers authorized first-party exports for eligible EEA/UK users, not arbitrary
+creators or all users. The documented example post played in Chrome but did
+not expose a Save action in the checked desktop controls. Do not treat that
+as a site-wide finding or bypass it.
+
+The isolated Chromium test preserves explicit, visible supported download
+links tied to the matching permalink. It excludes previews, hidden controls,
+lookalike hosts and other posts, keeps photo order, and leaves unsupported posts
+as page links. A declared download is not proof of source-master quality.
+No live TikTok download, credentials, content rights transfer or full-site
+coverage was established.

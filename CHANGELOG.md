@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.71
+
+- Separate TikTok post links and playback previews from visible, explicitly downloadable files attached to the selected post. Preserve declared file URLs and slideshow order without labeling them as masters.
+
 ## 0.5.70
 
 - Report when a single media download returned an HTML page instead of showing a false success. Valid saves, browser cancellations, and Save As behavior remain unchanged.

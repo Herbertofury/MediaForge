@@ -20,6 +20,26 @@
     try { return new URL(String(raw || '')); } catch (_) { return null; }
   }
 
+  function tiktokPost(raw) {
+    const u=safeUrl(raw);
+    if (!u || u.protocol!=='https:' || u.username || u.password ||
+        !['www.tiktok.com','tiktok.com','m.tiktok.com'].includes(u.hostname)) return null;
+    const m=u.pathname.match(/^\/@[\w.-]{1,64}\/(video|photo)\/\d{8,24}\/?$/i);
+    if (!m) return null;
+    return { url:u.origin+u.pathname.replace(/\/$/,''), type:m[1].toLowerCase()==='video'?'video':'photo' };
+  }
+
+  function tiktokDownloadFile(post, raw) {
+    if (!post) return null;
+    const u=safeUrl(raw);
+    if (!u || u.protocol!=='https:' || u.username || u.password || u.port ||
+        !/(?:^|\.)(?:tiktok\.com|tiktokcdn(?:-us)?\.com)$/i.test(u.hostname)) return null;
+    const ext=u.pathname.match(/\.(mp4|webm|jpe?g|png|webp|avif)$/i)?.[1]?.toLowerCase();
+    if (!ext) return null;
+    const type=/^(mp4|webm)$/.test(ext)?'video':'photo';
+    return type===post.type?{url:u.href,type,ext}:null;
+  }
+
   function commonsFilePage(raw){
     const url=safeUrl(raw);
     return Boolean(url&&['https://commons.wikimedia.org','https://en.wikipedia.org'].includes(url.origin)&&
@@ -352,5 +372,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { metObjectId, metPublicOriginal, commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { tiktokPost, tiktokDownloadFile, metObjectId, metPublicOriginal, commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });
