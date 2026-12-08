@@ -662,23 +662,24 @@ async function closedGif(tabId){
 async function queueZip(records, options = {}) {
   const settings = await getSettings();
   const sources = (Array.isArray(records) ? records : []).map(originalRecord);
-  const blocked = sources.find(rec => directMediaIssue(rec));
-  if (blocked) throw new Error(directMediaIssue(blocked));
-  const usable = sources.filter((rec) => rec?.url && isDownloadableUrl(rec.url));
-  if (!usable.length) throw new Error('No downloadable HTTP(S) or data media is selected.');
+  if (!sources.length) throw new Error('No downloadable HTTP(S) or data media is selected.');
+  for (const rec of sources) {
+    const issue = sourceClassifier.zipSourceIssue(rec);
+    if (issue) throw new Error('Cannot ZIP every selected item. ' + issue);
+  }
   const id = crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
   const title = sanitizeSegment(options.pageTitle || 'page-media', 'page-media', 70);
   const folder = sanitizeFolder(settings.folder);
   const filename = `${folder ? `${folder}/` : ''}${title}-media.zip`;
   const job = {
     id,
-    records: usable.map((rec) => ({ ...rec, zipName: buildFilename(rec, { ...settings, folder: '' }) })),
+    records: sources.map((rec) => ({ ...rec, zipName: buildFilename(rec, { ...settings, folder: '' }) })),
     filename,
     saveAs: Boolean(options.saveAs ?? settings.saveAs),
     createdAt: Date.now()
   };
   const tab = await openJob('zipJob', job, 'zipper.html');
-  return { ok: true, queued: true, jobId: id, zipperTabId: tab.id, count: usable.length };
+  return { ok: true, queued: true, jobId: id, zipperTabId: tab.id, count: sources.length };
 }
 
 async function openPanelFor(tabId) {

@@ -55,6 +55,15 @@
     return '';
   }
 
+  function zipSourceIssue(record) {
+    const direct = directMediaIssue(record);
+    if (direct) return direct;
+    const url = safeUrl(record?.url);
+    if (url?.protocol === 'blob:') return 'This file is only available inside the page.';
+    if (!url || !['http:', 'https:', 'data:'].includes(url.protocol)) return 'No direct media URL is selected.';
+    return '';
+  }
+
   function providerForHost(hostname) {
     const host = String(hostname || '').toLowerCase().replace(/^www\./, '');
     if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be' || host.endsWith('.googlevideo.com') || host.endsWith('.ytimg.com')) return 'youtube';
@@ -189,5 +198,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, expectedMedia, unexpectedDocument };
+  return { classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });

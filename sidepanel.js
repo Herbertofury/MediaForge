@@ -562,14 +562,26 @@ $('#downloadSelected').addEventListener('click',async()=>{
 
 $('#zipSelected').addEventListener('click',async()=>{
   const chosen=await selectionForAction();if(!chosen.length)return;
-  const eligible=chosen.filter(r=>!r.nonDownloadable&&!/^blob:/i.test(r.url||''));
-  if(!eligible.length){setPill('ZIP NEEDS DIRECT URLs','error');return;}
-  if(chosen.some(r=>Classifier?.adaptiveSourceKind?.(r))){
-    setPill('DESELECT STREAMS TO ZIP FILES','error');return;
+  const b=$('#zipSelected');
+  if(b.classList.contains('busy'))return;
+  const notice=$('#zipSelectionNotice');
+  const blocked=chosen.reduce((n,r)=>n+Number(Boolean(Classifier.zipSourceIssue(r))),0);
+  notice.hidden=false;
+  if(blocked){
+    notice.textContent=blocked+' of '+chosen.length+' selected cannot go in a ZIP. Deselect streams, page-only files or unavailable items, then try again. Nothing was queued.';
+    return;
   }
-  const b=$('#zipSelected');b.classList.add('busy');
-  const r=await sendRuntime({type:'mfgx:queueZip',records:eligible,options:{pageTitle:pageState?.page?.title||'page-media'}});
-  b.classList.remove('busy');setPill(r?.ok?`ZIP ${eligible.length} QUEUED`:'ZIP ERROR',r?.ok?'success':'error');
+  notice.hidden=true;
+  notice.textContent='';
+  b.classList.add('busy');
+  try{
+    const r=await sendRuntime({type:'mfgx:queueZip',records:chosen,options:{pageTitle:pageState?.page?.title||'page-media'}});
+    setPill(r?.ok?'ZIP '+r.count+' QUEUED':'ZIP ERROR',r?.ok?'success':'error');
+    if(!r?.ok){
+      notice.hidden=false;
+      notice.textContent=r?.error||'The ZIP could not be queued. Nothing was saved.';
+    }
+  }finally{b.classList.remove('busy');}
 });
 $('#copySelected').addEventListener('click',async()=>{const urls=(await selectionForAction()).map(r=>r.url);if(!urls.length)return;try{await navigator.clipboard.writeText(urls.join('\n'));setPill(`${urls.length} URLS COPIED`,'success');}catch(_){setPill('COPY ERROR','error');}});
 $('#exportManifest').addEventListener('click',async()=>{
