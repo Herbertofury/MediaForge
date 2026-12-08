@@ -288,7 +288,7 @@
       tracks:pairs.map(({kind,resources,playlist})=>({kind,resources,playlist}))};
   }
 
-  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}}={}, split=false) {
+  async function transfer(raw, page, write, cap, {signal, request=fetch, progress=()=>{}, muxSplit}={}, split=false) {
     const controller = new AbortController();
     const remove = () => controller.abort();
     if (signal?.aborted) controller.abort();
@@ -315,7 +315,17 @@
       const url = source(raw,page);
       const top = decode(await load(url,256*1024));
       if (split) return await acquireSplit(master(top,url,true),load,decode,cap,progress,controller.signal);
-      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url) : null;
+      const choice = top.some(row=>row.startsWith('#EXT-X-STREAM-INF:')) ? master(top,url,typeof muxSplit==='function') : null;
+      if (choice?.audioUrl) {
+        const prepared=await acquireSplit(choice,load,decode,Math.min(SPLIT_INPUT_MAX,cap),progress,controller.signal);
+        const merged=await muxSplit(prepared,controller.signal);
+        controller.signal.throwIfAborted();
+        if (!(merged instanceof Uint8Array) || !merged.length || merged.length > Math.min(16*1024*1024,cap))
+          fail('The selected tracks did not produce a complete MP4. Nothing was saved.');
+        await write(merged);
+        controller.signal.throwIfAborted();
+        return {size:merged.length,segments:prepared.segments,quality:prepared.quality};
+      }
       const at = choice?.url || url;
       const plan = media(choice ? decode(await load(at,256*1024)) : top,at);
       const init = await load(plan.init,META);

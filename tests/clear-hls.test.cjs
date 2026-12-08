@@ -185,3 +185,35 @@ test('split preflight retains nine-digit stream durations without accepting unbo
   await assert.rejects(hls.prepareSplit(main,root+'/watch',{request:invalid.request}));
   assert.deepEqual(invalid.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8']);
 });
+
+test('export routes the one selected split stream to the mux without reacquiring it',async()=>{
+  const f=splitFixture();
+  const expected=Uint8Array.of(0,0,0,12,102,116,121,112,1,2,3,4);
+  const result=await hls.assemble(main,root+'/watch',{request:f.request,muxSplit:async(prepared,signal)=>{
+    assert.equal(signal.aborted,false);
+    assert.deepEqual(prepared.quality,{width:1280,height:720,fps:120});
+    assert.deepEqual(prepared.tracks.map(x=>x.kind),['video','audio']);
+    return expected;
+  }});
+  assert.deepEqual(new Uint8Array(await result.blob.arrayBuffer()),expected);
+  assert.deepEqual(f.hits,['/best.m3u8','/highest.m3u8','/audio.m3u8','/video-init.mp4','/audio-init.mp4','/video-segment.m4s','/audio-segment.m4s']);
+});
+test('a failed or canceled split mux produces no download or preview fallback',async()=>{
+  for(const cancel of [false,true]){
+    const f=splitFixture();
+    const controller=new AbortController();
+    const muxSplit=async()=>{
+      if(cancel){controller.abort();return Uint8Array.of(1);}
+      throw new Error('No supported mux output.');
+    };
+    await assert.rejects(hls.withSave(main,root+'/watch',{request:f.request,muxSplit,signal:controller.signal},()=>assert.fail('must not save'),{}),
+      cancel?{name:'AbortError'}:/No supported mux output/);
+    assert.equal(f.hits.filter(v=>v==='/best.m3u8').length,1);
+    assert.ok(!f.hits.includes('/preview.m3u8'));
+  }
+});
+test('a mux callback is not invoked for an in-band stream and original bytes stay intact',async()=>{
+  const f=fixture();
+  const result=await hls.assemble(main,root+'/watch',{request:f.request,muxSplit:async()=>assert.fail('must not remux in-band media')});
+  assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
+});
