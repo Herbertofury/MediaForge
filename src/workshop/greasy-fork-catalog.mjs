@@ -1,4 +1,5 @@
 import {codebergOrigin,isCodebergRepositoryPath} from './codeberg-listing.mjs';
+import {manualSavedListing} from './catalog-saved.mjs';
 
 const apiBase='https://api.greasyfork.org';
 const endpoint=apiBase+'/en/scripts.json';
@@ -77,7 +78,7 @@ async function requestJson(url,operation,fetchFn,provider='Greasy Fork'){
   try {
     const response=await fetchFn(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:provider==='GitHub'?'application/vnd.github+json':'application/json'},signal:controller.signal});
     if(response.status===429||(provider==='GitHub'&&response.status===403&&
-      (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after'))))throw Error(operation==='search'?provider+' is limiting searches. Try again later.':provider+' is limiting history requests. Try again later.');
+      (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after'))))throw Error(operation==='search'?provider+' is limiting searches. Try again later.':provider+' is limiting '+(operation==='history'?'history':'metadata')+' requests. Try again later.');
     if(!response.ok)throw Error(provider+' did not allow or complete this request.');
     if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')||'') || !response.body)
       throw Error(provider+' did not return JSON.');
@@ -102,6 +103,27 @@ async function requestJson(url,operation,fetchFn,provider='Greasy Fork'){
     if(error instanceof TypeError)throw Error('Could not connect to '+provider+' for '+operation+'.');
     throw error;
   } finally {clearTimeout(timeout);}
+}
+
+export async function checkOpenUserJsMetadata(listingUrl,fetchFn=fetch){
+  const provider='OpenUserJS';
+  const listing=manualSavedListing(provider,listingUrl);
+  if(listing.source!=='openuserjs')throw Error('Choose a canonical OpenUserJS listing.');
+  const url=new URL(listing.url);
+  url.pathname='/meta/'+url.pathname.slice('/scripts/'.length)+'.meta.json';
+  const data=await requestJson(url,'metadata request',fetchFn,provider);
+  const fields=data?.UserScript;
+  if(!fields||typeof fields!=='object'||Array.isArray(fields))
+    throw Error('OpenUserJS did not return usable script metadata.');
+  const value=(key,limit)=>{
+    const entries=Object.hasOwn(fields,key)?fields[key]:null;
+    return Array.isArray(entries)&&entries.length===1?safeText(entries[0]?.value,limit):'';
+  };
+  const name=value('name',160);
+  if(!name)throw Error('OpenUserJS did not return a unique script name.');
+  // A license declaration is text evidence, not a verified license or link.
+  const license=value('license',160).split(';',1)[0].trim();
+  return {name,version:value('version',48),description:value('description',320),license};
 }
 
 export async function searchCatalog(query,fetchFn=fetch){

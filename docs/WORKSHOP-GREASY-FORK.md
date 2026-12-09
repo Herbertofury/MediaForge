@@ -136,6 +136,14 @@ or [GitHub Gist](https://docs.github.com/en/get-started/writing-on-github/editin
 The saved row is marked as user-added, not verified. URL structure is
 checked locally; the page and its visibility are not verified. No
 installer, raw code, credentials, query, fragment, or other host is
-accepted. Existing labels are kept on duplicate URLs. Nothing is fetched,
-followed, installed, exported or synced. This is not search of those two
-providers; open the saved page yourself to review it.
+accepted. Existing labels are kept on duplicate URLs. Saving or reopening
+the shelf does not fetch, follow, install, export or sync anything.
+
+For a saved OpenUserJS listing, **Check OpenUserJS metadata** makes one request
+to the exact public metadata endpoint for that listing, without cookies,
+redirects, or a referrer. It shows the public name, declared version and
+license, and description as plain text. Canceling stops the local check;
+a request already sent cannot be recalled. The result is temporary, never
+changes your saved label, and does not establish the code's identity, license
+rights, compatibility, or safety. The feature does not search either provider,
+follow a script, fetch executable source, or open another site.

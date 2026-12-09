@@ -16,6 +16,34 @@ test('Greasy Fork search only encodes one explicit query and constructs safe lis
   assert.equal(catalogRows(Array.from({length:20},(_,i)=>({...seed,id:i+1}))).length,12);
 });
 
+test('OpenUserJS fetches only exact canonical metadata and never returns source URLs',async()=>{
+  const {checkOpenUserJsMetadata}=await core;
+  const canonical='https://openuserjs.org/scripts/Example/Media_Helper';
+  let calls=0;
+  const fixture={UserScript:{name:[{value:'Media <helper>'}],version:[{value:'2.1'}],
+    description:[{value:'Readable'}],license:[{value:'MIT; https://private.invalid/LICENSE'}],
+    downloadURL:[{value:'https://private.invalid/code'}]},OpenUserJS:{rating:[{value:57}]}};
+  const response=(data,options={})=>new Response(JSON.stringify(data),{headers:{'Content-Type':'application/json'},...options});
+  const read=async(url,options)=>{
+    calls++;
+    assert.equal(url.href,'https://openuserjs.org/meta/Example/Media_Helper.meta.json');
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    return response(fixture);
+  };
+  assert.deepEqual(await checkOpenUserJsMetadata(canonical,read),
+    {name:'Media <helper>',description:'Readable',version:'2.1',license:'MIT'});
+  for(const invalid of [canonical+'?secret=yes',canonical+'#hash',canonical.replace('/scripts/','/install/'),
+     canonical.replace('Example','%45xample'),canonical.replace('openuserjs.org','openuserjs.org.private.invalid'),
+     'https://gist.github.com/example/0123456789abcdef0123456789abcdef']){
+    await assert.rejects(checkOpenUserJsMetadata(invalid,read),/listing page|OpenUserJS listing/);
+  }
+  assert.equal(calls,1);
+  await assert.rejects(checkOpenUserJsMetadata(canonical,async()=>response({UserScript:{name:[{value:'A'},{value:'B'}]}})),/unique script name/);
+  await assert.rejects(checkOpenUserJsMetadata(canonical,async()=>response(fixture,{status:429})),/limiting metadata requests/);
+});
+
 test('Greasy Fork reads bounded JSON without cookies, referrals, redirects or automatic retry',async()=>{
   const {searchCatalog}=await core;
   const call=body=>async (url,options)=>{

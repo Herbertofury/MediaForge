@@ -1725,7 +1725,47 @@ const savedPanel=document.getElementById('saved-catalog');
 const savedRows=document.getElementById('saved-catalog-rows');
 const savedStatus=document.getElementById('saved-catalog-status');
 const savedActionStatus=document.getElementById('catalog-save-status');
-let savedCache=[];
+let savedCache=[],savedMetadataJob=null;
+function finishSavedMetadata(job,message,details){
+  if(savedMetadataJob!==job)return;
+  savedMetadataJob=null;
+  job.worker?.terminate();
+  clearTimeout(job.timer);
+  job.button.textContent='Check OpenUserJS metadata';
+  job.button.setAttribute('aria-label','Check OpenUserJS metadata for '+job.name);
+  job.status.textContent=message;
+  if(details){
+    const fields=[
+      ['Public name',details.name],
+      ['Declared version',details.version||'Unavailable'],
+      ['Declared license',details.license||'Unavailable'],
+      ['Description',details.description||'Unavailable'],
+    ];
+    job.rows.replaceChildren(...fields.map(([label,value])=>element('li',label+': '+value)));
+  }
+}
+function cancelSavedMetadata(){
+  if(savedMetadataJob)finishSavedMetadata(savedMetadataJob,'Stopped waiting. A request already sent cannot be recalled.');
+}
+function requestSavedMetadata(row,button,status,rows){
+  if(savedMetadataJob?.button===button){cancelSavedMetadata();return;}
+  cancelSavedMetadata();
+  const job=savedMetadataJob={name:row.name,button,status,rows};
+  rows.replaceChildren();
+  status.textContent='Checking public OpenUserJS metadata. No script is downloaded.';
+  button.textContent='Cancel metadata check';
+  button.setAttribute('aria-label','Cancel OpenUserJS metadata check for '+row.name);
+  try{
+    const worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});
+    job.worker=worker;
+    job.timer=setTimeout(()=>finishSavedMetadata(job,'Metadata check timed out. You can retry.'),10000);
+    worker.onmessage=({data})=>finishSavedMetadata(job,data?.ok===true?
+      'OpenUserJS metadata only. This does not verify compatibility or safety.':
+      String(data?.message||'Metadata check failed. You can retry.'),data?.ok===true?data.metadata:null);
+    worker.onerror=()=>finishSavedMetadata(job,'Metadata check failed. You can retry.');
+    worker.postMessage({type:'openuserjs-metadata',url:row.url});
+  }catch {finishSavedMetadata(job,'Metadata check could not start. You can retry.');}
+}
 function refreshSaved(rows){
   savedCache=rows;
   const urls=new Set(rows.map(row=>row.url));
@@ -1735,14 +1775,27 @@ function refreshSaved(rows){
     button.textContent=saved?'Saved':'Save listing';
   }
   if(!savedPanel.open)return;
+  cancelSavedMetadata();
   const nodes=rows.map(row=>{
     const li=element('li',''),link=element('a',row.name);
     link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
     const remove=element('button','Remove saved listing');
-    remove.type='button';remove.className='button button-quiet';
+    remove.type='button';remove.className='button button-quiet';remove.dataset.removeSaved='';
     remove.setAttribute('aria-label','Remove saved '+row.name);
     remove.addEventListener('click',()=>changeSaved(row,remove,false));
     li.append(link,element('p',catalogProviders[row.source]+(row.manual?' - added by you; not verified':'')),remove);
+    if(row.source==='openuserjs'){
+      const button=element('button','Check OpenUserJS metadata');
+      button.type='button';button.className='button button-quiet';
+      button.setAttribute('aria-label','Check OpenUserJS metadata for '+row.name);
+      const status=element('p',''),metadata=element('ul','');
+      status.setAttribute('role','status');
+      metadata.className='local-library-rows';
+      button.addEventListener('click',event=>{
+        if(event.isTrusted)requestSavedMetadata(row,button,status,metadata);
+      });
+      li.append(button,status,metadata);
+    }
     return li;
   });
   savedRows.replaceChildren(...nodes);
@@ -1754,7 +1807,7 @@ function readSavedUI(){
 }
 async function changeSaved(row,button,wanted){
   const fromShelf=savedPanel.contains(button), focused=button===document.activeElement;
-  const index=fromShelf?[...savedRows.querySelectorAll('button')].indexOf(button):-1;
+  const index=fromShelf?[...savedRows.querySelectorAll('button[data-remove-saved]')].indexOf(button):-1;
   button.disabled=true;
   try{
     const update=()=>setSaved(localStorage,row,wanted);
@@ -1765,7 +1818,7 @@ async function changeSaved(row,button,wanted){
     if(fromShelf){
       savedStatus.textContent=message+' '+savedStatus.textContent;
       if(focused){
-        const remaining=savedRows.querySelectorAll('button');
+        const remaining=savedRows.querySelectorAll('button[data-remove-saved]');
         (remaining[Math.min(index,remaining.length-1)]||savedPanel.querySelector('summary')).focus();
       }
     }
@@ -1797,7 +1850,7 @@ savedLinkForm.addEventListener('submit',async event=>{
   }catch(error){savedLinkStatus.textContent=String(error?.message||'This link could not be saved.').slice(0,140);}
   finally{submit.disabled=false;}
 });
-savedPanel.addEventListener('toggle',()=>{if(savedPanel.open)readSavedUI();});
+savedPanel.addEventListener('toggle',()=>{if(savedPanel.open)readSavedUI();else cancelSavedMetadata();});
 window.addEventListener('storage',event=>{if(event.key===SAVED_KEY||event.key===null)readSavedUI();});
 readSavedUI();
 remoteProvider.addEventListener('change',()=>{
@@ -1818,9 +1871,9 @@ remoteQuery.addEventListener('input',()=>{
   stopRemoteCatalog();remoteRows.replaceChildren();remoteStatus.textContent='';
 });
 document.getElementById('catalog-remote').addEventListener('toggle',event=>{
-  if(!event.currentTarget.open&&catalogWorker){stopRemoteCatalog();remoteStatus.textContent='Search canceled.';}
+  if(!event.currentTarget.open){cancelSavedMetadata();if(catalogWorker){stopRemoteCatalog();remoteStatus.textContent='Search canceled.';}}
 });
-window.addEventListener('pagehide',stopRemoteCatalog);
+window.addEventListener('pagehide',()=>{stopRemoteCatalog();cancelSavedMetadata();});
 function appendCatalogRows(source,rows){
   const provider=catalogProviders[source];
   if(!provider||source==='both')return;

@@ -1,7 +1,9 @@
-import {searchCatalog,checkRevisionHistory,checkScriptCatHistory,checkGithubReleases,searchScriptCat,searchGithubCatalog,searchGitlabCatalog,searchCodebergCatalog,searchTwoScriptCatalogs} from './greasy-fork-catalog.mjs';
+import {searchCatalog,checkOpenUserJsMetadata,checkRevisionHistory,checkScriptCatHistory,checkGithubReleases,searchScriptCat,searchGithubCatalog,searchGitlabCatalog,searchCodebergCatalog,searchTwoScriptCatalogs} from './greasy-fork-catalog.mjs';
 self.addEventListener('message',async ({data})=>{
   try {
-    if(data?.type==='history'){
+    if(data?.type==='openuserjs-metadata'){
+      self.postMessage({ok:true,metadata:await checkOpenUserJsMetadata(data.url)});
+    } else if(data?.type==='history'){
       self.postMessage({ok:true,history:await checkRevisionHistory(data.id,data.slug)});
     } else if(data?.type==='scriptcat-history'){
       self.postMessage({ok:true,history:await checkScriptCatHistory(data.id)});
