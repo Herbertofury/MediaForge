@@ -163,3 +163,34 @@ test('explicitly identified responsive previews remain manually accessible',()=>
   assert.equal(quickFilterPass(preview,'photos'),true);
   assert.equal(quickFilterPass({type:'photo',responsivePreview:false,_class:{likelyContent:true}},'smart'),true);
 });
+
+test('discovery shares URL parsing without changing provider and stream precedence',()=>{
+  const {discoverySourceKind,commonsFilePage,commonsRevision,nasaDerivative,adaptiveSourceKind}=require('../src/media-classifier.js');
+  const nasa='https://images.nasa.gov/details/fixture';
+  const plain='https://example.test/media';
+  const urls=[
+    'https://commons.wikimedia.org/wiki/File:Example.m3u8',
+    'https://en.wikipedia.org/wiki/File:Example.svg',
+    'https://wiki.example/wiki/File:Example.m3u8',
+    'https://user@commons.wikimedia.org/wiki/File:Example.png',
+    'https://upload.wikimedia.org/wikipedia/commons/archive/a/ab/20200925203543%21Example.jpg',
+    'https://images-assets.nasa.gov/video/fixture/fixture~preview.mp4',
+    'https://images-assets.nasa.gov/video/fixture/fixture~orig.mp4',
+    'https://images-assets.nasa.gov/video/fixture/fixture~preview.mp4?opaque=true',
+    'https://user@images-assets.nasa.gov/video/fixture/fixture~preview.mp4',
+    'https://example.test/live%2Em3u8?q=raw',
+    'https://example.test/%FFfile.mpd#x',
+    'https://example.test/fragment.m4s',
+    'https://example.test/video.mp4',
+    'data:image/png;base64,data','blob:https://example.test/media','not a URL',null,
+  ];
+  for(const page of [nasa,plain])for(const url of urls)for(const mime of ['', 'application/dash+xml','audio/mpegurl','video/iso.segment','video/mp4']){
+    const record={url,mime};
+    const prior=commonsFilePage(url)?'commons-file-page':commonsRevision(url)?'commons-revision':
+      nasaDerivative(url,page)?'nasa-derivative':adaptiveSourceKind(record);
+    assert.equal(discoverySourceKind(record,page),prior,JSON.stringify([page,url,mime]));
+  }
+  assert.equal(discoverySourceKind({url:urls[0],mime:'audio/mpegurl'},nasa),'commons-file-page');
+  assert.equal(discoverySourceKind({url:urls[5],mime:'application/dash+xml'},nasa),'nasa-derivative');
+  assert.equal(discoverySourceKind({url:urls[9]},nasa),'HLS');
+});
