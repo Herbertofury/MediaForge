@@ -97,7 +97,7 @@ try{
    window.requestAnimationFrame=()=>{throw Error('Memory ZIP must not require paint.');};
  });
  const noPaint=await openJob('hidden-memory');
- await noPaint.waitForFunction(()=>document.querySelector('#status').textContent.includes('ZIP saved'));
+ await noPaint.waitForFunction(()=>document.querySelector('#status').textContent.includes('ZIP saved'),null,{polling:50});
  const memoryReceipt=await receiptFor('hidden-memory');
  assert.equal(memoryReceipt.mode,'memory-zip32');
  const [memoryDownload]=await control.evaluate(id=>chrome.downloads.search({id}),memoryReceipt.downloadId);
