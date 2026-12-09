@@ -11,7 +11,7 @@ const {chromium}=require('playwright');
  try{
   server=http.createServer((req,res)=>{
    if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
-    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-stale.mp4"></video><video preload="none" src="/single-html.mp4"></video><video preload="none" src="/single-json.mp4"></video></main>');
+    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-stale.mp4"></video><video preload="none" src="/single-html.mp4"></video><video preload="none" src="/single-json.mp4"></video><video preload="none" src="/single-reopen.mp4"></video></main>');
    if(req.url==='/aged-media'||req.url==='/renewed-media'){
     const src=req.url==='/aged-media'?'<video preload="none" src="/gone-old.mp4"></video><video preload="none" src="/access-refused.mp4"></video>':'<video preload="none" src="/renewed-original.mp4"></video>';
     return res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Expiring media fixture</title><main>'+src+'</main>');
@@ -23,7 +23,7 @@ const {chromium}=require('playwright');
    if(req.url==='/single-json.mp4')return res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8'}).end('{"error":"expired"}');
    if(req.url==='/single-fail.mp4'&&retryAvailable)
     return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);
-   if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'||req.url==='/single-stale.mp4'){
+   if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'||req.url==='/single-stale.mp4'||req.url==='/single-reopen.mp4'){
     held=res;
     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':2048}).write('incomplete transfer');
     return;
@@ -126,12 +126,47 @@ const {chromium}=require('playwright');
   assert.equal(unexpectedJson.state,'complete');
   assert.equal(await fs.readFile(unexpectedJson.filename,'utf8'),'{"error":"expired"}');
   await retry.waitFor({state:'hidden'});
+  await panel.reload();
+  await panel.getByText(/^Earlier download: The server returned a JSON document instead of media/).waitFor({timeout:12000});
+  assert.equal(await retry.isVisible(),false);
   console.log('Direct media receipt: a successful browser save of JSON is reported as not media and never offers a retry.');
   await button('single-ok.mp4').click({timeout:12000});
   await panel.getByText(/single-ok\.mp4: Saved\./).waitFor({timeout:12000});
   const [completed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-ok.mp4');
   assert.equal(completed.state,'complete');
   assert.deepEqual(await fs.readFile(completed.filename),exact);
+  await panel.reload();
+  await panel.getByText('Earlier download: Saved.',{exact:true}).waitFor({timeout:12000});
+  const previous=await panel.evaluate(async()=> (await chrome.storage.session.get('mfgxDownloadSingleLast')).mfgxDownloadSingleLast);
+  assert.deepEqual(Object.keys(previous).sort(),['expectedMedia','id','tabId']);
+  assert.equal(previous.id,completed.id);
+  assert.deepEqual(await idsFor(source+'/single-ok.mp4'),[completed.id]);
+  const otherTab=await context.newPage();
+  await otherTab.goto(source+'/aged-media');
+  await otherTab.bringToFront();
+  await panel.locator('#singleDownloadReceipt').waitFor({state:'hidden',timeout:12000});
+  await panel.reload();
+  await panel.getByText('Expiring media fixture',{exact:true}).waitFor({timeout:12000});
+  assert.equal(await panel.locator('#singleDownloadReceipt').isVisible(),false);
+  await otherTab.close();
+  await sourceTab.bringToFront();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
+  await button('single-reopen.mp4').click({timeout:12000});
+  await panel.getByText(/single-reopen\.mp4: Download started/).waitFor({timeout:12000});
+  const resumedUrl=source+'/single-reopen.mp4';
+  const [resumed]=await idsFor(resumedUrl);
+  await panel.reload();
+  await panel.getByText('Earlier download: Checking browser status.',{exact:true}).waitFor({timeout:12000});
+  await panel.evaluate(id=>chrome.downloads.cancel(id),resumed);
+  await panel.getByText(/^Earlier download: Download canceled/).waitFor({timeout:12000});
+  assert.deepEqual(await idsFor(resumedUrl),[resumed],'opening the sidebar never replays a request');
+  assert.equal(await retry.isVisible(),false);
+  await panel.getByRole('button',{name:'Dismiss file status',exact:true}).click();
+  await panel.waitForFunction(async()=>!(await chrome.storage.session.get('mfgxDownloadSingleLast')).mfgxDownloadSingleLast);
+  await panel.reload();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
+  assert.equal(await panel.locator('#singleDownloadReceipt').isVisible(),false);
+  console.log('Direct download reopening: existing complete and pending browser IDs were recovered for the source tab, cancellation did not replay, and dismissal persisted.');
   await button('single-stale.mp4').click({timeout:12000});
   await panel.getByText(/single-stale\.mp4: Download started/).waitFor({timeout:12000});
   const staleUrl=source+'/single-stale.mp4';

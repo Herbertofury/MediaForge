@@ -230,6 +230,31 @@ async function startBatch(items, options = {}) {
 }
 
 const DOWNLOAD_BATCH_LAST = 'mfgxDownloadBatchLast';
+const DOWNLOAD_SINGLE_LAST = 'mfgxDownloadSingleLast';
+let singleDownloadGeneration=0,singleDownloadTab=null;
+async function startReportedDownload(record,saveAs,tabId){
+  const area=chrome.storage.session;
+  const generation=++singleDownloadGeneration;
+  singleDownloadTab=tabId;
+  if(area)await area.remove(DOWNLOAD_SINGLE_LAST).catch(()=>{});
+  const result=await startDownload(record,{saveAs});
+  if(area&&generation===singleDownloadGeneration&&Number.isSafeInteger(result.downloadId)){
+    // Keep only a native receipt pointer in volatile extension storage.
+    // Do not retain a URL, file title, destination or automatic retry input.
+    await area.set({[DOWNLOAD_SINGLE_LAST]:{
+      tabId,id:result.downloadId,expectedMedia:!!sourceClassifier?.expectedMedia(originalRecord(record)),
+    }}).catch(()=>{});
+  }
+  return result;
+}
+async function dismissReportedDownload(tabId){
+  if(singleDownloadTab===tabId)singleDownloadGeneration++;
+  const generation=singleDownloadGeneration;
+  const area=chrome.storage.session;
+  if(!area)return;
+  const previous=(await area.get(DOWNLOAD_SINGLE_LAST))[DOWNLOAD_SINGLE_LAST];
+  if(previous?.tabId===tabId&&generation===singleDownloadGeneration)await area.remove(DOWNLOAD_SINGLE_LAST);
+}
 const TRACK_BATCH_LIMIT = 1000;
 const JOURNAL_CHUNK_SIZE = 16;
 const JOURNAL_KEYS = Array.from({length: Math.ceil(TRACK_BATCH_LIMIT / JOURNAL_CHUNK_SIZE)},
@@ -897,7 +922,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       return true;
     }
 
-    if (['mfgx:trackSelectionBatch','mfgx:downloadReceipt','mfgx:dismissDownloadReceipt'].includes(message.type)) {
+    if (['mfgx:trackSelectionBatch','mfgx:downloadReceipt','mfgx:dismissDownloadReceipt','mfgx:dismissSingleDownloadReceipt'].includes(message.type)) {
       if (!isReceiptSender(sender)) {
         sendResponse({ok:false,error:'The download report is available only in the MediaForge sidebar.'});
         return false;
@@ -905,6 +930,7 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
       const action=message.type==='mfgx:trackSelectionBatch'
         ? trackSelectionBatch(message.records,message.skipped,message.pageLocal)
         : message.type==='mfgx:downloadReceipt' ? refreshDownloadReceipt()
+        : message.type==='mfgx:dismissSingleDownloadReceipt' ? dismissReportedDownload(message.tabId)
         : serializeDownloadReceipt(async()=>{await chrome.storage.session?.remove([DOWNLOAD_BATCH_LAST,...JOURNAL_KEYS]);return null;});
       action.then(receipt=>sendResponse({ok:true,receipt}),
         error=>sendResponse({ok:false,error:String(error?.message||error).slice(0,180)}));
@@ -924,7 +950,10 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     }
 
     if (message.type === 'mfgx:download') {
-      startDownload(message.record, { saveAs: message.saveAs }).then((r) => sendResponse({ ok: true, ...r }), (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+      const report=Number.isSafeInteger(message.receiptTabId)&&message.receiptTabId>0&&isReceiptSender(sender);
+      const action=report?startReportedDownload(message.record,message.saveAs,message.receiptTabId):
+        startDownload(message.record,{saveAs:message.saveAs});
+      action.then((r) => sendResponse({ ok: true, ...r }), (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
       return true;
     }
 

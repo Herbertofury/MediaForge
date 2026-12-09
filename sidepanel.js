@@ -532,10 +532,10 @@ if(typeof IntersectionObserver==='function'){
   },{root:null,rootMargin:'900px 0px'});
 }
 
-async function downloadOne(rec, saveAs=Boolean(settings.saveAs)) {
+async function downloadOne(rec, saveAs=Boolean(settings.saveAs),receiptTabId) {
   if(rec?.nonDownloadable) return {ok:false,error:'This item is a streamed/provider page record, not a direct downloadable media file.'};
   if(/^blob:/i.test(rec.url||'')) return sendTab(activeTabId,{type:'mfgx:downloadLocal',record:rec,saveAs},rec.frameId);
-  return sendRuntime({type:'mfgx:download',record:rec,saveAs});
+  return sendRuntime({type:'mfgx:download',record:rec,saveAs,receiptTabId});
 }
 
 const streamReceipt=$('#streamReceipt'), streamStatus=$('#streamStatus'), stopStream=$('#stopStream');
@@ -574,6 +574,7 @@ stopStream?.addEventListener('click',()=>activeStream?.abort());
 const singleReceipt=$('#singleDownloadReceipt'), singleStatus=$('#singleDownloadStatus');
 const retrySingleDownload=$('#retrySingleDownload');
 let latestSingleSave=null,singleRetry=null;
+let openedSingleReceipt=false,recoveredSingleTab=null,shownSingleTab=null,singleViewGeneration=0;
 const directOriginalUrl=rec=>globalThis.MediaForgeX?.bestObservedRecord?.(rec)?.url||rec?.url;
 function offerSingleRetry(value){
   singleRetry=value;
@@ -585,11 +586,38 @@ function sameSingleRetry(plan){
     plan.key===currentPageKey&&plan.page===pageState?.page?.url&&directOriginalUrl(current)===plan.originalUrl;
 }
 $('#dismissSingleDownload')?.addEventListener('click',()=>{
+  singleViewGeneration++;
+  if(shownSingleTab)void sendRuntime({type:'mfgx:dismissSingleDownloadReceipt',tabId:shownSingleTab}).catch(()=>{});
+  shownSingleTab=null;
+  recoveredSingleTab=null;
   latestSingleSave?.abort();
   latestSingleSave=null;
   offerSingleRetry(null);
   singleReceipt.hidden=true;
 });
+async function recoverSingleOnOpen(tabId){
+  const area=chrome.storage.session;
+  if(openedSingleReceipt||!tabId||!area)return;
+  openedSingleReceipt=true;
+  const generation=singleViewGeneration;
+  let row;
+  try {row=(await area.get('mfgxDownloadSingleLast')).mfgxDownloadSingleLast;}
+  catch {return;}
+  if(row?.tabId!==tabId||!Number.isSafeInteger(row.id)||row.id<0||activeTabId!==tabId||
+     latestSingleSave||singleViewGeneration!==generation)return;
+  const watch=new AbortController();
+  latestSingleSave=watch;recoveredSingleTab=shownSingleTab=tabId;
+  const show=text=>{
+    if(latestSingleSave!==watch||watch.signal.aborted||activeTabId!==tabId)return;
+    singleReceipt.hidden=false;
+    singleStatus.textContent='Earlier download: '+text;
+  };
+  show('Checking browser status.');
+  try{
+    await verifyBrowserSave(row.id,{signal:watch.signal,record:{expectedMedia:row.expectedMedia===true}});
+    show('Saved.');
+  }catch(error){show(String(error?.message||error).slice(0,240));}
+}
 retrySingleDownload.addEventListener('click',async event=>{
   if(!event.isTrusted||!singleRetry)return;
   const retry=singleRetry;
@@ -605,6 +633,9 @@ retrySingleDownload.addEventListener('click',async event=>{
     singleStatus.textContent='The source changed. Open the original page and select an available copy.';
 });
 async function downloadAndReport(rec,saveAs=Boolean(settings.saveAs)){
+  singleViewGeneration++;
+  recoveredSingleTab=null;
+  shownSingleTab=activeTabId;
   offerSingleRetry(null);
   latestSingleSave?.abort();
   const watch=new AbortController();
@@ -620,7 +651,7 @@ async function downloadAndReport(rec,saveAs=Boolean(settings.saveAs)){
   show('Requesting download.');
   let result;
   try{
-    result=await downloadOne(rec,saveAs);
+    result=await downloadOne(rec,saveAs,/^https?:/iu.test(origin.originalUrl||'')?origin.tab:undefined);
     if(!result?.ok){show(result?.error||'The browser did not start the download.');return result||{ok:false};}
     if(/^blob:/i.test(rec.url||'')&&!Number.isInteger(result.downloadId)){
       show('Download requested by the page. Check browser Downloads for the result.');
@@ -986,6 +1017,11 @@ async function loadPage() {
   const tab = tabs[0];
   if(gen!==loadGeneration)return;
   activeTabId = tab?.id ?? null;
+  if(recoveredSingleTab!==null&&activeTabId!==recoveredSingleTab){
+    latestSingleSave?.abort();
+    latestSingleSave=null;recoveredSingleTab=shownSingleTab=null;singleReceipt.hidden=true;
+  }
+  void recoverSingleOnOpen(activeTabId);
   activeWindowId = tab?.windowId ?? null;
   const currentUrl=tab?.url||'';
   if (currentUrl!==activePageUrl) $('#metOriginalStatus').textContent='';
