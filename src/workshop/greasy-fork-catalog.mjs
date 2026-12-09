@@ -138,6 +138,39 @@ export async function searchScriptCat(query,fetchFn=fetch){
   return scriptCatRows(await requestJson(scriptCatUrl(query),'search',fetchFn,'ScriptCat'));
 }
 
+const scriptCatHistoryLimit=20;
+export function scriptCatHistoryUrl(id){
+  if(!idOk(id))throw Error('No verified ScriptCat history route for this listing.');
+  return new URL('https://scriptcat.org/api/v2/scripts/'+id+'/versions?page=1&size='+scriptCatHistoryLimit);
+}
+
+export function scriptCatHistoryRows(data,id){
+  scriptCatHistoryUrl(id);
+  const list=data?.data?.list,total=data?.data?.total;
+  if(data?.code!==0||!Array.isArray(list)||list.length>scriptCatHistoryLimit||
+     !Number.isSafeInteger(total)||total<list.length)
+    throw Error('ScriptCat did not return a bounded public version list.');
+  const seen=new Set(),labels=new Map(),rows=[];
+  for(const row of list){
+    if(typeof row?.code==='string'&&row.code.length)
+      throw Error('ScriptCat returned source where only version metadata was expected.');
+    if(!idOk(row?.id)||row.script_id!==id||row.status!==1||![1,2].includes(row.is_pre_release)||
+       !Number.isSafeInteger(row.createtime)||row.createtime<0||row.createtime>253402300799||seen.has(row.id))continue;
+    const label=safeText(row.version,48);
+    if(!label)continue;
+    seen.add(row.id);labels.set(label,(labels.get(label)||0)+1);
+    rows.push({revision:String(row.id),label,date:new Date(row.createtime*1000).toISOString(),
+      channel:row.is_pre_release===1?'Prerelease':'Stable'});
+  }
+  if(list.length&&!rows.length)throw Error('ScriptCat did not return usable public version metadata.');
+  rows.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.revision)-Number(a.revision));
+  return {total,rows:rows.map(row=>({...row,reusedLabel:labels.get(row.label)>1})),
+    historyUrl:'https://scriptcat.org/en/script-show-page/'+id+'/version'};
+}
+
+export async function checkScriptCatHistory(id,fetchFn=fetch){
+  return scriptCatHistoryRows(await requestJson(scriptCatHistoryUrl(id),'history',fetchFn,'ScriptCat'),id);
+}
 export function githubCatalogUrl(query){
   const phrase=typeof query==='string'?query.trim().replace(/\s+/gu,' '):'';
   if(phrase.length<2 || phrase.length>MAX_QUERY || !/^[\p{L}\p{M}\p{N} ._+-]+$/u.test(phrase) ||

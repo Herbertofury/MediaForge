@@ -1551,11 +1551,11 @@ function appendCatalogRows(source,rows){
         item.append(element('p',row.license?provider+' reports repository license: '+row.license:'Repository license not reported.'));
         if(row.archived)item.append(element('p','Repository archived on '+provider+'.'));
       }
-      if(row.slug){
-        const history=element('button','Check revision history');
+      if(row.slug||source==='scriptcat'){
+        const history=element('button',source==='scriptcat'?'Check ScriptCat versions':'Check revision history');
         history.type='button';history.className='button button-quiet';
         history.setAttribute('aria-controls','catalog-history');
-        history.addEventListener('click',()=>checkFromSearch(row,history));
+        history.addEventListener('click',()=>source==='scriptcat'?checkListingHistory(row,history,null,'scriptcat'):checkFromSearch(row,history));
         item.append(history);
       }
       remoteRows.append(item);
@@ -1773,10 +1773,12 @@ document.getElementById('catalog-remote').addEventListener('toggle',event=>{
 });
 window.addEventListener('pagehide',stopHistory);
 
-function checkListingHistory(listing,trigger,follow=null){
+function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
+  const scriptCat=source==='scriptcat';
+  const provider=scriptCat?'ScriptCat':'Greasy Fork';
   resetHistory();historyTrigger=trigger;historyPanel.hidden=false;
   historyTitle.textContent=listing.name+' · revision history';historyTitle.focus();
-  historyStatus.textContent='Checking Greasy Fork for published revisions…';
+  historyStatus.textContent='Checking '+provider+' for published revisions.';
   let worker;
   try {worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});}
   catch {historyStatus.textContent='The history check could not start. Try again.';return;}
@@ -1786,25 +1788,35 @@ function checkListingHistory(listing,trigger,follow=null){
     const restoreFocus=document.activeElement===historyCancel;
     stopHistory();if(restoreFocus)trigger.focus();
     if(reply?.ok!==true||!Array.isArray(reply.history?.rows)){
-      historyStatus.textContent=reply?.message||'Could not read Greasy Fork revision history.';return;
+      historyStatus.textContent=reply?.message||'Could not read '+provider+' revision history.';return;
     }
-    const {rows,total}=reply.history;
+    const {rows,total,historyUrl}=reply.history;
     historyStatus.textContent=rows.length?
-      (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from Greasy Fork. No script files downloaded.':
-      'Greasy Fork returned no published revisions.';
-    addFollowAction(listing,rows[0],follow);
+      (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from '+provider+'. No script files downloaded.':
+      provider+' returned no published revisions.';
+    if(!scriptCat)addFollowAction(listing,rows[0],follow);
+    else if(historyUrl==='https://scriptcat.org/en/script-show-page/'+listing.id+'/version'){
+      const versions=element('a','Review version history on ScriptCat');
+      versions.href=historyUrl;versions.target='_blank';versions.rel='noopener noreferrer';
+      followAction.append(versions);
+    }
     for(const row of rows){
       const item=element('li','');
-      const link=element('a','View revision '+row.revision+' on Greasy Fork');
-      link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
-      item.append(element('strong',row.label),element('p',row.date.slice(0,10)+(row.reusedLabel?' · Version label reused':'')),link);
+      item.append(element('strong',row.label),element('p',row.date.slice(0,10)+(row.reusedLabel?' — Version label reused':'')));
+      if(scriptCat){
+        item.append(element('p',row.channel+' · Revision '+row.revision));
+      }else{
+        const link=element('a','View revision '+row.revision+' on Greasy Fork');
+        link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
+        item.append(link);
+      }
       historyRows.append(item);
     }
   }
   worker.addEventListener('message',event=>finish(event.data),{once:true});
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage({type:'history',id:listing.id,slug:listing.slug});} catch {finish(null);}
+  try {worker.postMessage({type:scriptCat?'scriptcat-history':'history',id:listing.id,slug:listing.slug});} catch {finish(null);}
 }
 
 const followsPanel=document.getElementById('catalog-follows');
