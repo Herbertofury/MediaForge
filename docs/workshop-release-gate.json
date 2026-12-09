@@ -71,6 +71,11 @@
           "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
           "scope": "Packaged Chromium local inspector shows repeated dependencies and ambiguous resource targets by line without executing or fetching. Does not establish cross-script conflicts or compatibility."
+        },
+        {
+          "commit": "b02d9bd8a439adfc3f5abf57d8ffb40eda4ce797",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295051902",
+          "scope": "Packaged Chromium checked the exact local draft against the separate companion's declared support and refused unsupported grants without executing, fetching or installing it. This is a declaration check, not a runtime compatibility, cross-script conflict or safe alternative verdict."
         }
       ]
     },
@@ -133,6 +138,11 @@
           "commit": "3134aa31f323ff9a0f351249e0706cf6a7996c21",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48232737589",
           "scope": "Real Chromium native companion fixture verified all three timing registrations against a page parser and left a same-origin iframe inactive. No cross-browser or GM API parity."
+        },
+        {
+          "commit": "5c1910ce78279dbc0471541038e2e10f597101c9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48294864459",
+          "scope": "Hosted Chromium and separate Windows Chromium and Opera GX companion fixtures verified declared legacy GM_log writes to the local browser console, without a page-global binding, remote traffic or a new permission. This does not qualify other GM APIs, browsers or the main extension as a manager."
         }
       ]
     },
@@ -175,6 +185,11 @@
           "commit": "a0703f5494bbb349a5ea638390abb0331f249c2e",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48265410483",
           "scope": "Hosted packaged Chromium discarded deep results from real top and child routes that changed mid-scan and found the exact sources on a fresh scan. Separate Windows Chromium and Opera GX also passed. This is not complete live-site or output quality acceptance."
+        },
+        {
+          "commit": "5c1910ce78279dbc0471541038e2e10f597101c9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48294864459",
+          "scope": "Packaged Chromium distinguished denied and unavailable direct downloads, did not start a download during refreshed metadata discovery, and saved the exact new-source bytes after an explicit retry. This does not prove a signed-in provider's live availability or whole-host media coverage."
         }
       ]
     },
@@ -224,6 +239,16 @@
           "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
           "scope": "Packaged Chromium local metadata review shows exact dependency declaration lines; draft syntax and saved source fixtures also passed. Live debugging and manager round trips remain unverified."
+        },
+        {
+          "commit": "b02d9bd8a439adfc3f5abf57d8ffb40eda4ce797",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295051902",
+          "scope": "Packaged Chromium reported a browser-refused export inside the editor and an explicit retry saved the exact edited CRLF bytes. Local-only companion preflight passed. Separate Windows Chromium and Opera GX also passed. No live debugger, arbitrary script run or manager integration was tested."
+        },
+        {
+          "commit": "6298beab0e0bda657dc09023aa3ac15c893d1ec7",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295818707",
+          "scope": "Packaged Chromium verified keyboard jumps to exact syntax and hotspot locations in a long Unicode draft, both scroll axes, unchanged source and stale-action removal. Separate Windows Chromium and Opera GX passed. This is static navigation, not runtime profiling or debugging."
         }
       ]
     },
@@ -231,7 +256,13 @@
       "key": "security",
       "acceptance": "Verify permissions, provenance, review, containment, rollback and no hidden collection.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "3703829132a7c93ff8d5c172dc85e6ec51f2a040",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295063174",
+          "scope": "Packaged Chromium and separate Windows Chromium and Opera GX fixtures verified a read-only receipt of actual grants versus manifest declarations, including an unavailable result. The view disclosed no site origins, sent no extension network requests and requested no permissions. This does not certify the rest of the extension's security or provenance."
+        }
+      ]
     },
     {
       "key": "migration",
