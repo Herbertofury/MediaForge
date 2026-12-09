@@ -4,6 +4,7 @@ const fs = require('node:fs/promises');
 const {createServer} = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const {pathToFileURL}=require('node:url');
 const {chromium} = require('playwright');
 
 async function main() {
@@ -14,7 +15,7 @@ async function main() {
   const server = createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
     '<title>Selection fixture</title><link rel="icon" href="data:,"><p id="text">rÃ©sumÃ© <b>&amp;</b> private # tag</p>'+
     '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
-    '<pre id="chapter-two">Final page.\nHeading two.</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
+    '<pre id="chapter-two">Final page.\nHeading two.\n&lt;img src=https://example.invalid/not-loaded&gt;&lt;script&gt;never()&lt;/script&gt;</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
     '<p id="long">'+ 'x'.repeat(600) +'</p><div id="editable" contenteditable>Do not move draft text</div>'+
     '<input id="password" type="password" value="fixture-password">'+
     (req.url.startsWith('/article')?"<article><h1>The heading</h1><p>Intro <a href=\"https://example.invalid/not-contacted\">link</a>.</p><nav><p>Private navigation</p></nav><fieldset contenteditable><p>Draft editor secret</p></fieldset><div style=\"display:none\"><p>Hidden private text</p></div><section style=\"opacity:0\"><p>Transparent secret</p></section><p>First line<br>Second line.</p><pre>line one\n  line two</pre><aside><p>Advertisement</p></aside></article>":'')+
@@ -129,7 +130,33 @@ async function main() {
     const [chaptersFile]=await Promise.all([workshop.waitForEvent('download'),downloadChapters.click()]);
     assert.equal(chaptersFile.suggestedFilename(),'mediaforge-chapters.txt');
     assert.equal(await fs.readFile(await chaptersFile.path(),'utf8'),
-      '1. Second chapter\n\nFinal page.\nHeading two.\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
+      '1. Second chapter\n\nFinal page.\nHeading two.\n<img src=https://example.invalid/not-loaded><script>never()</script>\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
+
+    const downloadReader=chapters.getByRole('button',{name:'Download offline reader'});
+    const [readerFile]=await Promise.all([workshop.waitForEvent('download'),downloadReader.click()]);
+    assert.equal(readerFile.suggestedFilename(),'mediaforge-chapters.html');
+    const savedReader=path.join(profile,'chapter-reader-fixture.html');
+    await readerFile.saveAs(savedReader);
+    const reader=await context.newPage(), readerRequests=[];
+    reader.on('request',req=>{if(/^https?:/i.test(req.url()))readerRequests.push(req.url());});
+    await reader.goto(pathToFileURL(savedReader).href);
+    await reader.getByRole('heading',{name:'Chapter collection'}).waitFor();
+    assert.deepEqual(await reader.locator('article h2').allTextContents(),['Second chapter','First chapter']);
+    assert.deepEqual(await reader.locator('article pre').allTextContents(),[
+      'Final page.\nHeading two.\n<img src=https://example.invalid/not-loaded><script>never()</script>',
+      'Opening line & moon.\n\nSecond paragraph.'
+    ]);
+    assert.equal(await reader.locator('img,script,iframe,form').count(),0);
+    assert.ok((await reader.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).includes("default-src 'none'"));
+    await reader.getByRole('navigation',{name:'Contents'}).getByRole('link',{name:'First chapter'}).focus();
+    await reader.keyboard.press('Enter');
+    await reader.waitForURL(url=>url.hash==='#chapter-2');
+    await reader.locator('article').nth(1).getByRole('link',{name:'Back to contents'}).click();
+    await reader.waitForURL(url=>url.hash==='#contents');
+    assert.equal(await reader.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    assert.deepEqual(readerRequests,[],'opening an offline reader must not fetch anything');
+    await reader.close();
+    console.log('Workshop offline reader: verified saved file, exact reviewed text, ordered internal keyboard links, and no executable content or network.');
     await chapters.getByRole('button',{name:'Remove chapter 2',exact:true}).click();
     await chapters.getByText('Chapter removed from this draft.',{exact:true}).waitFor();
     assert.equal(await chapters.locator('ol li').count(),1);
