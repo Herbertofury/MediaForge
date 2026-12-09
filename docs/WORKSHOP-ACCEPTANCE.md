@@ -152,3 +152,18 @@ fingerprint suffix; the full SHA-256 is rechecked in the worker before
 comparing the original bytes. A removed or changed stored copy produces
 no diff. Choosing a saved revision does not overwrite the already selected
 file or modify the library. Switch back to the file option to reuse it.
+
+## Make a local edit without touching the original
+
+Open **Edit a local script copy**, choose a complete UTF-8 file up to 256
+KiB, then modify the draft in the text area. Opening another file is
+refused while the draft has edits. **Download edited copy** writes a new
+file, and **Save inactive copy** first checks the userscript metadata and
+saves a separate hash-addressed library copy. Neither runs code or installs
+a script.
+
+An untouched export with **Preserve original** keeps the exact input bytes.
+Edited files with uniform line endings keep that existing format and any
+UTF-8 BOM. Edited files with mixed line endings require an explicit format
+choice. Drafts do not autosave, and this plain-text editor does not check
+JavaScript syntax or prove compatibility.

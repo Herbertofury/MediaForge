@@ -1,3 +1,4 @@
+import {openSourceDraft,exportSourceDraft,DRAFT_LIMIT} from './src/workshop/source-editor.mjs';
 import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
@@ -1369,4 +1370,63 @@ sourceDiffForm.addEventListener('submit',event=>{
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
   try {worker.postMessage({before,after});} catch {finish(null);}
+});
+
+const editorFile=document.getElementById('source-editor-file');
+const editorPanel=document.getElementById('source-editor-draft');
+const editorText=document.getElementById('source-editor-text');
+const editorEndings=document.getElementById('source-editor-endings');
+const editorStatus=document.getElementById('source-editor-status');
+const editorSave=document.getElementById('source-editor-save');
+const editorDiscard=document.getElementById('source-editor-discard');
+let sourceDraft, editorGeneration=0;
+function hasDraftEdits(){
+  return sourceDraft&&(editorText.value!==sourceDraft.normalized||editorEndings.value!=='preserve');
+}
+editorFile.addEventListener('change',async()=>{
+  const selected=editorFile.files[0];
+  if(!selected)return;
+  if(hasDraftEdits()){editorFile.value='';editorStatus.textContent='The edited draft is still open. Save or discard it before opening another file.';return;}
+  const generation=++editorGeneration;
+  if(!selected.size||selected.size>DRAFT_LIMIT){editorStatus.textContent='Choose a UTF-8 file between 1 byte and 256 KiB.';return;}
+  editorStatus.textContent='Reading the selected file locally.';
+  try {
+    const draft=openSourceDraft(await selected.arrayBuffer());
+    if(generation!==editorGeneration||hasDraftEdits())return;
+    sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+    editorPanel.hidden=false;
+    editorStatus.textContent=draft.endings==='mixed'?'This file uses mixed line endings. An edited export requires a choice; an unchanged export keeps the exact original bytes.':'Draft opened locally. The original is unchanged.';
+    editorText.focus();
+  } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
+});
+editorDiscard.addEventListener('click',()=>{
+  ++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
+});
+document.getElementById('source-editor-download').addEventListener('click',()=>{
+  if(!sourceDraft)return;
+  try {
+    const bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);
+    downloadLocalChapters(bytes,'application/octet-stream','mediaforge-script-draft.user.js');
+    editorStatus.textContent='New file download requested. The original is unchanged.';
+  } catch(error){editorStatus.textContent=error.message;}
+});
+editorSave.addEventListener('click',async()=>{
+  if(!sourceDraft)return;
+  editorSave.disabled=editorDiscard.disabled=editorFile.disabled=true;
+  const generation=editorGeneration;
+  try {
+    const bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);
+    const snapshot=await previewLibraryFile(new Blob([bytes]));
+    if(generation!==editorGeneration)return;
+    const result=await saveLocalCopy(snapshot);
+    if(generation!==editorGeneration)return;
+    editorStatus.textContent={
+      saved:'Saved a separate inactive copy. Nothing was installed or run.',
+      duplicate:'This exact inactive copy already exists. Nothing was overwritten.',
+      full:'The inactive library is full. Download a copy or remove an unused one first.'
+    }[result]||'The inactive copy could not be saved.';
+    if(result==='saved'&&document.getElementById('local-library').open)void renderLocalCopies();
+  } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
+  finally {editorSave.disabled=editorDiscard.disabled=editorFile.disabled=false;}
 });

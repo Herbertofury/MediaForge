@@ -238,6 +238,31 @@
       </details>
     </details>
 
+
+    <details class="pane rules compare" id="source-editor">
+      <summary>Edit a local script copy</summary>
+      <p class="hint">Edit in this tab without running scripts. Exports are new files; the original is never replaced.</p>
+      <label for="source-editor-file">Script file to edit</label>
+      <input id="source-editor-file" type="file" accept=".js,.mjs,.txt">
+      <div id="source-editor-draft" hidden>
+        <label for="source-editor-text">Draft source text</label>
+        <textarea id="source-editor-text" rows="15" maxlength="262144" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+        <label for="source-editor-endings">Output line endings</label>
+        <select id="source-editor-endings">
+          <option value="preserve">Preserve original</option>
+          <option value="lf">LF (Unix)</option>
+          <option value="crlf">CRLF (Windows)</option>
+          <option value="cr">CR</option>
+        </select>
+        <div class="inspect-actions">
+          <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
+          <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>
+          <button class="button button-quiet" type="button" id="source-editor-discard">Discard draft</button>
+        </div>
+      </div>
+      <p class="inspection-state" id="source-editor-status" role="status"></p>
+    </details>
+
     <details class="pane rules compare" id="source-diff">
       <summary>Compare two local script files</summary>
       <p class="hint">See exact line changes in a worker. Nothing is saved, run, or sent.</p>
