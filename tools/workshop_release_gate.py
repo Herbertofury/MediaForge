@@ -29,9 +29,10 @@ def evaluate(policy, version, *, public=False):
             raise ValueError("Invalid Workshop release requirement")
         if row["status"] != "verified":
             pending.append(row["key"])
-            continue
         evidence = row["evidence"]
-        if not isinstance(evidence, list) or not evidence:
+        if not isinstance(evidence, list):
+            raise ValueError(f"Invalid receipt list: {row['key']}")
+        if row["status"] == "verified" and not evidence:
             raise ValueError(f"No reviewed acceptance receipt: {row['key']}")
         for item in evidence:
             if not re.fullmatch(r"[a-f0-9]{40}", item["commit"], re.ASCII) or not re.fullmatch(
@@ -49,6 +50,7 @@ def evaluate(policy, version, *, public=False):
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--public", action="store_true", help="Require the Workshop release gate to be satisfied")
+    args.add_argument("--report", action="store_true", help="List open requirements and their scoped candidate receipts")
     parsed = args.parse_args()
     root = Path(__file__).resolve().parent.parent
     policy = json.loads((root / "docs/workshop-release-gate.json").read_text(encoding="utf-8"))
@@ -58,6 +60,14 @@ def main():
     except (ValueError, KeyError, TypeError) as exc:
         args.exit(1, f"{exc}\n")
     print(f"Workshop release gate: {policy['state']}; {pending} acceptance rows open.")
+    if parsed.report:
+        for row in policy["requirements"]:
+            if row["status"] == "verified":
+                continue
+            print(f"{row['key']} [{row['status']}]: {row['acceptance']}")
+            for receipt in row["evidence"]:
+                print(f"  Partial: {receipt['scope']} ({receipt['commit']}, {receipt['run']})")
+
 
 
 if __name__ == "__main__":

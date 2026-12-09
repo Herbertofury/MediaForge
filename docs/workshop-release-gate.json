@@ -32,13 +32,25 @@
       "key": "health",
       "acceptance": "Verify script compatibility, health, conflict and alternative evidence without guessing.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
+          "scope": "Packaged Chromium local inspector shows repeated dependencies and ambiguous resource targets by line without executing or fetching. Does not establish cross-script conflicts or compatibility."
+        }
+      ]
     },
     {
       "key": "governor",
       "acceptance": "Prove scheduling, attribution, budgets, isolation, recovery, DOM limits and visible controls.",
       "status": "candidate",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
+          "scope": "Packaged Chromium gallery fixture bounded initial requests to six, left retired thumbnails idle, and loaded all 24 previews after completion. No arbitrary script scheduling or isolation verdict."
+        }
+      ]
     },
     {
       "key": "acceleration",
@@ -62,7 +74,13 @@
       "key": "media",
       "acceptance": "Retain all existing media functions and measure original quality and transparent failure paths.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
+          "scope": "Packaged Chromium gallery refresh kept the action, focus and updated metadata; the selected original remained byte-exact. Settings changes did not force discovery. Does not establish all media features or live site coverage."
+        }
+      ]
     },
     {
       "key": "interface",
@@ -74,7 +92,13 @@
       "key": "studio",
       "acceptance": "Prove local editing, debugging, diagnostics, preview and compatibility tools.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
+          "scope": "Packaged Chromium local metadata review shows exact dependency declaration lines; draft syntax and saved source fixtures also passed. Live debugging and manager round trips remain unverified."
+        }
+      ]
     },
     {
       "key": "security",
