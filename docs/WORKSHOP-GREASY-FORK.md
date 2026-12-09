@@ -63,3 +63,16 @@ MFGX_SCRIPTCAT_LIVE=1. Results carry provider attribution and an explicit
 listing link, not an install link. Workshop does not assume cross-provider
 identity from matching names; revision checks and local follows are still
 Greasy Fork-specific. No executable content or listing assets are fetched.
+
+
+## GitHub repository discovery
+
+Choose **GitHub repositories** to search public repositories tagged
+userscript. An explicit search sends one anonymous query to the
+[GitHub repository search API](https://docs.github.com/en/rest/search/search#search-repositories),
+with a 12-result limit. Results link to repository pages, not installer or
+source-file URLs. Any license shown is GitHub's repository-level metadata,
+not a claim about all scripts or resources in that repository. Missing
+licenses stay unknown. Searches are not shared with other providers.
+Repository discovery does not browse gists, enumerate scripts inside a
+repository, or claim equivalence between a repository and a script listing.

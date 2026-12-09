@@ -99,3 +99,35 @@ test('ScriptCat search only accepts separately sourced catalog metadata',async()
     return new Response(JSON.stringify(payload),{headers:{'content-type':'application/json'}});
   }),expected);
 });
+
+
+test('GitHub discovery limits query syntax and links to exact public userscript repositories',async()=>{
+  const {githubCatalogUrl,githubCatalogRows}=await core;
+  const url=githubCatalogUrl('  Media   tools  ');
+  assert.equal(url.origin,'https://api.github.com');
+  assert.equal(url.pathname,'/search/repositories');
+  assert.deepEqual([...url.searchParams],[['q','"Media tools" topic:userscript in:name,description is:public'],['per_page','12']]);
+  assert.throws(()=>githubCatalogUrl('repo:sample/developer'),/without search qualifiers/);
+  assert.throws(()=>githubCatalogUrl('x" OR "all'),/without search qualifiers/);
+  const good={id:42,owner:{login:'example'},full_name:'example/Tools',html_url:'https://github.com/example/Tools',
+    private:false,visibility:'public',topics:['userscript'],license:{spdx_id:'MIT'},description:'Catalog '+String.fromCodePoint(0x202e),archived:true};
+  assert.deepEqual(githubCatalogRows({items:[
+    {...good,private:true,id:1},{...good,visibility:'internal',id:2},{...good,html_url:'https://example.invalid/tools',id:3},
+    {...good,topics:[],id:4},good,{...good,id:50},{...good,owner:{login:'elsewhere'},id:75},
+  ]}),[{id:42,name:'example/Tools',url:good.html_url,description:'Catalog',version:'',authors:[],license:'MIT',archived:true}]);
+  assert.throws(()=>githubCatalogRows({items:[],incomplete_results:true}),/could not finish/);
+  assert.equal(githubCatalogRows({items:[{...good,license:{spdx_id:'NOASSERTION'}}]})[0].license,undefined);
+});
+test('GitHub catalog sends one anonymous request and reports rate limits without retrying',async()=>{
+  const {searchGithubCatalog}=await core;
+  let count=0;
+  await assert.rejects(searchGithubCatalog('userscripts',async (url,options)=>{
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    assert.equal(options.headers.Accept,'application/vnd.github+json');
+    count++;
+    return new Response('',{status:403,headers:{'x-ratelimit-remaining':'0'}});
+  }),/limiting searches/);
+  assert.equal(count,1);
+});

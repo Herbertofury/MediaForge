@@ -73,8 +73,9 @@ async function requestJson(url,operation,fetchFn,provider='Greasy Fork'){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),8500);
   try {
-    const response=await fetchFn(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
-    if(response.status===429)throw Error(operation==='search'?provider+' is limiting searches. Try again later.':provider+' is limiting history requests. Try again later.');
+    const response=await fetchFn(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:provider==='GitHub'?'application/vnd.github+json':'application/json'},signal:controller.signal});
+    if(response.status===429||(provider==='GitHub'&&response.status===403&&
+      (response.headers.get('x-ratelimit-remaining')==='0'||response.headers.has('retry-after'))))throw Error(operation==='search'?provider+' is limiting searches. Try again later.':provider+' is limiting history requests. Try again later.');
     if(!response.ok)throw Error(provider+' did not allow or complete this request.');
     if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')||'') || !response.body)
       throw Error(provider+' did not return JSON.');
@@ -135,4 +136,45 @@ export function scriptCatRows(data){
 
 export async function searchScriptCat(query,fetchFn=fetch){
   return scriptCatRows(await requestJson(scriptCatUrl(query),'search',fetchFn,'ScriptCat'));
+}
+
+export function githubCatalogUrl(query){
+  const phrase=typeof query==='string'?query.trim().replace(/\s+/gu,' '):'';
+  if(phrase.length<2 || phrase.length>MAX_QUERY || !/^[\p{L}\p{M}\p{N} ._+-]+$/u.test(phrase) ||
+     !/[\p{L}\p{N}]/u.test(phrase)){
+    throw Error('For GitHub, enter 2 to 80 plain search characters without search qualifiers.');
+  }
+  const url=new URL('https://api.github.com/search/repositories');
+  url.searchParams.set('q','"'+phrase+'" topic:userscript in:name,description is:public');
+  url.searchParams.set('per_page',String(visibleLimit));
+  return url;
+}
+
+export function githubCatalogRows(data){
+  if(data?.incomplete_results===true)throw Error('GitHub could not finish this search. Try fewer words.');
+  const source=data?.items;
+  if(!Array.isArray(source))throw Error('GitHub did not return a public repository list.');
+  const found=[],seenIds=new Set(),seenNames=new Set();
+  for(const row of source){
+    if(!idOk(row?.id)||row.private!==false||row.visibility!=='public'||
+       !Array.isArray(row.topics)||!row.topics.includes('userscript'))continue;
+    const full=row.full_name, owner=row.owner?.login;
+    if(typeof full!=='string' || !/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/u.test(full) ||
+       typeof owner!=='string'||!full.startsWith(owner+'/') || /\/\.{1,2}$/u.test(full))continue;
+    const link='https://github.com/'+full;
+    if(row.html_url!==link || seenIds.has(row.id) || seenNames.has(full.toLowerCase()))continue;
+    seenIds.add(row.id);seenNames.add(full.toLowerCase());
+    const spdx=row.license?.spdx_id;
+    const license=typeof spdx==='string'&&/^[A-Za-z0-9][A-Za-z0-9.+-]{0,79}$/u.test(spdx)&&
+      !['NOASSERTION','OTHER','NONE'].includes(spdx)?spdx:null;
+    found.push({id:row.id,name:full,description:safeText(row.description,320),version:'',authors:[],url:link,
+      ...(license?{license}:{}),...(row.archived===true?{archived:true}:{})});
+    if(found.length===visibleLimit)break;
+  }
+  if(source.length&&!found.length)throw Error('GitHub did not return a usable public userscript repository.');
+  return found;
+}
+
+export async function searchGithubCatalog(query,fetchFn=fetch){
+  return githubCatalogRows(await requestJson(githubCatalogUrl(query),'search',fetchFn,'GitHub'));
 }
