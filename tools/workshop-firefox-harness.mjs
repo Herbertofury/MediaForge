@@ -157,6 +157,47 @@ async function verify() {
       selectiveManagerRestore=true;
     }
   }
+  if(FULL_LIBRARY&&phase==='install'){
+    const originalIds=[id];
+    for(let i=1;i<120;i++){
+      const header='// ==UserScript==\r\n// @name Firefox library copy '+i+'\r\n// ==/UserScript==\r\n// ';
+      const candidate=await library.previewLibraryFile(new Blob([header+'A'.repeat(40960-header.length)]));
+      if(await library.saveLocalCopy(candidate)!=='saved')throw Error('Could not seed full library fixture');
+      originalIds.push(candidate.entry.id);
+    }
+    const full=await library.exportInactiveBackup();
+    const manifest=JSON.parse(full);
+    if(manifest.version!==2||manifest.files.length!==120||full.length<=4*1024*1024)
+      throw Error('Firefox did not export a complete version 2 backup');
+    const chooseFull=json=>{
+      const transfer=new frame.contentWindow.DataTransfer();
+      transfer.items.add(new frame.contentWindow.File([json],'complete-library.json',{type:'application/json'}));
+      backupInput.files=transfer.files;
+      backupInput.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+    };
+    const count=doc.getElementById('backup-expected-count');
+    count.value='';
+    count.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+    for(const key of originalIds.slice(1))await library.removeLocalCopy(key);
+    manifest.files.at(-1).sha256='0'.repeat(64);
+    await acceptText('A backup file does not match its fingerprint.',()=>chooseFull(JSON.stringify(manifest)));
+    if(!backupRestore.disabled||(await library.listLocalCopies()).length!==1)
+      throw Error('Corrupt full backup changed the earlier Firefox draft');
+    await acceptText('120 verified inactive copies.',()=>chooseFull(full));
+    if(backupRestore.disabled||(await library.listLocalCopies()).length!==1)
+      throw Error('Reviewing full backup changed the earlier Firefox draft');
+    await acceptText('119 restored inactive; 1 already saved.',()=>doc.getElementById('backup-form').requestSubmit());
+    const entries=await library.listLocalCopies();
+    if(entries.length!==120)throw Error('Missing restored Firefox library copies');
+    for(const key of originalIds){
+      const restored=await library.readLocalCopy(key);
+      const hash=restored&&[...new Uint8Array(await crypto.subtle.digest('SHA-256',restored))]
+        .map(byte=>byte.toString(16).padStart(2,'0')).join('');
+      if(hash!==key)throw Error('Restored original bytes changed in Firefox');
+      if(key!==id)await library.removeLocalCopy(key);
+    }
+    if(frame.contentWindow.workshopBackupExecuted)throw Error('A restored file ran');
+  }
   const start=RECEIPT+'/fixture-start', next=RECEIPT+'/fixture-next';
   const statusNext=doc.getElementById('chapter-next-status');
   const until=async (check)=>{
@@ -239,6 +280,7 @@ async function verify() {
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
   return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
+    ...(FULL_LIBRARY&&phase==='install'?{fullLibrary:true}:{}),
     ...(selectiveManagerRestore?{selectiveManagerRestore:true}:{}),
     ...(chapterProject?{chapterProject:true}:{}),...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
 }

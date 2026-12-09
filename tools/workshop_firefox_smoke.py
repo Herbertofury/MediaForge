@@ -47,7 +47,7 @@ def greasemonkey_fixture():
     return {'archive':base64.b64encode(buffer.getvalue()).decode('ascii'),'expected':expected}
 
 
-def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None, manager_zip=None):
+def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None, manager_zip=None, full_library=False):
     chromium = bool(re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Chromium\.zip', chromium_zip.name))
     gecko = bool(re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Firefox\.xpi', chromium_zip.name))
     if not chromium and not gecko:
@@ -89,7 +89,7 @@ browser.runtime.onInstalled.addListener(async event=>{
 '''.replace('RECEIPT',json.dumps(receipt)))
             out.writestr('firefox-smoke.html', '<!doctype html><html><body><script type="module" src="firefox-smoke-run.mjs"></script></body></html>')
             harness = Path(__file__).with_name('workshop-firefox-harness.mjs').read_text(encoding='utf-8')
-            out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\nconst MANAGER_ZIP='+json.dumps(manager_zip)+';\n'+harness)
+            out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\nconst MANAGER_ZIP='+json.dumps(manager_zip)+';\nconst FULL_LIBRARY='+json.dumps(full_library)+';\n'+harness)
             download = Path(__file__).with_name('workshop-firefox-download-probe.mjs').read_text(encoding='utf-8')
             out.writestr('firefox-smoke-download.mjs','const RECEIPT='+json.dumps(receipt)+';\n'+download)
 
@@ -147,7 +147,7 @@ def qualify(args):
 
     with HTTPServer(('127.0.0.1', 0), Receipt) as receipt_server:
         manager = greasemonkey_fixture() if args.verify_greasemonkey else None
-        temporary_xpi(args.chromium_zip, xpi, f'http://127.0.0.1:{receipt_server.server_port}'+token, manager_zip=manager)
+        temporary_xpi(args.chromium_zip, xpi, f'http://127.0.0.1:{receipt_server.server_port}'+token, manager_zip=manager, full_library=args.verify_full_library)
         upgrade = None
         with ZipFile(xpi) as initial:
             version = json.loads(initial.read('manifest.json'))['version']
@@ -213,7 +213,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             def install(candidate, version, reason, previous):
                 offset=len(replies)
                 assert webdriver(base,'POST',session+'/moz/addon/install',{'path':str(candidate),'temporary':True}) == ADDON
-                for _ in range(160):
+                for _ in range(400 if args.verify_full_library else 160):
                     rows=replies[offset:]
                     if len(rows)>=3 or any(not result['verified'] for result in rows):
                         break
@@ -222,6 +222,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 expected = {'verified':True,'settings':True,'catalog':7,'presetRows':3,
                     'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,
                     'offlineReader':True,'managerZip':args.verify_greasemonkey,'textReflow':[320,1120]}
+                if args.verify_full_library and reason=='install':
+                    expected['fullLibrary']=True
                 with ZipFile(candidate) as packaged:
                     if args.verify_greasemonkey and b'id="backup-restore-choices"' in packaged.read('workshop.html'):
                         expected['selectiveManagerRestore']=True
@@ -235,6 +237,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                         expected['offlineEpub']=True
                 assert expected in rows,rows
                 print('Firefox Workshop: 200% text reflow at 320 and 1120 pixels verified during '+reason+'.')
+                if 'fullLibrary' in expected:
+                    print('Firefox full library: corrupt tail wrote nothing; valid backup restored 119 originals and retained the earlier draft. All 120 digests matched.')
                 if 'selectiveManagerRestore' in expected:
                     print('Firefox selective restore: exact chosen original, whole archive count, and retained earlier draft during '+reason+'.')
                 if 'savedListings' in expected:
@@ -329,6 +333,7 @@ if __name__ == '__main__':
         parser.add_argument(name,type=lambda value:Path(value).resolve())
     parser.add_argument('--verify-upgrade',action='store_true')
     parser.add_argument('--verify-greasemonkey',action='store_true')
+    parser.add_argument('--verify-full-library',action='store_true')
     args = parser.parse_args()
     args.output.mkdir()
     qualify(args)

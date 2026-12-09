@@ -98,3 +98,12 @@ This passed on Firefox 162.0 on both a temporary install and same-ID update
 of the held candidate derived from `b5670d6`. It does not qualify a current
 Greasemonkey export UI, native userscript execution, or a signed Firefox
 package.
+
+Pass `--verify-full-library` against a candidate with version 2 native
+backup support. The disposable Firefox profile fills the entire 120-copy
+inactive library, exports a local backup larger than 4 MiB, and refuses a
+corrupt final fingerprint without writing any drafts. A valid preview is
+also read-only until confirmation. Restore must add 119 copies, retain the
+earlier draft, and reproduce all 120 SHA-256 fingerprints. This mode tests
+the version 2 export function and the real restore form, not browser store
+signing, active script execution, or the 256 KiB per-entry size limit.
