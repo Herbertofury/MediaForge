@@ -179,9 +179,10 @@ enters the existing near-viewport region. Browser-native lazy loading
 remains a fallback. The original file access, actions, selection and
 download bytes are unchanged.
 
-In the controlled packaged Chromium fixture, the previous build issued
-24 initial held preview requests; the candidate issued 6. All 24 previews
-could still load, and filtering did not start retired queued previews. The
+In six interleaved Windows Chromium pairs, the previous build issued
+12 to 24 initial held preview requests; the candidate issued 6 every time.
+All 24 previews could still load, and filtering did not start retired
+queued previews. The
 same gallery regression verified preserved keyboard focus and exact file
 bytes. Reproduce with tools/gallery-thumbnail-queue-browser.cjs and a
 packaged extension. This measures extension-gallery pressure, not website
