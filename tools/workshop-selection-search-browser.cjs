@@ -16,8 +16,10 @@ async function main() {
   const previews=[];
   let visibleResources=0,privateResources=0;
   const secondOrigin=createServer((req,res)=>{
-    if(new URL(req.url,'http://127.0.0.1').pathname==='/alternate-sample-page')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
+    const requestPath=new URL(req.url,'http://127.0.0.1').pathname;
+    if(requestPath==='/alternate-sample-page')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
       .end('<title>Other source origin</title><link rel="icon" href="data:,"><p>Do not sample this origin</p>');
+    if(requestPath!=='/sensitive-cross-resource')return res.writeHead(404).end();
     privateResources++;
     res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store'}).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
   });
