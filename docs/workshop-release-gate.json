@@ -311,12 +311,22 @@
     {
       "key": "benchmarks",
       "acceptance": "Run equivalent and repeated workload benchmarks on supported shipped browsers.",
-      "status": "candidate",
+      "status": "verified",
       "evidence": [
         {
           "commit": "0ada7e7f2b2938505dcaae10f2faea4c0ad105cd",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48250309555",
           "scope": "Twelve locally repeated Windows runs per lane in Chromium and Opera GX matched the same 600 records and original text in the native fixture and official Violentmonkey 2.50.0. Native reached the result sooner but DOM work was not faster. Hosted CI tested packaged regressions, not the external vendor comparison. No field INP, broad performance superiority or shipped-browser claim."
+        },
+        {
+          "commit": "b16a7389fb4faf40245a9c88a84bc22f32d6f1fa",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48308588986",
+          "scope": "The published v0.5.71 ZIPs matched GitHub digests and all 46 extracted runtime files per target. Windows Chromium and Opera GX ran the same bare, published and held workloads, 12 balanced rounds per lane, with the 720 exact and ordered results, real keyboard input and the original page request preserved. The same shipped browser targets also verified exact discovery and persistent selection in the 20,000-item gallery. Hosted CI verified the packaged fixture and default two-lane comparison; the optional three-lane measurements are documented manual results, not field INP or general site acceleration."
+        },
+        {
+          "commit": "822dc7c5b1556b81ab827fbc29473c729bf88164",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48310113906",
+          "scope": "The same published archives and candidate b5670d6 were compared on Windows Chromium and Opera GX at normal speed and a 4x simulated renderer slowdown, 12 observations per lane. Both comparisons preserved 720 ordered results, trusted input and the original page request. Exact local timings and limitations are published in PERFORMANCE.md; CI verified the default run, not emulated CPU. Some candidate tails rose, timer windows differed, and this does not verify actual low-end devices, a universal speedup, or the other Performance and Acceleration requirements."
         }
       ]
     },
