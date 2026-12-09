@@ -204,8 +204,8 @@ function decodeOriginal(encoded){
   }catch {throw Error('Backup contains invalid file data.');}
 }
 async function reviewTampermonkey(data) {
-  if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_BACKUP_COPIES)
-    throw Error('Choose a Tampermonkey File export version 1 with 1 to 12 originals.');
+  if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_COPIES)
+    throw Error('Choose a Tampermonkey File export version 1 with 1 to '+MAX_COPIES+' originals.');
   return reviewManagerOriginals(data.scripts.map(record=>decodeOriginal(record?.source)),'tampermonkey');
 }
 async function reviewManagerOriginals(originals,source) {
@@ -230,7 +230,7 @@ export async function previewInactiveBackup(file) {
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
   if(!large&&bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
     const {managerZipOriginals}=await import('./manager-backup-zip.mjs');
-    const {originals,source}=await managerZipOriginals(bytes,MAX_BACKUP_COPIES,parseBackupJSON,inspectLibrarySource);
+    const {originals,source}=await managerZipOriginals(bytes,MAX_COPIES,parseBackupJSON,inspectLibrarySource);
     return reviewManagerOriginals(originals,source);
   }
   const data=parseBackupJSON(bytes);

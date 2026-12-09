@@ -1,7 +1,9 @@
 import '../zip-core.js';
 
 const ZIP_LIMIT=4*1024*1024, ENTRY_LIMIT=256*1024, TOTAL_LIMIT=6*1024*1024;
-const MAX_ENTRIES=48;
+// A full-size local library exported with per-script directory, metadata,
+// storage, and original needs 480 entries. Byte and inflation caps stay fixed.
+const MAX_ENTRIES=512;
 const refuse=()=>Error('Unsupported ZIP layout. Use the local backup converter for this archive.');
 function parseZipEntries(buffer){
   if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<22||buffer.byteLength>ZIP_LIMIT)
@@ -94,8 +96,18 @@ async function readOriginal(bytes,{start,stop,plain,checksum,method}){
 }
 
 async function greasemonkeyZipOriginals(bytes,entries,dirs,maxCopies,parseManifest,inspectSource){
-  if(!dirs.size||dirs.size>maxCopies||[...entries].some(([name])=>!name.includes('/')||!dirs.has(name.split('/')[0])))
-    throw refuse();
+  if(!dirs.size||dirs.size>maxCopies)throw refuse();
+  const primaryCandidates=new Map();
+  for(const name of entries.keys()){
+    const split=name.indexOf('/');
+    if(split<=0)throw refuse();
+    const folder=name.slice(0,split);
+    if(!dirs.has(folder))throw refuse();
+    if(!name.endsWith('.user.js'))continue;
+    const matches=primaryCandidates.get(folder);
+    if(matches)matches.push(name);
+    else primaryCandidates.set(folder,[name]);
+  }
   const originals=[];
   for(const folder of dirs){
     const prefix=folder+'/';
@@ -104,7 +116,7 @@ async function greasemonkeyZipOriginals(bytes,entries,dirs,maxCopies,parseManife
     const details=parseManifest(await readOriginal(bytes,marker));
     if(!details||Array.isArray(details)||typeof details.enabled!=='boolean')
       throw Error('Invalid Greasemonkey script details.');
-    const candidates=[...entries.keys()].filter(name=>name.startsWith(prefix)&&name.endsWith('.user.js'));
+    const candidates=primaryCandidates.get(folder)??[];
     const linked=details.downloadUrl!==null;
     let path;
     if(linked){

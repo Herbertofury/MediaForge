@@ -72,6 +72,51 @@ const {chromium}=require('playwright');
     await restore.click();
     await page.getByText('120 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).map(x=>x.id).sort()),ids);
+    if(process.env.MFGX_FULL_MANAGER==='1'){
+      const {buildStoredZip}=require('../src/zip-core.js');
+      const originals=Array.from({length:120},(_,i)=>{
+        const name='Manager source '+String(i).padStart(3,'0');
+        const bytes=Buffer.from('// ==UserScript==\r\n// @name '+name+'\r\n// ==/UserScript==\r\nwindow.managerBackupExecuted=true;\r\n');
+        return {name,bytes,id:digest(bytes)};
+      });
+      const manifest=Object.fromEntries(originals.map(({name},i)=>[name,{position:120-i,config:{enabled:1}}]));
+      const files=originals.map(({name,bytes})=>({name:name+'.user.js',data:bytes}));
+      files.push({name:'violentmonkey',data:Buffer.from(JSON.stringify({scripts:manifest,values:{unsafe:'ignored'}}))});
+      const zip=Buffer.from(await buildStoredZip(files).arrayBuffer());
+      const makeJson=rows=>Buffer.from(JSON.stringify({version:'1',scripts:rows.map(({bytes})=>({source:bytes.toString('base64'),enabled:true}))}));
+      const clearLibrary=()=>page.evaluate(async()=>{
+        const lib=await import('/src/workshop/local-library.mjs');
+        for(const copy of await lib.listLocalCopies())await lib.removeLocalCopy(copy.id);
+      });
+      await clearLibrary();
+      await picker.setInputFiles({name:'over-capacity.json',mimeType:'application/json',buffer:makeJson([...originals,originals[0]])});
+      await page.getByText('Choose a Tampermonkey File export version 1 with 1 to 120 originals.',{exact:true}).waitFor();
+      assert.equal(await restore.isEnabled(),false);
+      for(const [name,buffer,marker] of [
+        ['manager.zip',zip,'Violentmonkey local backup.'],
+        ['manager.json',makeJson(originals),'Tampermonkey File export.'],
+      ]){
+        await picker.setInputFiles({name,buffer,mimeType:'application/octet-stream'});
+        await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+        await page.getByText(marker,{exact:false}).waitFor();
+        assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
+        await restore.click();
+        await page.getByText('120 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+        const output=await page.evaluate(async()=>{
+          const lib=await import('/src/workshop/local-library.mjs');
+          const ids=[];
+          for(const {id} of await lib.listLocalCopies()){
+            const hash=await crypto.subtle.digest('SHA-256',await lib.readLocalCopy(id));
+            ids.push([...new Uint8Array(hash)].map(byte=>byte.toString(16).padStart(2,'0')).join(''));
+          }
+          return ids.sort();
+        });
+        assert.deepEqual(output,originals.map(row=>row.id).sort());
+        assert.equal(await page.evaluate(()=>Boolean(window.managerBackupExecuted)),false);
+        await clearLibrary();
+      }
+      console.log('Workshop manager full count: loaded 120 exact inactive originals each from Violentmonkey and Tampermonkey fixtures; refused a 121-copy backup.');
+    }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');
   }finally{
