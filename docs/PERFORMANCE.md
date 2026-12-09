@@ -184,8 +184,12 @@ observed, the longest duration, and the portion of each observed task beyond
 cancellation and navigation. At 128 recorded tasks it reports a lower bound.
 This local sum is not the standard lab Total Blocking Time metric.
 There is no observer until you choose to measure; it disconnects when the
-sample finishes or is canceled, and no results, URLs, or task attribution
-are persisted or transmitted to a website.
+sample finishes or is canceled. Results are not stored automatically or
+transmitted to a website. After two comparable observations, **Save
+comparison as JSON** explicitly saves only the duration and the bounded
+numeric metrics present in both observations. It excludes URLs, site names,
+events, identifiers, timestamps and script attribution. The browser must
+confirm the save; a refusal leaves the current comparison available to retry.
 
 This is page-level activity, not per-script attribution, CPU use, an INP
 measurement, or a universal performance score. A zero result means no long

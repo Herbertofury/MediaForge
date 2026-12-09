@@ -158,6 +158,35 @@ async function main() {
     assert.equal(await comparison.getByText('Slowest observed input',{exact:false}).count(),0);
     assert.doesNotMatch(await comparison.textContent(),/127\.0\.0\.1|private|secret/);
     console.log('Workshop resource sample: two real loads, one visible size and one withheld, no URL exposed or requests initiated.');
+    const saveComparison=comparison.getByRole('button',{name:'Save comparison as JSON',exact:true});
+    const comparisonDownloads=()=>workshop.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id));
+    const beforeComparison=await comparisonDownloads();
+    assert.deepEqual(beforeComparison,[],'measuring does not create a browser download');
+    await workshop.evaluate(()=>{
+      const api=chrome.downloads,original=api.download;
+      api.download=()=>{
+        api.download=original;
+        return Promise.reject(Error('Disposable browser refusal'));
+      };
+    });
+    await saveComparison.click();
+    await comparison.getByText('Comparison save not confirmed. You can retry.',{exact:true}).waitFor();
+    assert.deepEqual(await comparisonDownloads(),beforeComparison);
+    const [comparisonFile]=await Promise.all([workshop.waitForEvent('download'),saveComparison.click()]);
+    assert.equal(comparisonFile.suggestedFilename(),'mediaforge-page-comparison.json');
+    await comparison.getByText('Comparison saved. No site or browsing details included.',{exact:true}).waitFor();
+    const comparisonBytes=await fs.readFile(await comparisonFile.path(),'utf8');
+    const savedComparison=JSON.parse(comparisonBytes);
+    assert.deepEqual(Object.keys(savedComparison),['format','version','scope','sampleDurationMs','metrics']);
+    assert.deepEqual([savedComparison.format,savedComparison.version,savedComparison.scope,savedComparison.sampleDurationMs],
+      ['mediaforge-page-comparison',1,'two-page-level-observations',3000]);
+    assert.deepEqual(savedComparison.metrics.map(row=>row.metric),['taskCount','taskExcess','loads']);
+    assert.ok(savedComparison.metrics.every(row=>Object.keys(row).join(',')==='metric,unit,previous,current'));
+    assert.deepEqual(savedComparison.metrics.find(row=>row.metric==='loads'),{metric:'loads',unit:'count',previous:0,current:2});
+    assert.doesNotMatch(comparisonBytes,/127\.0\.0\.1|private-sample|sensitive-cross-resource|secret|token|scopeId|origin|timestamp/);
+    assert.equal(visibleResources,2);
+    assert.equal(privateResources,1);
+    console.log('Workshop sample export: checked actual browser save, explicit refusal and retry, exact comparable measures, and no page identity or added requests.');
     await sample.click();
     await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
     assert.equal(await comparison.isVisible(),false,'a new attempt must not display obsolete comparisons');

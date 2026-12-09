@@ -859,7 +859,9 @@ const pageSampleStatus=document.getElementById('page-sample-status');
 const pageSampleTarget=document.getElementById('page-sample-target');
 const pageComparison=document.getElementById('page-sample-comparison');
 const pageComparisonRows=document.getElementById('page-sample-comparison-values');
-let pageSample=null,sampleOrigin=null,priorPageSample=null;
+const savePageComparison=document.getElementById('save-page-comparison');
+const pageComparisonSaveStatus=document.getElementById('page-comparison-save-status');
+let pageSample=null,sampleOrigin=null,priorPageSample=null,pageComparisonReport=null,comparisonSaving=false;
 const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token,origin:sampleOrigin},{frameId:0});
 async function readPageSampleTarget(){
   if(selectionTab===null)return;
@@ -875,28 +877,52 @@ async function readPageSampleTarget(){
 }
 if(selectionTab===null)pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';
 else void readPageSampleTarget();
+function hidePageComparison(){
+  pageComparisonReport=null;pageComparison.hidden=true;pageComparisonRows.replaceChildren();
+  pageComparisonSaveStatus.textContent='';
+}
 function clearPageComparison(){
-  priorPageSample=null;pageComparison.hidden=true;pageComparisonRows.replaceChildren();
+  priorPageSample=null;hidePageComparison();
 }
 function comparePageSample(scope,values){
-  pageComparisonRows.replaceChildren();pageComparison.hidden=true;
+  hidePageComparison();
   if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){priorPageSample=null;return;}
   const previous=priorPageSample;
   priorPageSample={scope,values};
   if(previous?.scope!==scope)return;
   const metrics=[
-    ['Long tasks','taskCount',''],
-    ['Time beyond 50 ms per task','taskExcess',' ms'],
-    ['Slowest observed input','input',' ms'],
-    ['Completed HTTP loads','loads',''],
-    ['Transfer bytes for all observed loads','bytes',' bytes'],
+    ['Long tasks','taskCount','count',''],
+    ['Time beyond 50 ms per task','taskExcess','milliseconds',' ms'],
+    ['Slowest observed input','input','milliseconds',' ms'],
+    ['Completed HTTP loads','loads','count',''],
+    ['Transfer bytes for all observed loads','bytes','bytes',' bytes'],
   ];
-  for(const [label,key,unit] of metrics){
-    if(values[key]===undefined||previous.values[key]===undefined)continue;
-    pageComparisonRows.append(element('li',label+': '+previous.values[key]+unit+' → '+values[key]+unit));
+  const rows=[];
+  for(const [label,key,unit,suffix] of metrics){
+    const before=previous.values[key],after=values[key];
+    if(before===undefined||after===undefined)continue;
+    rows.push({metric:key,unit,previous:before,current:after});
+    pageComparisonRows.append(element('li',label+': '+before+suffix+' \u2192 '+after+suffix));
   }
-  pageComparison.hidden=!pageComparisonRows.childElementCount;
+  if(!rows.length)return;
+  pageComparisonReport={format:'mediaforge-page-comparison',version:1,scope:'two-page-level-observations',
+    sampleDurationMs:3000,metrics:rows};
+  pageComparison.hidden=false;
+  savePageComparison.disabled=comparisonSaving;
 }
+savePageComparison.addEventListener('click',async event=>{
+  const report=pageComparisonReport;
+  if(!event.isTrusted||!report||pageComparison.hidden||comparisonSaving)return;
+  comparisonSaving=true;savePageComparison.disabled=true;
+  pageComparisonSaveStatus.textContent='Waiting for the browser to save the comparison.';
+  try {
+    await saveLocalBlob(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}),
+      'mediaforge-page-comparison.json','Page comparison');
+    if(pageComparisonReport===report)pageComparisonSaveStatus.textContent='Comparison saved. No site or browsing details included.';
+  } catch {
+    if(pageComparisonReport===report)pageComparisonSaveStatus.textContent='Comparison save not confirmed. You can retry.';
+  } finally {comparisonSaving=false;savePageComparison.disabled=false;}
+});
 function finishPageSample(job,message,stop=false){
   if(pageSample!==job)return;
   pageSample=null;clearTimeout(job.timer);
@@ -909,7 +935,7 @@ function finishPageSample(job,message,stop=false){
 startPageSample.addEventListener('click',async event=>{
   if(!event.isTrusted||!sampleOrigin||pageSample)return;
   const job=pageSample={token:crypto.randomUUID()};
-  pageComparison.hidden=true;
+  hidePageComparison();
   startPageSample.disabled=true;cancelPageSample.hidden=false;
   pageSampleStatus.textContent='Measuring the source tab for three seconds.';
   job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
