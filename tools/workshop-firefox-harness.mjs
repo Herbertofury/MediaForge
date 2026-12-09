@@ -89,7 +89,7 @@ async function verify() {
   if(originals.length!==1 || originals[0].id!==id ||
     new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
     JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
-  await acceptText('Backup download requested.',()=>doc.getElementById('backup-download').click());
+  await acceptText('Backup saved. No approvals or settings included.',()=>doc.getElementById('backup-download').click());
   const start=RECEIPT+'/fixture-start', next=RECEIPT+'/fixture-next';
   const statusNext=doc.getElementById('chapter-next-status');
   const until=async (check)=>{
@@ -108,13 +108,17 @@ async function verify() {
   doc.getElementById('chapter-form').requestSubmit();
   await until(()=>chapterStatus.textContent.startsWith('Added to this tab'));
   doc.getElementById('chapter-download-html').click();
-  await until(()=>chapterStatus.textContent.startsWith('Offline reader download requested'));
+  await until(()=>chapterStatus.textContent.startsWith('Offline reader saved.'));
   doc.getElementById('chapter-navigation').open=true;
   doc.getElementById('chapter-next-find').click();
   await until(()=>doc.getElementById('chapter-next-destination').textContent===next);
   if((await browser.tabs.get(sourceTab)).url!==start)throw Error('Preview navigated');
-  doc.getElementById('chapter-next-open').click();
+  const count=doc.querySelectorAll('#chapter-rows li').length;
+  doc.getElementById('chapter-next-preview').click();
   await until(async()=>(await browser.tabs.get(sourceTab)).url===next);
+  await until(()=>statusNext.textContent==='Next article ready to review. Nothing was added.');
+  if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
+    doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
   return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));

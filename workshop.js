@@ -1023,6 +1023,29 @@ function renderChapters() {
 }
 articleRead.hidden=chapterRead.hidden=selectionTab===null;
 if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
+function showChapterReview(r,article){
+  if(r?.ok!==true || typeof r.text!=='string' || !r.text.trim() || r.text.length>32768 ||
+     typeof r.title!=='string' || typeof r.hostname!=='string' || r.hostname.length>255){
+    chapterStatus.textContent={
+      'editable':'Text in editors stays on the page.',
+      'empty':'Select some chapter text on the source tab first.',
+      'too-long':'This selection is too large. Select a smaller passage.',
+      'complex':'This page is too complex to read automatically. Select the passage you want instead.',
+      'ambiguous':'More than one article is visible. Select the passage you want instead.',
+      'ambiguous-main':'More than one main reading area is visible. Select the passage you want instead.',
+      'no-article':'No readable main article was found. Select the passage you want instead.',
+      'changed':'The source moved away from the reviewed page. No article was captured.',
+    }[r?.reason] || 'The source tab is unavailable.';
+    return false;
+  }
+  chapterPending={text:r.text,host:r.hostname};
+  chapterTitle.value=cleanChapterTitle(r.title);
+  chapterText.value=r.text;
+  chapterForm.hidden=false;
+  chapterStatus.textContent='Review the '+(article?'article':'selected text')+' from '+r.hostname+'. Nothing saved or sent.';
+  chapterTitle.focus();
+  return true;
+}
 async function readChapter(article) {
   if(selectionTab===null)return;
   chapterPending=null;
@@ -1032,25 +1055,7 @@ async function readChapter(article) {
   chapterStatus.textContent=article?'Reading this page’s article only.':'Reading the selected text only.';
   try {
     const r=await chrome.tabs.sendMessage(selectionTab,{type:article?'mfgx:reviewedReadableArticle':'mfgx:reviewedChapterSelection'},{frameId:0});
-    if(r?.ok!==true || typeof r.text!=='string' || !r.text.trim() || r.text.length>32768 ||
-       typeof r.title!=='string' || typeof r.hostname!=='string' || r.hostname.length>255) {
-      chapterStatus.textContent={
-        'editable':'Text in editors stays on the page.',
-        'empty':'Select some chapter text on the source tab first.',
-        'too-long':'This selection is too large. Select a smaller passage.',
-        'complex':'This page is too complex to read automatically. Select the passage you want instead.',
-        'ambiguous':'More than one article is visible. Select the passage you want instead.',
-        'ambiguous-main':'More than one main reading area is visible. Select the passage you want instead.',
-        'no-article':'No readable main article was found. Select the passage you want instead.',
-      }[r?.reason] || 'The source tab is unavailable.';
-      return;
-    }
-    chapterPending={text:r.text,host:r.hostname};
-    chapterTitle.value=cleanChapterTitle(r.title);
-    chapterText.value=r.text;
-    chapterForm.hidden=false;
-    chapterStatus.textContent='Review the '+(article?'article':'selected text')+' from '+r.hostname+'. Nothing saved or sent.';
-    chapterTitle.focus();
+    showChapterReview(r,article);
   } catch {chapterStatus.textContent='The source tab is unavailable.';}
   finally {articleRead.disabled=chapterRead.disabled=false;}
 }
@@ -1214,7 +1219,12 @@ const nextReview=document.getElementById('chapter-next-review');
 const nextStatus=document.getElementById('chapter-next-status');
 const nextDestination=document.getElementById('chapter-next-destination');
 const nextOpen=document.getElementById('chapter-next-open');
-let nextChoice=null;
+const nextPreview=document.getElementById('chapter-next-preview');
+const nextStop=document.getElementById('chapter-next-stop');
+let nextChoice=null,nextPreviewJob=null;
+const supportsNextPreview=Boolean(chrome.tabs?.onUpdated?.addListener&&chrome.tabs?.onUpdated?.removeListener&&
+  chrome.tabs?.onRemoved?.addListener&&chrome.tabs?.onRemoved?.removeListener);
+nextPreview.hidden=!supportsNextPreview;
 nextFind.hidden=selectionTab===null;
 if(selectionTab===null)nextStatus.textContent='Open Workshop from the source tab to review its next-page link.';
 function clearNextPage(){nextChoice=null;nextReview.hidden=true;nextDestination.textContent='';}
@@ -1256,6 +1266,84 @@ nextOpen.addEventListener('click',async()=>{
   } catch {nextStatus.textContent='Could not confirm navigation. Check the source tab.';}
   finally {nextFind.disabled=false;nextFind.focus();}
 });
+
+function watchReviewedNext(tabId,choice){
+  let resolve,finished=false;
+  const ready=new Promise(done=>{resolve=done;});
+  function finish(state){
+    if(finished)return;
+    finished=true;
+    chrome.tabs.onUpdated.removeListener(updated);
+    chrome.tabs.onRemoved.removeListener(removed);
+    resolve(state);
+  }
+  function updated(id,change,tab){
+    if(id!==tabId||change.status!=='complete'||tab?.status!=='complete')return;
+    if(tab.url===choice.target)finish('arrived');
+    else if(tab.url&&tab.url!==choice.source)finish('different');
+  }
+  function removed(id){if(id===tabId)finish('closed');}
+  chrome.tabs.onUpdated.addListener(updated);
+  chrome.tabs.onRemoved.addListener(removed);
+  return {ready,stop:()=>finish('canceled')};
+}
+nextPreview.addEventListener('click',async()=>{
+  if(!nextChoice||selectionTab===null||!supportsNextPreview||nextPreviewJob)return;
+  if(chapterPending||articleRead.disabled){
+    nextStatus.textContent='Finish the current chapter review before previewing another article.';
+    return;
+  }
+  const choice=nextChoice;
+  clearNextPage();nextFind.disabled=chapterRead.disabled=articleRead.disabled=true;
+  let job,timer,showed=false;
+  try {
+    // Register before dispatch so fast cached page loads can't race the observer.
+    const watch=watchReviewedNext(selectionTab,choice);
+    let interrupt;
+    const interrupted=new Promise(resolve=>{interrupt=resolve;});
+    job=nextPreviewJob={watch,interrupt,stopped:false};nextStop.hidden=false;
+    const bounded=promise=>Promise.race([promise,interrupted]);
+    timer=setTimeout(()=>stopNextPreview(true),12000);
+    nextStatus.textContent='Opening the reviewed page and waiting for its article. Nothing will be added automatically.';
+    const navigation=await bounded(chrome.tabs.sendMessage(selectionTab,{type:'mfgx:openReviewedNextPage',...choice},{frameId:0}));
+    if(job.stopped)return;
+    if(navigation?.ok!==true){
+      nextStatus.textContent='The page or next link changed. Check it again before opening.';
+      return;
+    }
+    const state=await watch.ready;
+    if(job.stopped)return;
+    if(state!=='arrived'){
+      nextStatus.textContent={
+        different:'The site opened a different address. No article was captured.',
+        closed:'The source tab closed. No article was captured.',
+      }[state]||'No article was captured.';
+      return;
+    }
+    const r=await bounded(chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedReadableArticle',expectedDocument:choice.target},{frameId:0}));
+    if(job.stopped)return;
+    showed=showChapterReview(r,true);
+    nextStatus.textContent=showed?'Next article ready to review. Nothing was added.':'The reviewed page opened. Nothing was added.';
+  } catch {
+    if(!job?.stopped)nextStatus.textContent='Could not confirm the next article. Check the source tab; your draft is unchanged.';
+  }finally{
+    clearTimeout(timer);
+    job?.watch.stop();nextPreviewJob=null;nextStop.hidden=true;
+    nextFind.disabled=chapterRead.disabled=articleRead.disabled=false;
+    if(!showed)nextFind.focus();
+  }
+});
+function stopNextPreview(timedOut=false){
+  const job=nextPreviewJob;
+  if(!job||job.stopped)return;
+  job.stopped=true;
+  job.watch.stop();
+  job.interrupt(null);
+  nextStatus.textContent=timedOut?'The reviewed article was not ready in time. Your draft is unchanged.':
+    'Stopped waiting for the article. The page may still open; your draft is unchanged.';
+}
+nextStop.addEventListener('click',()=>stopNextPreview());
+window.addEventListener('pagehide',()=>stopNextPreview());
 
 const historyPanel=document.getElementById('catalog-history');
 const historyTitle=document.getElementById('catalog-history-title');

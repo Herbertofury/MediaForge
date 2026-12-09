@@ -1865,6 +1865,9 @@
         return false;
       }
       if(message.type==='mfgx:reviewedReadableArticle') {
+        if(message.expectedDocument!==undefined&&message.expectedDocument!==location.href){
+          sendResponse({ok:false,reason:'changed'});return false;
+        }
         try {sendResponse(reviewedReadableArticle());}
         catch {sendResponse({ok:false,reason:'unavailable'});}
         return false;
