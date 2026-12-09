@@ -189,3 +189,5 @@ footer span { color: var(--accent); }
 #chapter-form button { justify-self:start; }
 
 #chapter-next-destination { overflow-wrap:anywhere; }
+
+#source-diff-rows pre{margin:.45rem 0 0;white-space:pre-wrap;overflow-wrap:anywhere;unicode-bidi:plaintext}

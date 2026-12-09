@@ -133,3 +133,15 @@ one destination opens a new tab with only the reviewed query, using the
 or the [Wikipedia search page](https://en.wikipedia.org/wiki/Special:Search).
 This does not run the original script or implement its full menu, shortcut,
 engine configuration, or browser compatibility surface.
+
+## Inspect changes in two local script files
+
+Open **Compare two local script files** to select a current and proposed
+UTF-8 file. The comparison is separate from metadata comparison. It runs in
+a disposable worker, preserves line endings, labels BOM and direction/control
+characters in the preview, and never saves, executes, installs, or uploads a
+file. It shows exact changed lines and source line numbers. A result over
+80 changed lines or a long line labels the shortened preview. Oversized
+files and overly expensive comparisons are refused rather than presented as
+partial success. Cancel stops the worker and leaves the input files available
+for retry. It is not a JavaScript parser or a safety verdict.

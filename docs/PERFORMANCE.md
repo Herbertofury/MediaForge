@@ -151,3 +151,20 @@ saved the identical SHA-256. Peak concurrent media requests rose from one
 to two. Each track stays ordered; at most one bounded fragment per track is
 outstanding, and the job switches to serial near its byte budget. These are
 two trials per mode under controlled latency, not a general throughput promise.
+
+## Source comparison under foreground input
+
+Add MFGX_WORKSHOP_BENCHMARK=source-diff to the same packaged Chromium
+command. The browser compares two 980-line synthetic versions while
+delivering real key events to a loopback media page. It proves the complete
+change counts with a capped 80-line display, the exact same three media
+discoveries, and no additional remote request. The test runs six measured
+rounds with each of the three lane orders balanced, 144 key events per lane.
+
+Example Windows Chromium result for runtime 35759f52ec90e1f147f822c7e013ae223eca09d1:
+source comparison p50 39.38 ms, maximum 44.26 ms; measured key start-delay
+p95 1.5 / 0.7 / 0.5 ms for bare / media-only / active Workshop. No observed
+foreground long tasks. The active Workshop measured media discovery p50
+39.2 ms versus 30.8 ms in the media-only lane. These are same-machine fixture
+measurements, not proof of improvement over a script manager, field INP,
+or a hardware-independent performance threshold.

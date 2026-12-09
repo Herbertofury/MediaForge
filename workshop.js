@@ -1271,3 +1271,69 @@ function addFollowAction(listing,latest,follow){
   });
   followAction.append(remember);
 }
+
+const sourceCompare=document.getElementById('source-diff');
+const sourceDiffForm=document.getElementById('source-diff-form');
+const sourceBefore=document.getElementById('source-diff-before');
+const sourceAfter=document.getElementById('source-diff-after');
+const sourceDiffStatus=document.getElementById('source-diff-status');
+const sourceDiffRows=document.getElementById('source-diff-rows');
+const sourceDiffCancel=document.getElementById('source-diff-cancel');
+const sourceDiffSubmit=document.getElementById('source-diff-submit');
+let sourceDiffWorker=null;
+function stopSourceDiff(){
+  sourceDiffWorker?.terminate();sourceDiffWorker=null;
+  sourceDiffCancel.hidden=true;sourceDiffSubmit.disabled=false;
+}
+function clearSourceDiff(){
+  stopSourceDiff();
+  sourceDiffRows.replaceChildren();
+  sourceDiffStatus.textContent='';
+}
+sourceBefore.addEventListener('change',clearSourceDiff);
+sourceAfter.addEventListener('change',clearSourceDiff);
+sourceCompare.addEventListener('toggle',()=>{
+  if(!sourceCompare.open&&sourceDiffWorker)clearSourceDiff();
+});
+window.addEventListener('pagehide',stopSourceDiff);
+sourceDiffCancel.addEventListener('click',()=>{
+  clearSourceDiff();sourceDiffStatus.textContent='Comparison canceled. No files were saved.';
+  sourceDiffSubmit.focus();
+});
+sourceDiffForm.addEventListener('submit',event=>{
+  event.preventDefault();clearSourceDiff();
+  const before=sourceBefore.files[0],after=sourceAfter.files[0];
+  if([before,after].some(file=>!file?.size||file.size>256*1024)){
+    sourceDiffStatus.textContent='Choose both complete UTF-8 files up to 256 KiB each.';return;
+  }
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/source-diff-worker.mjs',import.meta.url),{type:'module'});}
+  catch {sourceDiffStatus.textContent='Could not start local comparison. Try again.';return;}
+  sourceDiffWorker=worker;sourceDiffCancel.hidden=false;
+  sourceDiffStatus.textContent='Comparing both files locally…';
+  function finish(report){
+    if(sourceDiffWorker!==worker)return;
+    const restore=document.activeElement===sourceDiffCancel;
+    stopSourceDiff();if(restore)sourceDiffSubmit.focus();
+    if(report?.state==='same'){sourceDiffStatus.textContent='No differences in the two UTF-8 files.';return;}
+    if(report?.state==='too-complex'){
+      sourceDiffStatus.textContent='The changed region is too large for an exact comparison. No partial result was shown.';return;
+    }
+    if(report?.state!=='changed'||!Array.isArray(report.rows)){
+      sourceDiffStatus.textContent=report?.message||'Local comparison failed. Try again.';return;
+    }
+    const omitted=report.added+report.removed-report.rows.length;
+    sourceDiffStatus.textContent=report.added+' added '+(report.added===1?'line':'lines')+', '+report.removed+' removed '+(report.removed===1?'line.':'lines.')+
+      (omitted?' Showing the first '+report.rows.length+' changed lines; '+omitted+' more omitted.':'');
+    for(const row of report.rows){
+      const line=element('li','');
+      line.append(element('strong',(row.kind==='added'?'Added line ':'Removed line ')+row.line+' · '+row.ending),
+        element('pre',row.text+(row.clipped?' … [line preview shortened]':'')));
+      sourceDiffRows.append(line);
+    }
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage({before,after});} catch {finish(null);}
+});
