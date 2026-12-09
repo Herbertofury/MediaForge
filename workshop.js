@@ -1276,6 +1276,7 @@ chapterDownloadHtml.addEventListener('click',()=>{
   void downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html','Offline reader');
 });
 
+import {SAVED_KEY,readSaved,setSaved} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
 const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',both:'Greasy Fork and ScriptCat'});
@@ -1286,6 +1287,64 @@ const remoteCancel=document.getElementById('catalog-remote-cancel');
 const remoteStatus=document.getElementById('catalog-remote-status');
 const remoteRows=document.getElementById('catalog-remote-rows');
 let catalogWorker=null;
+const savedPanel=document.getElementById('saved-catalog');
+const savedRows=document.getElementById('saved-catalog-rows');
+const savedStatus=document.getElementById('saved-catalog-status');
+const savedActionStatus=document.getElementById('catalog-save-status');
+let savedCache=[];
+function refreshSaved(rows){
+  savedCache=rows;
+  const urls=new Set(rows.map(row=>row.url));
+  for(const button of remoteRows.querySelectorAll('[data-save-url]')){
+    const saved=urls.has(button.dataset.saveUrl);
+    button.setAttribute('aria-pressed',String(saved));
+    button.textContent=saved?'Saved':'Save listing';
+  }
+  if(!savedPanel.open)return;
+  const nodes=rows.map(row=>{
+    const li=element('li',''),link=element('a',row.name);
+    link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
+    const remove=element('button','Remove saved listing');
+    remove.type='button';remove.className='button button-quiet';
+    remove.setAttribute('aria-label','Remove saved '+row.name);
+    remove.addEventListener('click',()=>changeSaved(row,remove,false));
+    li.append(link,element('p',catalogProviders[row.source]),remove);
+    return li;
+  });
+  savedRows.replaceChildren(...nodes);
+  savedStatus.textContent=rows.length?rows.length+' saved '+(rows.length===1?'listing.':'listings.'):'No saved listings yet.';
+}
+function readSavedUI(){
+  try {refreshSaved(readSaved(localStorage));}
+  catch {refreshSaved([]);if(savedPanel.open)savedStatus.textContent='Saved listings could not be read. No changes were made.';}
+}
+async function changeSaved(row,button,wanted){
+  const fromShelf=savedPanel.contains(button), focused=button===document.activeElement;
+  const index=fromShelf?[...savedRows.querySelectorAll('button')].indexOf(button):-1;
+  button.disabled=true;
+  try{
+    const update=()=>setSaved(localStorage,row,wanted);
+    const result=navigator.locks?.request?await navigator.locks.request(SAVED_KEY,update):update();
+    refreshSaved(result.rows);
+    const message=(result.saved?'Saved ':'Removed ')+row.name+'.';
+    savedActionStatus.textContent=message;
+    if(fromShelf){
+      savedStatus.textContent=message+' '+savedStatus.textContent;
+      if(focused){
+        const remaining=savedRows.querySelectorAll('button');
+        (remaining[Math.min(index,remaining.length-1)]||savedPanel.querySelector('summary')).focus();
+      }
+    }
+  }catch(error){
+    savedActionStatus.textContent=String(error?.message||'Saved listings could not be changed.').slice(0,120);
+  }finally{
+    button.disabled=false;
+    if(focused&&button.isConnected)button.focus();
+  }
+}
+savedPanel.addEventListener('toggle',()=>{if(savedPanel.open)readSavedUI();});
+window.addEventListener('storage',event=>{if(event.key===SAVED_KEY||event.key===null)readSavedUI();});
+readSavedUI();
 remoteProvider.addEventListener('change',()=>{
   stopRemoteCatalog();resetHistory();remoteRows.replaceChildren();remoteStatus.textContent='';
   document.getElementById('catalog-remote-query-label').textContent=providerName()+' search words';
@@ -1315,7 +1374,12 @@ function appendCatalogRows(source,rows){
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
       const review=element('a',(isRepository(source)?'Review repository on ':'Review listing on ')+provider);
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
-      item.append(name,byline,element('p',row.description),review);
+      const saved=savedCache.some(entry=>entry.url===row.url);
+      const save=element('button',saved?'Saved':'Save listing');
+      save.type='button';save.className='button button-quiet';save.dataset.saveUrl=row.url;
+      save.setAttribute('aria-label','Save '+row.name);save.setAttribute('aria-pressed',String(saved));
+      save.addEventListener('click',()=>changeSaved({source,name:row.name,url:row.url},save,save.getAttribute('aria-pressed')!=='true'));
+      item.append(name,byline,element('p',row.description),review,save);
       if(isRepository(source)){
         item.append(element('p',row.license?provider+' reports repository license: '+row.license:'Repository license not reported.'));
         if(row.archived)item.append(element('p','Repository archived on '+provider+'.'));

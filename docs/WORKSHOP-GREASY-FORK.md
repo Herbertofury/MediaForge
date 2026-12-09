@@ -104,3 +104,13 @@ provider requests or repository installation are involved. A match only
 means the terms appear in the repository search; it does not establish
 userscript compatibility, version, license or safety. Unknown license is
 labeled explicitly.
+
+
+## Save links for later
+
+Choose **Save listing** on any supported result to keep its named provider and
+canonical listing link in this browser. Find them in **Saved listings**. A
+bookmark never follows revisions, loads code, or requires a provider account;
+reopen the original listing explicitly when ready. Removing a bookmark does
+not remove the script or affect the provider. The shelf is bounded to 48
+listings and is separate from the inactive script library and its backups.

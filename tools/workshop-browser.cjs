@@ -1398,6 +1398,56 @@ let emittedBackupFiles=0;
       console.log('Workshop live paired catalog: both official listing APIs returned results with no extra requests.');
     }
 
+    const savedLinks=[];
+    for(const [value,provider,phrase,requests] of [
+      ['github','GitHub','userscripts',githubRequests],['gitlab','GitLab','userscript',gitlabRequests],
+    ]){
+      const before=requests.length;
+      await sourceChoice.selectOption(value);
+      await remote.getByLabel(provider+' search words',{exact:true}).fill(phrase);
+      await remote.getByRole('button',{name:'Search '+provider,exact:true}).click();
+      const first=remote.locator('#catalog-remote-rows > li').first();
+      const review=first.getByRole('link',{name:'Review repository on '+provider,exact:true});
+      await review.waitFor();
+      const title=await first.locator('strong').textContent();
+      const action=first.getByRole('button',{name:'Save '+title,exact:true});
+      assert.equal(await action.getAttribute('aria-pressed'),'false');
+      await action.focus();
+      await page.keyboard.press('Space');
+      await page.getByText('Saved '+title+'.',{exact:true}).waitFor();
+      assert.equal(await action.getAttribute('aria-pressed'),'true');
+      assert.equal(requests.length,before+1);
+      savedLinks.push([title,await review.getAttribute('href'),provider]);
+    }
+    const secondTab=await context.newPage();
+    await secondTab.goto(prefix+'/workshop.html');
+    await secondTab.getByText('Search public scripts',{exact:true}).click();
+    await secondTab.getByText('Saved listings',{exact:true}).click();
+    const shelf=secondTab.locator('#saved-catalog');
+    const liveCounts=[catalogRequests.length,githubRequests.length,gitlabRequests.length,catRequests.length];
+    for(const [title,href,provider] of savedLinks){
+      const row=shelf.getByRole('link',{name:title,exact:true});
+      assert.equal(await row.getAttribute('href'),href);
+      assert.equal(await row.getAttribute('rel'),'noopener noreferrer');
+      await row.locator('..').getByText(provider,{exact:true}).waitFor();
+    }
+    const removed=savedLinks[1][0];
+    await shelf.getByRole('button',{name:'Remove saved '+removed,exact:true}).click();
+    await shelf.getByText('Removed '+removed+'. 1 saved listing.',{exact:true}).waitFor();
+    const saveAgain=remote.getByRole('button',{name:'Save '+removed,exact:true});
+    await page.waitForFunction(title=>[...document.querySelectorAll('[data-save-url]')].some(
+      b=>b.getAttribute('aria-label')==='Save '+title&&b.getAttribute('aria-pressed')==='false'),removed);
+    assert.equal(await saveAgain.getAttribute('aria-pressed'),'false');
+    await page.reload();
+    await page.getByText('Search public scripts',{exact:true}).click();
+    await page.getByText('Saved listings',{exact:true}).click();
+    await page.locator('#saved-catalog').getByRole('link',{name:savedLinks[0][0],exact:true}).waitFor();
+    assert.equal(await page.locator('#saved-catalog-rows > li').count(),1);
+    assert.deepEqual([catalogRequests.length,githubRequests.length,gitlabRequests.length,catRequests.length],liveCounts);
+    assert.deepEqual(attempts,[],'bookmarks never revisit providers, track downloads, or resolve code');
+    await secondTab.close();
+    console.log('Workshop saved listings: keyboard save, exact cross-provider links, reload and cross-tab removal without network.');
+
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});
