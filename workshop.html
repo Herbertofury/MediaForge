@@ -68,6 +68,18 @@
         <div class="catalog" data-layout="gallery">
           <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
         </div>
+        <details id="catalog-remote" class="pane rules">
+          <summary>Search public scripts on Greasy Fork</summary>
+          <p class="hint">An explicit search sends these words to Greasy Fork. It loads public listings only. Nothing is downloaded, installed, or run.</p>
+          <form class="rules-form" id="catalog-remote-form">
+            <label for="catalog-remote-query">Greasy Fork search words</label>
+            <input id="catalog-remote-query" type="search" maxlength="80" autocomplete="off" spellcheck="false" required>
+            <button type="submit" class="button button-primary">Search Greasy Fork</button>
+            <button type="button" class="button button-quiet" id="catalog-remote-cancel" hidden>Cancel catalog search</button>
+          </form>
+          <p id="catalog-remote-status" class="inspection-state" role="status"></p>
+          <ol id="catalog-remote-rows" class="local-library-rows"></ol>
+        </details>
         <template id="listing-template">
           <article class="listing">
             <div class="listing-art" aria-hidden="true"><svg viewBox="0 0 32 32"><path/></svg></div>
