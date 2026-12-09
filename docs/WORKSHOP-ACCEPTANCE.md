@@ -145,3 +145,10 @@ file. It shows exact changed lines and source line numbers. A result over
 files and overly expensive comparisons are refused rather than presented as
 partial success. Cancel stops the worker and leaves the input files available
 for retry. It is not a JavaScript parser or a safety verdict.
+
+Either side can use an existing inactive library copy instead of a file on
+disk. Choose the saved revision by its name, version if present, and
+fingerprint suffix; the full SHA-256 is rechecked in the worker before
+comparing the original bytes. A removed or changed stored copy produces
+no diff. Choosing a saved revision does not overwrite the already selected
+file or modify the library. Switch back to the file option to reuse it.
