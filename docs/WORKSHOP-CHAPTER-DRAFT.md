@@ -53,3 +53,18 @@ browser's light or dark preference. Only reviewed text, chapter titles and
 plain-text source hostnames are copied. Source markup is literal text;
 the reader has no scripts, remote links, images, embedded pages or network
 dependencies. This does not mirror a site or download unreviewed chapters.
+
+
+### Semantic documentation pages
+
+If there is no visible semantic article, Workshop accepts exactly one visible
+HTML main or ARIA main landmark. It refuses competing main regions and keeps
+navigation, sidebars, hidden regions and editors out of the reviewed text.
+It opens no other page until you review the site's declared destination and
+choose to open it. This is not automatic pagination or all-site extraction.
+
+On the live [Python 3.14 tutorial](https://docs.python.org/3.14/tutorial/appetite.html),
+the preceding build refused the page because it has no article element. The
+candidate showed the reviewed main text, then navigated to the next chapter only
+after explicit selection. No chapter was silently stored. The hosted browser
+fixture separately exercises hidden, editor and ambiguous-main cases.
