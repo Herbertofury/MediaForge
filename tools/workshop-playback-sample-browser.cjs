@@ -14,7 +14,7 @@ const {chromium}=require('playwright');
   let context,server;
   try{
     const clip=execFileSync(process.env.FFMPEG||'ffmpeg',[
-      '-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=160x90:rate=120:duration=9',
+      '-hide_banner','-loglevel','error','-f','lavfi','-i','testsrc2=size=160x90:rate=120:duration=15',
       '-an','-vf','format=yuv420p','-c:v','libvpx-vp9','-deadline','realtime','-f','webm','pipe:1',
     ],{maxBuffer:8*1024*1024,timeout:30000});
     let loads=0;
@@ -29,7 +29,14 @@ const {chromium}=require('playwright');
     });
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
     const url='http://127.0.0.1:'+server.address().port+'/';
-    context=await chromium.launchPersistentContext(path.join(dir,'profile'),{
+    const profile=path.join(dir,'profile');
+    const downloads=path.join(dir,'downloads');
+    await fs.mkdir(downloads);
+    await fs.mkdir(path.join(profile,'Default'),{recursive:true});
+    await fs.writeFile(path.join(profile,'Default','Preferences'),JSON.stringify({
+      download:{default_directory:downloads,prompt_for_download:false},
+    }),{flag:'wx'});
+    context=await chromium.launchPersistentContext(profile,{
       channel:'chromium',headless:true,executablePath:process.env.CHROMIUM||undefined,
       args:['--disable-extensions-except='+extension,'--load-extension='+extension],
       ignoreDefaultArgs:['--disable-extensions'],
@@ -63,13 +70,38 @@ const {chromium}=require('playwright');
     assert.ok(+shown[2]<=await totalFrames()-before,'only in-window frames, not the video lifetime total');
     assert.doesNotMatch(await status.textContent(),/fixture-movie|127\.0\.0\.1/);
     const mediaLoads=loads;
+    const rateRow=page.locator('#page-sample-comparison-values').getByText(/Browser-reported video drops per 1,000 frames/);
+    await begin();
+    const sampleText=/Video playback: (\d+) dropped of (\d+) frames over (\d+) ms/;
+    await status.getByText(sampleText).waitFor({timeout:6500});
+    await rateRow.waitFor();
+    assert.match(await rateRow.textContent(),/\d+ \u2192 \d+/u);
+    const latest=(await status.textContent()).match(sampleText);
+    const downloadSession=await context.newCDPSession(page);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'default'});
+    await page.getByRole('button',{name:'Save comparison as JSON',exact:true}).click();
+    await page.getByText('Comparison saved. No site or browsing details included.',{exact:true}).waitFor();
+    const bytes=await fs.readFile(path.join(downloads,'mediaforge-page-comparison.json'),'utf8');
+    const saved=JSON.parse(bytes);
+    assert.deepEqual(Object.keys(saved),['format','version','scope','sampleDurationMs','metrics']);
+    assert.deepEqual(saved.metrics.find(row=>row.metric==='playbackDropsPer1000'),{
+      metric:'playbackDropsPer1000',unit:'drops-per-1000-frames',
+      previous:Math.round(+shown[1]/+shown[2]*1000),current:Math.round(+latest[1]/+latest[2]*1000),
+    });
+    assert.doesNotMatch(bytes,/fixture-movie|127\.0\.0\.1|playbackKey|[a-f0-9]{24}/u);
+    await source.evaluate(()=>{document.querySelector('video').playbackRate=1.25;});
+    await begin();
+    await status.getByText(sampleText).waitFor({timeout:6500});
+    assert.equal(await rateRow.count(),0,'changed playback rate must not be compared');
     await begin();
     await source.waitForTimeout(600);
     await source.evaluate(()=>document.querySelector('video').pause());
     await status.getByText(/Page-level only, no script attribution/).waitFor({timeout:6500});
     assert.doesNotMatch(await status.textContent(),/Video playback:/);
+    assert.equal(await rateRow.count(),0);
     assert.equal(loads,mediaLoads,'sampling should not fetch any new media');
     console.log('Workshop playback sample: counted real frames from a 120-fps source; interrupted playback emitted no result or media URL.');
+    console.log('Workshop playback comparison: matched windows and numeric JSON verified; changed speed and interruptions excluded; no source identifier exported.');
   }finally{
     await context?.close();
     if(server){

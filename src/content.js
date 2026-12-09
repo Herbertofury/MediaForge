@@ -1923,9 +1923,19 @@
   }
   // Only measure one uninterrupted foreground video during the explicit
   // request. Keep the element and its source in this frame; report counters.
+  // Local ephemeral equivalence key. The source itself never leaves this frame.
+  const playbackScopes=new WeakMap();
+  function playbackScope(video,source,stream,rate){
+    const old=playbackScopes.get(video);
+    const sameStream=stream===null?!old?.stream:old?.stream?.deref()===stream;
+    if(old?.source===source&&sameStream&&old.rate===rate)return old.key;
+    const key=Array.from(crypto.getRandomValues(new Uint8Array(12)),x=>x.toString(16).padStart(2,'0')).join('');
+    playbackScopes.set(video,{source,stream:stream?new WeakRef(stream):null,rate,key});
+    return key;
+  }
   function beginPlaybackObservation(sampleStart,sampleEnd) {
     const events=['pause','seeking','emptied','ended','ratechange'];
-    let video=null, baseline=null, source='', stream=null, began=0, interrupted=false;
+    let video=null, baseline=null, source='', stream=null, rate=0, began=0, interrupted=false;
     function quality(node){
       try {
         const q=node.getVideoPlaybackQuality();
@@ -1954,7 +1964,7 @@
       if(document.visibilityState!=='visible'||now>sampleStart+1200)return;
       video=oneVideo();
       if(!video||(baseline=quality(video))===null)return;
-      source=video.currentSrc;stream=video.srcObject;began=now;
+      source=video.currentSrc;stream=video.srcObject;rate=video.playbackRate;began=now;
       for(const event of events)video.addEventListener(event,interrupt,{once:true});
     }
     document.addEventListener('visibilitychange',visible);
@@ -1965,14 +1975,15 @@
       document.removeEventListener('play',competing,true);
       if(video)for(const event of events)video.removeEventListener(event,interrupt);
       if(discard||interrupted||!baseline||!video?.isConnected||
-         document.visibilityState!=='visible'||video.currentSrc!==source||video.srcObject!==stream||oneVideo()!==video)return null;
+         document.visibilityState!=='visible'||video.currentSrc!==source||video.srcObject!==stream||video.playbackRate!==rate||oneVideo()!==video)return null;
       const end=quality(video),now=performance.now();
       const ms=Math.round(now-began);
       // A blocked page can substantially delay the finish timer. Do not
       // present those later counters as a comparable three-second sample.
       if(!end||ms<1500||now>sampleEnd+200)return null;
       const total=end.total-baseline.total,dropped=end.dropped-baseline.dropped;
-      return dropped>=0&&total>0&&dropped<=total?{total,dropped,ms}:null;
+      return dropped>=0&&total>0&&dropped<=total?
+        {total,dropped,ms,scope:playbackScope(video,source,stream,rate)}:null;
     };
   }
   function measurePageSample(token,sendResponse){

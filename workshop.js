@@ -894,11 +894,11 @@ function hidePageComparison(){
 function clearPageComparison(){
   priorPageSample=null;hidePageComparison();
 }
-function comparePageSample(scope,values){
+function comparePageSample(scope,values,playbackKey){
   hidePageComparison();
   if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){priorPageSample=null;return;}
   const previous=priorPageSample;
-  priorPageSample={scope,values};
+  priorPageSample={scope,values,playbackKey};
   if(previous?.scope!==scope)return;
   const metrics=[
     ['Long tasks','taskCount','count',''],
@@ -907,6 +907,8 @@ function comparePageSample(scope,values){
     ['Completed HTTP loads','loads','count',''],
     ['Transfer bytes for all observed loads','bytes','bytes',' bytes'],
     ['Unexpected layout shifts','layoutShifts','count',''],
+    ...(playbackKey&&previous.playbackKey===playbackKey?
+      [['Browser-reported video drops per 1,000 frames','playbackDropsPer1000','drops-per-1000-frames','']]:[]),
   ];
   const rows=[];
   for(const [label,key,unit,suffix] of metrics){
@@ -998,11 +1000,15 @@ startPageSample.addEventListener('click',async event=>{
         if(!shifts.truncated)comparable.layoutShifts=shifts.count;
       }
       const playback=answer.playback;
-      const playbackText=playback&&Number.isSafeInteger(playback.total)&&playback.total>0&&
+      const playbackValid=playback&&Number.isSafeInteger(playback.total)&&playback.total>0&&
         Number.isSafeInteger(playback.dropped)&&playback.dropped>=0&&playback.dropped<=playback.total&&
-        Number.isInteger(playback.ms)&&playback.ms>=1500&&playback.ms<=3200?
+        Number.isInteger(playback.ms)&&playback.ms>=1500&&playback.ms<=3200;
+      const playScope=playbackValid&&typeof playback.scope==='string'&&/^[a-f0-9]{24}$/u.test(playback.scope)?
+        playback.scope:null;
+      const playbackText=playbackValid?
         ' Video playback: '+playback.dropped+' dropped of '+playback.total+' frames over '+playback.ms+' ms.':'';
-      comparePageSample(answer.comparisonScope,comparable);
+      if(playScope)comparable.playbackDropsPer1000=Math.round(playback.dropped/playback.total*1000);
+      comparePageSample(answer.comparisonScope,comparable,playScope);
       finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+playbackText+' Page-level only, no script attribution.');
     }else {
       if(answer?.reason==='changed')clearPageComparison();
