@@ -33,6 +33,12 @@ are unchanged. [GIF89a] specifies 10 ms timing units; a positive delay cannot
 represent 120 evenly spaced frames per second. Playback in another app may
 also differ from the encoded timing.
 
+The held candidate's converter test uses a one-second 120 FPS video
+with a different frame index encoded into every image. At the 50 FPS
+export setting, Chromium and Opera GX produced 50 distinct, ordered
+frames with 20 ms delays and a one-second total duration. This verifies
+sampling from a 120 FPS source, not a 120 FPS GIF or playback on Discord.
+
 [GIF89a]: https://www.w3.org/Graphics/GIF/spec-gif89a.txt
 
 ## Export a segment
