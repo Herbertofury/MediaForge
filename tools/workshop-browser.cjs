@@ -878,6 +878,7 @@ let emittedBackupFiles=0;
       if(q==='waiting query') {staleRequested();await obsolete;}
       if(q==='no matching probe')return route.fulfill({json:[]});
       if(q==='rate limit probe')return route.fulfill({status:429,body:'wait'});
+      if(q==='YouTube'||q==='both rate limit')return route.fulfill({json:[{id:6345,name:'ScriptCat fixture'},{id:6345,name:'Duplicate provider row'}]});
       await route.fulfill({json:[{id:45,name:q==='waiting query'?'Obsolete result':'<img src=https://never-load.invalid/test> Fixture',
         description:'Literal public text',version:'1.2',users:[{name:'Fixture author'}],
         url:'https://never-load.invalid/listing',code_url:'https://never-load.invalid/code'},
@@ -1244,9 +1245,10 @@ let emittedBackupFiles=0;
       const req=route.request(),url=new URL(req.url());
       assert.equal(req.method(),'GET');assert.equal(req.headers().cookie,undefined);
       assert.equal(req.headers().referer,undefined);
-      assert.equal(url.searchParams.get('keyword'),'YouTube');
+      assert.ok(['YouTube','both rate limit'].includes(url.searchParams.get('keyword')));
       assert.equal(url.searchParams.get('size'),'12');
       catRequests.push(req.url());
+      if(url.searchParams.get('keyword')==='both rate limit')return route.fulfill({status:429,body:'wait'});
       if(process.env.MFGX_SCRIPTCAT_LIVE==='1')return route.continue();
       return route.fulfill({json:{code:0,data:{list:[
         {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
@@ -1302,6 +1304,30 @@ let emittedBackupFiles=0;
     assert.equal(catalogRequests.length,savedGreasy);
     assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
     console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
+    await sourceChoice.selectOption('both');
+    await remote.getByText(/^This search sends the submitted words to both Greasy Fork and ScriptCat/).waitFor();
+    const bothQuery=remote.getByLabel('Greasy Fork and ScriptCat search words',{exact:true});
+    const bothSubmit=remote.getByRole('button',{name:'Search Greasy Fork and ScriptCat',exact:true});
+    await bothQuery.fill('YouTube');
+    assert.equal(catRequests.length,1);
+    assert.equal(catalogRequests.length,savedGreasy);
+    await bothSubmit.click();
+    await remote.getByText(/^Greasy Fork: 1 public listing. ScriptCat:/).waitFor();
+    assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    assert.equal(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count(),1);
+    assert.equal(catRequests.length,2);
+    assert.equal(catalogRequests.length,savedGreasy+1);
+    await bothQuery.fill('both rate limit');
+    assert.equal(await remote.locator('#catalog-remote-rows li').count(),0);
+    await bothSubmit.click();
+    await remote.getByText(/Greasy Fork: 1 public listing. ScriptCat: ScriptCat is limiting searches/).waitFor();
+    assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    assert.equal(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count(),0);
+    assert.equal(catRequests.length,3);
+    assert.equal(catalogRequests.length,savedGreasy+2);
+    assert.equal(githubRequests.length,1);
+    assert.deepEqual(attempts,[],'paired search only requests two public listing APIs');
+    console.log('Workshop paired catalog: explicit disclosure, one request per provider, provider identities preserved, partial outage keeps results.');
 
   } finally {
     await context?.close();

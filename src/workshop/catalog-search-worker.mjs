@@ -1,8 +1,10 @@
-import {searchCatalog,checkRevisionHistory,searchScriptCat,searchGithubCatalog} from './greasy-fork-catalog.mjs';
+import {searchCatalog,checkRevisionHistory,searchScriptCat,searchGithubCatalog,searchTwoScriptCatalogs} from './greasy-fork-catalog.mjs';
 self.addEventListener('message',async ({data})=>{
   try {
     if(data?.type==='history'){
       self.postMessage({ok:true,history:await checkRevisionHistory(data.id,data.slug)});
+    } else if(data?.type==='both'){
+      self.postMessage({ok:true,groups:await searchTwoScriptCatalogs(data.query)});
     } else if(data?.type==='github'){
       self.postMessage({ok:true,rows:await searchGithubCatalog(data.query)});
     } else if(data?.type==='scriptcat'){

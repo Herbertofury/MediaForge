@@ -75,12 +75,13 @@
         </div>
         <details id="catalog-remote" class="pane rules">
           <summary>Search public scripts</summary>
-          <p class="hint">An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.</p>
+          <p class="hint" id="catalog-remote-disclosure">An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.</p>
           <form class="rules-form" id="catalog-remote-form">
             <label for="catalog-remote-provider">Catalog source</label>
             <select id="catalog-remote-provider">
               <option value="greasyfork">Greasy Fork</option>
               <option value="scriptcat">ScriptCat</option>
+              <option value="both">Compare Greasy Fork and ScriptCat</option>
               <option value="github">GitHub repositories</option>
             </select>
             <label for="catalog-remote-query" id="catalog-remote-query-label">Greasy Fork search words</label>

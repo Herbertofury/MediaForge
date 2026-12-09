@@ -131,3 +131,27 @@ test('GitHub catalog sends one anonymous request and reports rate limits without
   }),/limiting searches/);
   assert.equal(count,1);
 });
+
+test('explicit two-catalog search keeps sources separate and retains a successful partial result',async()=>{
+  const {searchTwoScriptCatalogs}=await core;
+  const requests=[];
+  const reply=body=>new Response(JSON.stringify(body),{headers:{'Content-Type':'application/json'}});
+  const load=async(url,options)=>{
+    requests.push([url.origin,url.searchParams.get('q')??url.searchParams.get('keyword')]);
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');
+    return url.origin==='https://api.greasyfork.org'?reply([{id:42,name:'Same display name'}]):
+      reply({code:0,data:{list:[{id:42,name:'Same display name'}]}});
+  };
+  await assert.rejects(searchTwoScriptCatalogs('x',load),/2 to 80/);
+  assert.deepEqual(requests,[]);
+  const [greasy,cat]=await searchTwoScriptCatalogs('  two catalogs  ',load);
+  assert.deepEqual(requests,[['https://api.greasyfork.org','two catalogs'],['https://scriptcat.org','two catalogs']]);
+  assert.equal(greasy.source,'greasyfork');
+  assert.equal(cat.source,'scriptcat');
+  assert.notEqual(greasy.rows[0].url,cat.rows[0].url);
+  const partial=await searchTwoScriptCatalogs('test',async(url,opts)=>url.hostname==='scriptcat.org'?
+    new Response('',{status:429}):load(url,opts));
+  assert.equal(partial[0].rows.length,1);
+  assert.match(partial[1].error,/ScriptCat is limiting/);
+});
