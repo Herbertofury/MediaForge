@@ -1466,7 +1466,7 @@ let emittedBackupFiles=0;
     assert.deepEqual(attempts,[],'history must only request exact public metadata and no script files');
 
     await history.getByRole('button',{name:/^Follow from revision /}).click();
-    const follow=remote.getByText('Followed Greasy Fork scripts',{exact:true});
+    const follow=remote.getByText('Followed public scripts',{exact:true});
     const check=remote.getByRole('button',{name:'Check Picviewer CE+ for updates',exact:true});
     await check.waitFor();
     assert.equal(historyRequests.length,1,'following should not make a network request');
@@ -1503,6 +1503,7 @@ let emittedBackupFiles=0;
 
 
     const catRequests=[],catHistoryRequests=[];
+    let newCatStable=false;
     const historyFixtureId=process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1'?3045:6345;
     await context.route('https://scriptcat.org/api/v2/scripts/'+historyFixtureId+'/versions?*',async route=>{
       const req=route.request(),url=new URL(req.url());
@@ -1514,7 +1515,7 @@ let emittedBackupFiles=0;
       if(process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1')return route.continue();
       const meta={script_id:historyFixtureId,status:1,version:'1.1',createtime:1806000000};
       return route.fulfill({json:{code:0,data:{total:2,list:[
-        {...meta,id:381,is_pre_release:2},
+        {...meta,id:newCatStable?386:381,is_pre_release:2},
         {...meta,id:392,is_pre_release:1,meta_json:{url:'https://never-load.invalid/hidden'}}
       ]}}});
     });
@@ -1590,9 +1591,32 @@ let emittedBackupFiles=0;
         assert.equal(await scHistory.getByText(/Version label reused/).count(),2);
       }else await scHistory.getByText(/(?:Stable|Prerelease) \u00b7 Revision [1-9]/).first().waitFor();
       assert.equal(catHistoryRequests.length,1);
-      assert.equal(await scHistory.getByRole('button',{name:/Follow from/}).count(),0);
+      assert.equal(await remote.getByRole('button',{name:'Check ScriptCat fixture on ScriptCat for updates',exact:true}).count(),0);
       assert.deepEqual(attempts,[],'history requests must not fetch code or embedded provider URLs');
       console.log('Workshop ScriptCat history: one explicit public metadata request, canonical review link, no script execution or follow.');
+      if(process.env.MFGX_SCRIPTCAT_HISTORY_LIVE!=='1'){
+        await scHistory.getByRole('button',{name:'Follow stable from revision 381',exact:true}).click();
+        const catCheck=remote.getByRole('button',{name:'Check ScriptCat fixture on ScriptCat for updates',exact:true});
+        await catCheck.waitFor();
+        assert.equal(catHistoryRequests.length,1,'Saving a stable follow must stay local');
+        await follow.click();
+        await follow.click();
+        await catCheck.waitFor();
+        assert.equal(catHistoryRequests.length,1,'Opening follows must not poll');
+        await catCheck.click();
+        await remote.getByText(/^The latest published revision matches the one you remembered/).waitFor();
+        assert.equal(catHistoryRequests.length,2);
+        newCatStable=true;
+        await catCheck.click();
+        await remote.getByText(/^A newer published revision has the same version label/).waitFor();
+        await scHistory.getByRole('button',{name:'Remember newer stable revision',exact:true}).click();
+        await remote.locator('#catalog-follows-rows').getByText(/Remembered revision 386/).waitFor();
+        assert.equal(catHistoryRequests.length,3);
+        await remote.getByRole('button',{name:'Unfollow ScriptCat fixture on ScriptCat',exact:true}).click();
+        await catCheck.waitFor({state:'hidden'});
+        assert.equal(catHistoryRequests.length,3);
+        console.log('Workshop ScriptCat stable follows: newer stable identified below a prerelease without background polling or code downloads.');
+      }
     }
     await sourceChoice.selectOption('greasyfork');
     assert.equal(await cat.count(),0);
