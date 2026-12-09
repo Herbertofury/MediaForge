@@ -1109,8 +1109,21 @@
     for (const rec of jsonLdMediaRecords()) add(rec, rec.source || 'jsonld');
 
     if (deep) {
-      for (const rec of await stylesheetMedia()) add(rec, 'stylesheet');
-      for (const rec of resourceRecordCache.values()) add(rec, 'network');
+      const stylesheetRecords=await stylesheetMedia();
+      // Freeze the resource input for this snapshot. New observations mark the
+      // next revision; a constantly loading page cannot extend this loop.
+      const networkRecords=Array.from(resourceRecordCache.values());
+      for(const [records,source] of [[stylesheetRecords,'stylesheet'],[networkRecords,'network']]){
+        let count=0,started=performance.now();
+        for(let index=0;index<records.length;index++){
+          add(records[index],source);
+          count++;
+          if(index+1<records.length&&(count>=96||(count%12===0&&performance.now()-started>=5))){
+            await cooperativeYield();
+            count=0;started=performance.now();
+          }
+        }
+      }
     }
     if (isX) {
       for (const bucket of xByTweet.values()) for (const rec of bucket.values()) add({ ...rec, source: 'x-api', pageUrl: location.href, hostname: location.hostname }, 'x-api');
