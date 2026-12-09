@@ -73,6 +73,59 @@ async function main() {
     assert.equal(await density.isChecked(),false);
     console.log('Workshop catalog density: true-black default, smaller cards at 320 px, all listings and keyboard access retained across reload.');
 
+    // Test text enlargement rather than changing device scale (which doesn't reflow).
+    const reflowPanels=['view-profile','local-library','source-editor','performance'];
+    await page.evaluate(ids=>{
+      document.documentElement.style.fontSize='200%';
+      for(const id of ids) document.getElementById(id).open=true;
+    },reflowPanels);
+    for(const width of [320,1120]){
+      await page.setViewportSize({width,height:640});
+      const reflow=await page.evaluate(()=>{
+        const search=document.getElementById('catalog-search');
+        const file=document.getElementById('source-editor-file');
+        return {contained:document.documentElement.scrollWidth<=innerWidth,
+          searchSize:parseFloat(getComputedStyle(search).fontSize),
+          studioFileContained:file.getBoundingClientRect().right<=innerWidth};
+      });
+      assert.ok(reflow.contained&&reflow.studioFileContained,JSON.stringify({width,...reflow}));
+      assert.ok(reflow.searchSize>=28,JSON.stringify({width,...reflow}));
+    }
+    await page.evaluate(ids=>{
+      document.documentElement.style.removeProperty('font-size');
+      for(const id of ids) document.getElementById(id).open=false;
+    },reflowPanels);
+    await page.setViewportSize({width:320,height:640});
+    await page.emulateMedia({forcedColors:'active'});
+    const galleryRadio=page.getByRole('radio',{name:'Gallery',exact:true});
+    await galleryRadio.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.getByRole('radio',{name:'List',exact:true}).isChecked(),true);
+    assert.equal(await page.locator('.catalog').getAttribute('data-layout'),'list');
+    const visibleFocus=await page.evaluate(()=>{
+      const list=document.querySelector('.views input:focus-visible + span');
+      const systemColor=document.createElement('span');
+      systemColor.style.cssText='color:Highlight;forced-color-adjust:none';
+      document.body.append(systemColor);
+      const highlight=getComputedStyle(systemColor).color;
+      systemColor.remove();
+      if(!list)return false;
+      const style=getComputedStyle(list);
+      return style.outlineStyle==='solid' && style.outlineWidth==='2px' &&
+        style.outlineColor===highlight && style.backgroundColor===highlight;
+    });
+    assert.ok(visibleFocus,'selected radio and keyboard focus must use the system highlight');
+    await page.keyboard.press('ArrowLeft');
+    assert.equal(await galleryRadio.isChecked(),true);
+    await page.keyboard.press('/');
+    assert.equal(await page.locator('#catalog-search').evaluate(node=>node===document.activeElement),true);
+    assert.ok(await page.locator('.search-field').evaluate(node=>{
+      const style=getComputedStyle(node);
+      return style.outlineStyle==='solid' && style.outlineWidth==='2px';
+    }),'catalog search retained a visible keyboard focus ring in high contrast');
+    await page.emulateMedia({forcedColors:'none'});
+    console.log('Workshop accessibility: 200% text reflows at 320 and 1120 px; forced-colors keyboard layout and catalog search show focus.');
+
     const prefs=page.locator('#view-profile');
     const label=prefs.getByText('Portable view settings',{exact:true});
     await label.click();
