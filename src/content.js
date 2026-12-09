@@ -1698,10 +1698,35 @@
     return {ok:true,text,hostname:location.hostname,title:document.title.slice(0,160)};
   }
 
+  // Browser-declared succession only; no speculative selectors or request.
+  function reviewedNextPage() {
+    const page=new URL(location.href);
+    if(page.href.length>2048)return {ok:false,reason:'unsupported'};
+    let inspected=0;
+    let target=null;
+    const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_ELEMENT);
+    for(let node=walker.nextNode();node;node=walker.nextNode()) {
+      if(++inspected>6000)return {ok:false,reason:'complex'};
+      if(!node.matches('link[rel~="next" i][href],a[rel~="next" i][href]'))continue;
+      const raw=node.getAttribute('href');
+      if(!raw?.trim() || raw.length>2048)return {ok:false,reason:'unsupported'};
+      let next;
+      try {next=new URL(raw,document.baseURI);}
+      catch {return {ok:false,reason:'unsupported'};}
+      if(next.origin!==page.origin || next.protocol!==page.protocol || next.username || next.password || next.href.length>2048)
+        return {ok:false,reason:'unsupported'};
+      if(next.pathname===page.pathname && next.search===page.search)
+        return {ok:false,reason:'same-page'};
+      if(target!==null && target!==next.href)return {ok:false,reason:'ambiguous'};
+      target=next.href;
+    }
+    return target ? {ok:true,source:page.href,target} : {ok:false,reason:'no-next'};
+  }
+
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
-    if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection' || message.type==='mfgx:reviewedReadableArticle') {
+    if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection' || message.type==='mfgx:reviewedReadableArticle' || message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
       const chapter=message.type==='mfgx:reviewedChapterSelection';
       const limit=chapter ? 32768 : 240;
       const nodes=chapter ? 1024 : 192;
@@ -1710,7 +1735,20 @@
         sendResponse({ok:false,reason:'unavailable'});
         return false;
       }
-if(message.type==='mfgx:reviewedReadableArticle') {
+      if(message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
+        let next;
+        try {next=reviewedNextPage();}
+        catch {sendResponse({ok:false,reason:'unavailable'});return false;}
+        if(message.type==='mfgx:reviewedNextPage'){sendResponse(next);return false;}
+        // Check the current document and declaration again before navigating.
+        if(next.ok!==true || next.source!==message.source || next.target!==message.target){
+          sendResponse({ok:false,reason:'changed'});return false;
+        }
+        try {location.assign(next.target);sendResponse({ok:true});}
+        catch {sendResponse({ok:false,reason:'unavailable'});}
+        return false;
+      }
+      if(message.type==='mfgx:reviewedReadableArticle') {
         try {sendResponse(reviewedReadableArticle());}
         catch {sendResponse({ok:false,reason:'unavailable'});}
         return false;

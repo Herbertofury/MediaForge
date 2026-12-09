@@ -983,3 +983,51 @@ chapterDownload.addEventListener('click',()=>{
   setTimeout(()=>URL.revokeObjectURL(href),1000);
   chapterStatus.textContent='Text download requested. The draft remains in this tab.';
 });
+
+const nextFind=document.getElementById('chapter-next-find');
+const nextReview=document.getElementById('chapter-next-review');
+const nextStatus=document.getElementById('chapter-next-status');
+const nextDestination=document.getElementById('chapter-next-destination');
+const nextOpen=document.getElementById('chapter-next-open');
+let nextChoice=null;
+nextFind.hidden=selectionTab===null;
+if(selectionTab===null)nextStatus.textContent='Open Workshop from the source tab to review its next-page link.';
+function clearNextPage(){nextChoice=null;nextReview.hidden=true;nextDestination.textContent='';}
+nextFind.addEventListener('click',async()=>{
+  if(selectionTab===null)return;
+  clearNextPage();nextFind.disabled=true;
+  nextStatus.textContent='Checking the source page’s declared next link.';
+  try {
+    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage'},{frameId:0});
+    if(reply?.ok!==true){
+      nextStatus.textContent={
+        'no-next':'This page has no declared next link.',
+        'ambiguous':'This page declares more than one next destination. Nothing was opened.',
+        'unsupported':'This next link is not an exact, same-site browser destination.',
+        'same-page':'The declared next link stays on this page.',
+        'complex':'This page is too complex to read reliably. Nothing was opened.',
+      }[reply?.reason]||'The source tab is unavailable.';
+      return;
+    }
+    if(typeof reply.source!=='string'||typeof reply.target!=='string'||reply.source.length>2048||reply.target.length>2048)throw Error();
+    const from=new URL(reply.source),to=new URL(reply.target);
+    if(!/^https?:$/.test(from.protocol)||from.origin!==to.origin||from.protocol!==to.protocol||to.username||to.password)throw Error();
+    nextChoice={source:from.href,target:to.href};
+    nextDestination.textContent=to.href;nextReview.hidden=false;
+    nextStatus.textContent='Next destination ready to review. Nothing was opened.';
+    nextOpen.focus();
+  } catch {nextStatus.textContent='The source tab is unavailable.';}
+  finally {nextFind.disabled=false;}
+});
+document.getElementById('chapter-next-cancel').addEventListener('click',()=>{
+  clearNextPage();nextStatus.textContent='Next-page review canceled. Nothing was opened.';nextFind.focus();
+});
+nextOpen.addEventListener('click',async()=>{
+  if(!nextChoice||selectionTab===null)return;
+  const choice=nextChoice;clearNextPage();nextFind.disabled=true;
+  try {
+    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:openReviewedNextPage',...choice},{frameId:0});
+    nextStatus.textContent=reply?.ok===true?'Asked the source tab to open the reviewed page.':'The page or next link changed. Check it again before opening.';
+  } catch {nextStatus.textContent='Could not confirm navigation. Check the source tab.';}
+  finally {nextFind.disabled=false;nextFind.focus();}
+});

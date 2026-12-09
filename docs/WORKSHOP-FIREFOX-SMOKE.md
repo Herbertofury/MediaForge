@@ -30,3 +30,10 @@ JSON file on disk. It compares the expected original-byte SHA-256 and base64
 against the file contents, without observing or controlling a personal
 profile. This was verified on Windows Firefox 162.0 before and after a real
 temporary same-ID update.
+
+The current Windows Firefox fixture also validates the reviewed next-page
+flow against a local server. Firefox opens the source page, the Workshop
+preview leaves that tab in place, and a separate open action sends it to
+the exact same-origin destination. Both the initial test package and a
+real same-ID temporary update passed. This fixture expects a candidate
+that includes reviewed next-page navigation.

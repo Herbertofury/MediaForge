@@ -187,3 +187,5 @@ footer span { color: var(--accent); }
 #chapter-form :is(input,textarea) { width:100%; }
 #chapter-text { resize:vertical; min-height:7rem; }
 #chapter-form button { justify-self:start; }
+
+#chapter-next-destination { overflow-wrap:anywhere; }

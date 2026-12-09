@@ -54,7 +54,8 @@ browser.runtime.onInstalled.addListener(async event=>{
   await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},credentials:'omit',
     body:JSON.stringify({verified:true,event:event.reason,previous:event.previousVersion??null,
       version:browser.runtime.getManifest().version,retained:data[key]==='initial fixture data' && data.folder==='Firefox proof output'})});
-  await browser.tabs.create({url:browser.runtime.getURL('firefox-smoke.html')+'?phase='+encodeURIComponent(event.reason)});
+  const source=await browser.tabs.create({url:RECEIPT+'/fixture-start'});
+  await browser.tabs.create({url:browser.runtime.getURL('firefox-smoke.html')+'?phase='+encodeURIComponent(event.reason)+'&sourceTab='+source.id});
   await browser.tabs.create({url:browser.runtime.getURL('sidepanel.html')});
 });
 '''.replace('RECEIPT',json.dumps(receipt)))
@@ -83,6 +84,13 @@ def qualify(args):
 
     class Receipt(BaseHTTPRequestHandler):
         def do_GET(self):
+            if self.path in (token+'/fixture-start', token+'/fixture-next'):
+                self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8')
+                self.end_headers()
+                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next">' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title>'
+                self.wfile.write(body)
+                return
             if self.path != token+'/original.png':
                 self.send_error(404)
                 return
@@ -170,7 +178,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     time.sleep(.1)
                 assert len(rows)==3,rows
                 assert {'verified':True,'settings':True,'catalog':7,'presetRows':3,
-                        'inactiveBackup':'retained' if reason=='update' else 'restored'} in rows,rows
+                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True} in rows,rows
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
             install(xpi,initial_version,'install',None)
@@ -190,6 +198,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             manifest = {"format":"mediaforge-inactive-library","version":1,"files":[{
                 "sha256":hashlib.sha256(expected).hexdigest(),"base64":base64.b64encode(expected).decode("ascii")}]}
             assert len(jsons)==expected_count and all(json.loads(item.read_text(encoding='utf-8'))==manifest for item in jsons)
+            print('Firefox real reviewed next page: local fixture navigated only after review and explicit open.')
             print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
             print('Firefox inactive backup: corrupt bytes refused; explicit restore preserved exact inactive originals.')
