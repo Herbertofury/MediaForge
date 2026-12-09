@@ -48,6 +48,14 @@ version 2; smaller backups remain version 1, readable by the earlier
 Workshop. Supported external manager exports can also contain up to 120
 originals if the input fits the 4 MiB cap. ZIP review retains its 6 MiB
 expanded total, 256 KiB per-entry ceiling and 512-entry limit.
+
+**Download original scripts ZIP** exports standalone files for extraction.
+The same backup selection applies. Each flat filename includes the original's
+full SHA-256 so that versions with the same name do not overwrite each
+other. All files retain their exact bytes. This ZIP is not a manager
+configuration or Workshop restore file; keep the JSON backup for restoring
+the library. Extract a file and review it in the destination manager before
+installing it. MediaForge does not grant or transfer approvals.
 To back up just a few, tick **Include in backup** on up to 12 copies
 across pages and click **Download selected backup**. If another tab removes
 a selected original, the backup is refused rather than omitting it.
