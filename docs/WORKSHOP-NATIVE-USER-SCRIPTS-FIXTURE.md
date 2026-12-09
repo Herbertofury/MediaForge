@@ -167,3 +167,11 @@ blocks activation and replacement across companion tabs. Leaving safe mode
 does not register anything; even a saved copy needs a fresh review and an
 explicit resume. This is a scoped developer companion, not a claim of
 production userscript or renderer-wide emergency-stop support.
+
+The companion also supports explicitly declared legacy
+[GM_log(message)](https://www.tampermonkey.net/documentation.php?q=GM_log).
+It writes a message to the normal local browser console in the scoped
+userscript world. Workshop does not capture, persist, or upload console
+messages; the grant does not add a browser permission or page-world
+global. This does not implement a broader GM logging API or a network or
+storage bridge. Exact original source export is unchanged.

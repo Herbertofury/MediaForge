@@ -152,6 +152,41 @@ try{
  await control.evaluate(id=>chrome.userScripts.unregister({ids:[id]}),infoSlot);
  console.log('Native companion metadata: both declared info APIs expose exact read-only script metadata at document start, never in the page or matching iframe.');
 
+ const logSource=['// ==UserScript==','// @name Local log compatibility fixture',
+   '// @match http://127.0.0.1/lifecycle*','// @grant GM_log','// @run-at document-start',
+   '// ==/UserScript==','GM_log("MediaForge scoped local console fixture");',''].join('\r\n');
+ const logPreview=await context.newPage();
+ await logPreview.goto('chrome-extension://'+id+'/preview.html');
+ await logPreview.getByLabel('Choose a local userscript',{exact:true}).setInputFiles({
+   name:'log.user.js',mimeType:'text/javascript',buffer:Buffer.from(logSource)});
+ await logPreview.getByText('GM_log (browser console only)',{exact:true}).waitFor();
+ let consoleHits=0;
+ const observeLog=message=>{if(message.text()==='MediaForge scoped local console fixture')consoleHits++;};
+ inert.on('console',observeLog);
+ await inert.goto(lifecycleURL);await inert.locator('#parser-tail').waitFor({state:'attached'});
+ assert.equal(consoleHits,0,'review does not log or run the script');
+ await logPreview.getByRole('button',{name:'Register reviewed script',exact:true}).click();
+ await logPreview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
+ const [savedLog]=await Promise.all([logPreview.waitForEvent('download'),
+     logPreview.getByRole('button',{name:'Download registered original',exact:true}).click()]);
+ assert.deepEqual(await fs.readFile(await savedLog.path()),Buffer.from(logSource));
+ const [message]=await Promise.all([
+   inert.waitForEvent('console',{predicate:msg=>msg.text()==='MediaForge scoped local console fixture'}),
+   inert.goto(lifecycleURL)]);
+ assert.equal(message.type(),'log');
+ await frame.getAttribute('data-parser-probe');
+ assert.equal(consoleHits,1,'matching iframe must not log a second message');
+ assert.equal(await inert.evaluate(()=>typeof globalThis.GM_log),'undefined');
+ await inert.goto(target);
+ assert.equal(consoleHits,1,'unmatched pages must not log');
+ await logPreview.getByRole('button',{name:'Remove registration',exact:true}).click();
+ await logPreview.getByText('Registration removed. New page loads will not run it.',{exact:true}).waitFor();
+ await inert.goto(lifecycleURL);await inert.locator('#parser-tail').waitFor({state:'attached'});
+ assert.equal(consoleHits,1,'removal stops logging on new page loads');
+ inert.off('console',observeLog);
+ await logPreview.close();
+ console.log('Native companion console API: declared GM_log wrote one local browser message without page-global access, networking or extra permissions.');
+
 
  const styleSource=['// ==UserScript==','// @name Local style compatibility fixture',
    '// @match http://127.0.0.1/lifecycle*','// @grant GM_addStyle','// @grant GM.addStyle','// @run-at document-end',
