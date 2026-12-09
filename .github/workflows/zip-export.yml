@@ -96,7 +96,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
           vm_fixture=$(mktemp -d)
-          python3 -B - "$vm_fixture/manager.zip" <<'PY'
+          python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" <<'PY'
           import json, sys, zipfile
           scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
           manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
@@ -106,9 +106,17 @@ jobs:
                   archive.writestr(name + ".user.js",
                                    f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
               archive.writestr("violentmonkey", json.dumps(manifest))
+          with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as archive:
+              archive.writestr("scriptcat-config.json", "{}")
+              for name, namespace in scripts.items():
+                  archive.writestr(name + ".user.js",
+                                   f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
+                  archive.writestr(name + ".options.json", "{}")
+                  archive.writestr(name + ".storage.json", '{"ignore":"synthetic"}')
           PY
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
-          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
+          python3 -B tools/workshop_vm_backup.py "$vm_fixture/scriptcat.zip" --manager scriptcat --inactive-backup "$vm_fixture/scriptcat.json"
+          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/viewer-instant-browser.cjs
