@@ -126,6 +126,19 @@ async function main() {
     }),'catalog search retained a visible keyboard focus ring in high contrast');
     await page.emulateMedia({forcedColors:'none'});
     console.log('Workshop accessibility: 200% text reflows at 320 and 1120 px; forced-colors keyboard layout and catalog search show focus.');
+    const artContrast=await page.locator('.art-coordinate').evaluateAll(labels=>{
+      const l=css=>Array.from(css.matchAll(/\d+(?:\.\d+)?/g),token=>Number(token[0])/255)
+        .reduce((result,x,n)=>result+[.2126,.7152,.0722][n]*(x<=.04045?x/12.92:((x+.055)/1.055)**2.4),0);
+      return labels.map(node=>{
+        const {color,backgroundColor}=getComputedStyle(node);
+        if(!color.startsWith('rgb(')||!backgroundColor.startsWith('rgb('))return 0;
+        const value=[l(color),l(backgroundColor)].sort((a,b)=>b-a);
+        return (value[0]+.05)/(value[1]+.05);
+      });
+    });
+    assert.equal(artContrast.length,2);
+    assert.ok(artContrast.every(value=>value>=4.5),'art labels need an opaque contrasting surface');
+    console.log('Workshop art contrast: both narrow-layout labels stay readable over the illustration.');
 
     const prefs=page.locator('#view-profile');
     const label=prefs.getByText('Portable view settings',{exact:true});

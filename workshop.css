@@ -71,7 +71,7 @@ h3 { font-size: 1.26rem; }
 .sheet-front span:nth-child(2) { bottom: 34%; inset-inline: 19% 27%; }
 .sheet-front span:nth-child(3) { bottom: 29%; inset-inline: 28% 15%; }
 .sheet-front span:nth-child(4) { top: 25%; bottom: auto; left: 59%; width: 22px; height: 22px; border-radius: 50%; background: #ffcca2; box-shadow: 0 0 22px #ffd5a2a1; }
-.art-coordinate { position: absolute; color: #efaa93; letter-spacing: .11em; font: 600 .67rem var(--mono); }
+.art-coordinate { position: absolute; color: #efaa93; background: #20100c; padding: 3px 6px; border-radius: 5px; letter-spacing: .11em; font: 600 .67rem var(--mono); }
 .art-top { inset: 17px 17px auto auto; }
 .art-bottom { inset: auto auto 17px 17px; }
 .trust { display: flex; align-items: center; gap: 9px; margin: 13px 0 clamp(22px, 4vw, 36px); color: #c1ada6; font-size: .83rem; line-height: 1.36; }
