@@ -121,6 +121,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/search-preset-preview.mjs', 'src/workshop/search-preset-preview-worker.mjs')
     if workshop and b'id="operation-timing-rows"' in blob('workshop.html'):
         runtime += ('src/workshop/operation-timing.mjs',)
+    if workshop and b'./src/workshop/worker-budget.mjs' in blob('workshop.js'):
+        runtime += ('src/workshop/worker-budget.mjs',)
     if workshop and b'id="local-library-form"' in blob('workshop.html'):
         runtime += ('src/workshop/local-library.mjs',)
         if b'./manager-backup-zip.mjs' in blob('src/workshop/local-library.mjs'):
