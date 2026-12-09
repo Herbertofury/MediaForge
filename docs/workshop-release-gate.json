@@ -54,6 +54,11 @@
           "commit": "e248cdd56622bfdcf74674b1b746047e828edc22",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48228058387",
           "scope": "Packaged Chromium verified one explicit GitHub repository request and canonical listed links without fetching script code. Live anonymous GitHub search also passed separately. Not gist search, installation or cross-provider script deduplication."
+        },
+        {
+          "commit": "d0acf3736ebf1f3e285fc5bdbe6e79d50141d645",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48263782170",
+          "scope": "Hosted packaged Chromium returned Greasy Fork results without waiting for a rate-limited ScriptCat request. Separate Windows Chromium and Opera GX verified live catalog responses; no code acquisition, installation or content-identity deduplication."
         }
       ]
     },
@@ -88,6 +93,11 @@
           "commit": "4e7828e0dcdcc3424ca0712b4ccac4a9a5f05534",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249982866",
           "scope": "Packaged Chromium stopped a stale first-party comparison worker once, restored focus, showed no partial rows, and retried the same files. Syntax shares the bounded lifecycle. No arbitrary userscript control verified."
+        },
+        {
+          "commit": "979ec4480e8e9dd1519c7c91315a022e482081d7",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48264989675",
+          "scope": "Hosted packaged Chromium accepted real browser keyboard input while retaining all 360 fetched-only sources on each of two full deep passes. Separate Windows Opera GX passed. No arbitrary third-party execution or field latency guarantee."
         }
       ]
     },
@@ -160,6 +170,11 @@
           "commit": "297ed888b1be5c1fce0d88a9e29f3f8d6669310f",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229134137",
           "scope": "Packaged Chromium found newly nested and reattached media once, removed detached sources from results, and did not fetch linked media. No site acceleration claim."
+        },
+        {
+          "commit": "a0703f5494bbb349a5ea638390abb0331f249c2e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48265410483",
+          "scope": "Hosted packaged Chromium discarded deep results from real top and child routes that changed mid-scan and found the exact sources on a fresh scan. Separate Windows Chromium and Opera GX also passed. This is not complete live-site or output quality acceptance."
         }
       ]
     },

@@ -4,9 +4,19 @@ import json
 from pathlib import Path
 import re
 
-KEYS = frozenset("""upstream parity modes marketplace health governor acceleration performance-center
-manager media interface studio security migration architecture benchmarks upstream-maintenance
-coordination release-acceptance parity-verdict""".split())
+# Each release requirement has an owning tracker and optional evidence
+# dependencies. Shared rows keep one owner rather than duplicating status.
+WORKSTREAMS = {
+    'upstream': (100,), 'parity': (100,), 'modes': (100, 99),
+    'marketplace': (101,), 'health': (103, 101, 102), 'governor': (102,),
+    'acceleration': (104,), 'performance-center': (105, 102),
+    'manager': (99,), 'media': (1,), 'interface': (101,), 'studio': (101,),
+    'security': (99, 102, 104), 'migration': (99,), 'architecture': (104, 99),
+    'benchmarks': (105, 102, 104), 'upstream-maintenance': (100,),
+    'coordination': (98,), 'release-acceptance': (98, 1, 105),
+    'parity-verdict': (98, 100, 105),
+}
+KEYS = frozenset(WORKSTREAMS)
 
 
 def version_triplet(value):
@@ -47,10 +57,17 @@ def evaluate(policy, version, *, public=False):
     return len(pending)
 
 
+def coverage_rows(policy):
+    for row in policy['requirements']:
+        owner, *dependencies = WORKSTREAMS[row['key']]
+        yield row['key'], row['status'], owner, dependencies, len(row['evidence'])
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--public", action="store_true", help="Require the Workshop release gate to be satisfied")
     args.add_argument("--report", action="store_true", help="List open requirements and their scoped candidate receipts")
+    args.add_argument("--matrix", action="store_true", help="Print ownership, dependencies, status and evidence counts for all rows")
     parsed = args.parse_args()
     root = Path(__file__).resolve().parent.parent
     policy = json.loads((root / "docs/workshop-release-gate.json").read_text(encoding="utf-8"))
@@ -60,6 +77,11 @@ def main():
     except (ValueError, KeyError, TypeError) as exc:
         args.exit(1, f"{exc}\n")
     print(f"Workshop release gate: {policy['state']}; {pending} acceptance rows open.")
+    if parsed.matrix:
+        print("Requirement | State | Owning issue | Related acceptance | Scoped receipts")
+        for key, state, owner, dependencies, receipts in coverage_rows(policy):
+            links = ", ".join(f"#{issue}" for issue in dependencies) or "-"
+            print(f"{key} | {state} | #{owner} | {links} | {receipts}")
     if parsed.report:
         for row in policy["requirements"]:
             if row["status"] == "verified":
