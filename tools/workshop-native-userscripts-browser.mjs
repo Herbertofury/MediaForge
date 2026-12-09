@@ -52,8 +52,34 @@ await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.
 let context;
 // Opera GX exposes its real browser consent control as a switch; Chromium
 // exposes the same explicit action as a button.
-const scriptToggle=page=>page.getByRole('button',{name:/^Allow User Scripts/})
-  .or(page.getByRole('switch',{name:/^Allow User Scripts/}));
+const edgeUI=process.env.MFGX_EDGE_UI==='1';
+const scriptToggle=page=>edgeUI?
+  page.locator('standard-row').filter({has:page.getByText('Allow User Scripts',{exact:true})}).locator('fluent-switch'):
+  page.getByRole('button',{name:/^Allow User Scripts/}).or(page.getByRole('switch',{name:/^Allow User Scripts/}));
+async function openDetails(page,id,name){
+ if(edgeUI){
+   await page.goto('edge://extensions/');
+   const installed=page.getByRole('listitem').filter({has:page.getByText(name,{exact:true})});
+   await installed.getByText('Details',{exact:true}).click();
+   assert.equal(new URL(page.url()).searchParams.get('id'),id);
+ }else await page.goto('chrome://extensions/?id='+id);
+ const toggle=scriptToggle(page);
+ await toggle.waitFor({state:'visible',timeout:12000});
+ return toggle;
+}
+async function toggleConsent(page,toggle){
+ await page.bringToFront();
+ if(!edgeUI){await toggle.click();return;}
+ await page.reload();
+ await toggle.waitFor({state:'visible',timeout:12000});
+ const before=await toggle.evaluate(el=>!!el.checked);
+ await toggle.click();
+ for(let i=0;i<30;i++){
+   if(await toggle.evaluate(el=>!!el.checked)!==before)return;
+   await new Promise(resolve=>setTimeout(resolve,40));
+ }
+ throw new Error('Edge consent did not change from '+before);
+}
 try{
  context=await chromium.launchPersistentContext(path.join(fixture,'profile'),{
    headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
@@ -67,8 +93,7 @@ try{
  const capability=()=>control.evaluate(async()=>{try{await chrome.userScripts.getScripts();return true;}catch{return false;}});
  assert.equal(await capability(),false,'Fresh browser profile must not enable userscripts by default');
  const details=await context.newPage();
- await details.goto('chrome://extensions/?id='+id);
- const toggle=scriptToggle(details);
+ const toggle=await openDetails(details,id,'MediaForge native userscripts test fixture');
  const inert=await context.newPage();
  const port=server.address().port;
  const target='http://127.0.0.1:'+port+'/allowed/page';
@@ -101,7 +126,7 @@ try{
  };
  await assert.rejects(register);
  await negative(target);
- await toggle.click();
+ await toggleConsent(details,toggle);
  await control.reload();
  assert.equal(await capability(),true);
  const lifecycleScripts=[
@@ -369,7 +394,7 @@ try{
  await negative(target);
  await register();
  await positive();
- await toggle.click();
+ await toggleConsent(details,toggle);
  await control.reload();
  assert.equal(await capability(),false);
  await negative(target);
@@ -383,7 +408,7 @@ try{
  const registerButton=preview.getByRole('button',{name:'Register reviewed script',exact:true});
  assert.equal(await registerButton.isEnabled(),false);
  assert.equal(await preview.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
- await toggle.click();
+ await toggleConsent(details,toggle);
  await preview.getByRole('button',{name:'Check browser access',exact:true}).click();
  await preview.waitForFunction(()=>document.getElementById('consent-status').textContent.startsWith('Browser access is available')||
    document.getElementById('consent-status').textContent.startsWith('A reviewed script'));
@@ -421,11 +446,11 @@ try{
  await negative(target);
  assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
  assert.equal(await control.evaluate(()=>chrome.permissions.contains({origins:['http://127.0.0.1/*']})),true);
- await toggle.click();
+ await toggleConsent(details,toggle);
  await preview.reload();
  await preview.getByText('Saved copy; registration could not be checked',{exact:true}).waitFor();
  assert.equal(await preview.getByRole('button',{name:'Discard paused copy',exact:true}).isEnabled(),true);
- await toggle.click();
+ await toggleConsent(details,toggle);
  await preview.reload();
  const resume=preview.getByRole('button',{name:'Resume reviewed script',exact:true});
  await resume.waitFor();
@@ -552,7 +577,7 @@ try{
  assert.equal(await preview.evaluate(()=>localStorage.getItem('mfgx-native-restore-v1')),null);
  console.log('Native companion rollback: reviewed previous bytes survive reload; denied storage, corrupt and withdrawn copies never replace the running version.');
  await negative(target);
- console.log('Workshop rehearsal UI: choose file, safe default, explicit registration, reload, and verified removal in Chromium.');
+ console.log('Workshop rehearsal UI: choose file, safe default, explicit registration, reload, and verified removal in '+(edgeUI?'Edge':'Chromium')+'.');
  await register();
  await positive();
  await assert.rejects(control.evaluate(async()=>{
@@ -582,8 +607,8 @@ const packer=fileURLToPath(new URL('./package_workshop_companion.py',import.meta
    await context.waitForEvent('serviceworker',{predicate:companionWorker,timeout:10000});
  const optionId=new URL(optWorker.url()).host;
  const optionDetails=await context.newPage();
- await optionDetails.goto('chrome://extensions/?id='+optionId);
- await scriptToggle(optionDetails).click();
+ const optionToggle=await openDetails(optionDetails,optionId,manifest.name);
+ await toggleConsent(optionDetails,optionToggle);
  const optionPreview=await context.newPage();
  await optionPreview.goto('chrome-extension://'+optionId+'/preview.html');
  assert.equal(await optionPreview.locator('#scope-site').textContent(),'http://127.0.0.1');
