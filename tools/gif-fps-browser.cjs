@@ -57,8 +57,10 @@ function timing(b){
     const store={get:async key=>({[key]:{sourceUrl:origin+'/motion.webm',fps,filename:'proof.gif',quality}})};
     Object.defineProperty(window,'chrome',{value:{storage:{session:store},tabs:{getCurrent(){}},
      downloads:{async download({url}){window.mediaForgeProof.downloads++;const bytes=new Uint8Array(await (await fetch(url)).arrayBuffer());
-      window.mediaForgeProof.base64=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));return 7;},
-      search:async()=>[{state:'complete'}],onChanged:{addListener(){},removeListener(){}}},
+      window.mediaForgeProof.base64=btoa(Array.from(bytes,b=>String.fromCharCode(b)).join(''));
+      window.mediaForgeProof.savedBytes=bytes.length;return 7;},
+      search:async({id})=>id===7&&window.mediaForgeProof.savedBytes?[{id,state:'complete',exists:true,
+      fileSize:window.mediaForgeProof.savedBytes}]:[],onChanged:{addListener(){},removeListener(){}}},
      runtime:{sendMessage(message){if(message.type==='mfgx:gifDone')window.mediaForgeProof.complete={...message,elapsed:performance.now()-window.mediaForgeProof.started};return Promise.resolve({ok:true});}}}});
    },{origin,fps,quality:process.env.MFGX_GIF_QUALITY||'maximum'});
    const page=await context.newPage();await page.goto(origin+'/converter.html#speed');
