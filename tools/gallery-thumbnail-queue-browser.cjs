@@ -33,18 +33,21 @@ const {chromium}=require('playwright');
     const worker=context.serviceWorkers().find(matches)||await context.waitForEvent('serviceworker',{predicate:matches,timeout:18000});
     const source=await context.newPage();await source.goto(origin+'/watch');
     await worker.evaluate(()=>chrome.storage.local.set({autoProbeSizes:false}));
+    context.on('requestfailed',request=>active.delete(request.url()));
     await context.route(origin+'/media/*',async route=>{
       const req=route.request();
       if(!panel||req.method()!=='GET'||req.resourceType()!=='image'||req.frame().page()!==panel)return route.continue();
       allRequests.push(req.url());
-      const respond=()=>route.fulfill({contentType:'image/svg+xml',headers:{'Cache-Control':'no-store'},body:asset}).catch(()=>{});
+      const respond=()=>route.fulfill({contentType:'image/svg+xml',headers:{'Cache-Control':'no-store'},body:asset})
+        .catch(()=>{}).finally(()=>active.delete(req.url()));
       if(!hold)return respond();
       active.set(req.url(),respond);peak=Math.max(peak,active.size);
     });
     panel=await context.newPage();await panel.goto(new URL('/sidepanel.html',worker.url()).href);
     await source.bringToFront();
-    await panel.waitForFunction(count=>document.querySelectorAll('.media-card').length>=count,photos);
+    await panel.waitForFunction(()=>document.querySelector('#pageMeta')?.textContent.includes('deep scan complete'));
     await panel.locator('[data-quick=all]').click();
+    await panel.waitForFunction(count=>document.querySelectorAll('.media-card').length>=count,photos);
     // The fixture makes all rendered cards visible so network pressure is not
     // explained away by differing native viewport thresholds.
     await panel.addStyleTag({content:'.media-card {min-height:30px!important; height:34px!important; contain-intrinsic-size:auto 34px!important} .thumb{height:30px!important}'});
@@ -58,6 +61,18 @@ const {chromium}=require('playwright');
       console.log(JSON.stringify({mode:'baseline',peakThumbnailRequests:peak}));return;
     }
     assert.equal(peak,6);
+    const initialPeak=peak;
+    if(process.env.MFGX_FINISH_THUMBS==='1'){
+      hold=false;
+      await Promise.all([...active.values()].map(respond=>respond()));
+      await panel.waitForFunction(count=>{
+        const images=[...document.querySelectorAll('.media-card img')];
+        return images.length===count&&images.every(img=>img.complete&&img.naturalWidth===320);
+      },photos);
+      assert.equal(new Set(allRequests).size,photos);
+      console.log(JSON.stringify({mode:'complete',initialPeak,allPreviewsLoaded:true,previewCount:photos}));
+      return;
+    }
     const initial=new Set(allRequests);
     await panel.locator('#searchInput').fill('photo-23');
     await panel.waitForFunction(()=>document.querySelectorAll('.media-card').length===1);
@@ -68,7 +83,7 @@ const {chromium}=require('playwright');
     // Removed queued thumbnails must not become network requests after filtering.
     assert.ok(allRequests.every(url=>initial.has(url)||url.endsWith('/photo-23.svg')));
     assert.equal(await panel.locator('.media-card').getByRole('button',{name:'Download',exact:true}).count(),1);
-    console.log(JSON.stringify({mode:'bounded',peakThumbnailRequests:peak,retiredThumbnailsStayedIdle:true,retainedThumbnailReady:true}));
+    console.log(JSON.stringify({mode:'bounded',initialPeak,retiredThumbnailsStayedIdle:true,retainedThumbnailReady:true}));
   } finally {
     await context?.close();
     server.closeAllConnections();

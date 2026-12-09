@@ -168,3 +168,21 @@ foreground long tasks. The active Workshop measured media discovery p50
 39.2 ms versus 30.8 ms in the media-only lane. These are same-machine fixture
 measurements, not proof of improvement over a script manager, field INP,
 or a hardware-independent performance threshold.
+
+## Gallery thumbnail request budget
+
+The near-viewport thumbnail queue starts at most six previews at once.
+Filtering retires queued previews of removed cards; an in-flight card
+retires its image request when it leaves the gallery. A stalled preview
+releases its slot after 12 seconds. No new request is sent until a card
+enters the existing near-viewport region. Browser-native lazy loading
+remains a fallback. The original file access, actions, selection and
+download bytes are unchanged.
+
+In the controlled packaged Chromium fixture, the previous build issued
+24 initial held preview requests; the candidate issued 6. All 24 previews
+could still load, and filtering did not start retired queued previews. The
+same gallery regression verified preserved keyboard focus and exact file
+bytes. Reproduce with tools/gallery-thumbnail-queue-browser.cjs and a
+packaged extension. This measures extension-gallery pressure, not website
+transfer speed or a network benchmark across all providers.
