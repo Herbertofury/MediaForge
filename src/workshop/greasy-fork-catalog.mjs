@@ -1,3 +1,5 @@
+import {codebergOrigin,isCodebergRepositoryPath} from './codeberg-listing.mjs';
+
 const apiBase='https://api.greasyfork.org';
 const endpoint=apiBase+'/en/scripts.json';
 const listingBase='https://greasyfork.org/en/scripts/';
@@ -284,6 +286,38 @@ export function gitlabCatalogRows(data){
 
 export async function searchGitlabCatalog(query,fetchFn=fetch){
   return gitlabCatalogRows(await requestJson(gitlabCatalogUrl(query),'search',fetchFn,'GitLab'));
+}
+
+export function codebergCatalogUrl(query){
+  if(typeof query!=='string'||query.trim().length<2||query.length>MAX_QUERY||
+     /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(query))
+    throw Error('Enter 2 to 80 plain search characters.');
+  const url=new URL('/api/v1/repos/search',codebergOrigin);
+  url.search=new URLSearchParams({q:query.trim(),limit:String(visibleLimit),private:'false'}).toString();
+  return url;
+}
+
+export function codebergCatalogRows(data){
+  const rows=data?.data;
+  if(data?.ok!==true||!Array.isArray(rows)||rows.length>visibleLimit)
+    throw Error('Codeberg did not return a bounded public repository list.');
+  const found=[],ids=new Set(),names=new Set();
+  for(const row of rows){
+    if(!idOk(row?.id)||row.private!==false||row.internal===true||typeof row.full_name!=='string')continue;
+    const full=row.full_name,key=full.toLowerCase();
+    if(!isCodebergRepositoryPath('/'+full))continue;
+    const [owner,repo]=full.split('/');
+    const url=codebergOrigin+'/'+full;
+    if(row.owner?.login!==owner||row.name!==repo||row.html_url!==url||ids.has(row.id)||names.has(key))continue;
+    ids.add(row.id);names.add(key);
+    found.push({id:row.id,name:full,description:safeText(row.description,320),version:'',authors:[],url,
+      ...(row.archived===true?{archived:true}:{})});
+  }
+  if(rows.length&&!found.length)throw Error('Codeberg did not return a verifiable public repository.');
+  return found;
+}
+export async function searchCodebergCatalog(query,fetchFn=fetch){
+  return codebergCatalogRows(await requestJson(codebergCatalogUrl(query),'search',fetchFn,'Codeberg'));
 }
 
 export async function searchTwoScriptCatalogs(query,fetchFn=fetch,onGroup=()=>{}){

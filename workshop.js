@@ -1567,8 +1567,8 @@ projectAdd.addEventListener('click',()=>{
 import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat'});
-const isRepository=source=>source==='github'||source==='gitlab';
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',codeberg:'Codeberg',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat'});
+const isRepository=source=>['github','gitlab','codeberg'].includes(source);
 const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
 const remoteCancel=document.getElementById('catalog-remote-cancel');

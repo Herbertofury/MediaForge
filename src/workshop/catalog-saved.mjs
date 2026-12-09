@@ -1,7 +1,10 @@
+import {codebergOrigin,isCodebergRepositoryPath} from './codeberg-listing.mjs';
+
 // Workshop bookmarks store listing identities only, never script content.
 export const SAVED_KEY='mediaforge.workshop.saved-listings.v1';
 export const MAX_SAVED=48;
 const providers={
+  codeberg:{origin:codebergOrigin,accept:isCodebergRepositoryPath},
   greasyfork:{origin:'https://greasyfork.org',path:/^\/en\/scripts\/[1-9]\d{0,15}$/u},
   scriptcat:{origin:'https://scriptcat.org',path:/^\/en\/script-show-page\/[1-9]\d{0,15}$/u},
   github:{origin:'https://github.com',path:/^\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u},
@@ -16,7 +19,7 @@ const allowed=(record)=>{
      /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069\uD800-\uDFFF]/u.test(name)||
      typeof url!=='string'||url.length>512||!url.startsWith(site.origin+'/'))return null;
   const path=url.slice(site.origin.length);
-  if(!site.path.test(path))return null;
+  if(!(site.accept?site.accept(path):site.path.test(path)))return null;
   // Match the literal string, not a normalized URL that could hide a path
   // change, credentials or an encoded redirect.
   const manual=record.manual===true;

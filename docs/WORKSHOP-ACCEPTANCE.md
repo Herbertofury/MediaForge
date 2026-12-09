@@ -318,3 +318,13 @@ It previews the title, host, and text without opening any source links.
 Only a separate merge adds unique chapters to the current draft in order.
 Exact duplicates leave existing entries intact; invalid files and any merge
 that exceeds the chapter limit leave the whole draft unchanged.
+
+Codeberg public repository discovery uses the documented
+[Forgejo repository-search API](https://forgejo.org/docs/latest/user/api/usage/)
+with one explicit, anonymous request per submitted search and a bounded first
+page. Rows must bind to the returned exact public repository and canonical
+Codeberg listing. Bookmarks may also be pasted directly without network.
+No asset, settings page, raw installer, or authorization is requested.
+The December 9 live anonymous Codeberg endpoint responded with HTTP 429;
+the tested positive result is a controlled API fixture, not a live listing
+acceptance claim. Rate limits are shown without retry or fallback.
