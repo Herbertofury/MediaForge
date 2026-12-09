@@ -8,7 +8,7 @@ const {chromium}=require('playwright');
 const COUNT=20000, ITERATIONS=5;
 const thumbnail='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="288"><rect width="512" height="288" fill="#5163a4"/></svg>';
 const light=('<div class="decor"><span>Fixture content</span></div>').repeat(2400);
-const main='<header><img src="/brand-logo.svg" width="20" height="20" alt="Brand logo"></header><article><img src="/feature.svg" width="512" height="288" alt="Feature"></article>';
+const main='<input aria-label="Resource test input"><header><img src="/brand-logo.svg" width="20" height="20" alt="Brand logo"></header><article><img src="/feature.svg" width="512" height="288" alt="Feature"></article>';
 const sub='<img src="/frame.svg" width="512" height="288" alt="Framed">';
 const fixture='<title>Discovery benchmark</title><style>.art{background-image:url(/style.svg);width:200px;height:120px}</style><main>'+
  main+'<div class="art"></div><div id="host"></div><iframe src="/frame" title="Frame"></iframe>'+light+
@@ -55,6 +55,13 @@ const tenth=n=>Math.round(n*10)/10;
    }
   });
   await worker.evaluate(()=>chrome.storage.local.set({autoProbeSizes:false}));
+  if(process.env.MFGX_RESOURCE_BURST==='1'){
+   await source.evaluate(async()=>{
+    for(let start=0;start<360;start+=24){
+     await Promise.all(Array.from({length:24},(_,offset)=>fetch('/timed-burst.svg?i='+(start+offset)).then(r=>r.text())));
+    }
+   });
+  }
   const id=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,origin+'/');
   assert.ok(id);
   const reads=await worker.evaluate(async({id,iterations})=>{
@@ -119,6 +126,47 @@ const tenth=n=>Math.round(n*10)/10;
   assert.equal(discovered.records.filter(rec=>rec.url===origin+'/extensionless-art').length,1);
   assert.equal(discovered.records.some(rec=>rec.url.includes('/noise.json?')),false);
   console.log('Media resource filtering: actual generic fetch noise omitted; detached extensionless image and fetched-only SVG retained.');
+  if(process.env.MFGX_RESOURCE_BURST==='1'){
+   const wanted=Array.from({length:360},(_,i)=>origin+'/timed-burst.svg?i='+i).sort();
+   const got=discovered.records.map(row=>row.url).filter(url=>url.startsWith(origin+'/timed-burst.svg?')).sort();
+   assert.deepEqual(got,wanted,'bounded discovery keeps every fetched-only source beyond a timing-buffer-sized burst');
+   await source.bringToFront();
+   const turn=source.getByRole('textbox',{name:'Resource test input'});
+   const live=worker.evaluate(async id=>{
+    const opts={target:{tabId:id,frameIds:[0]}};
+    const trace=await chrome.scripting.executeScript({...opts,func:()=>{
+      const scheduler=globalThis.scheduler;
+      if(typeof scheduler?.yield!=='function')return false;
+      const original=Object.getOwnPropertyDescriptor(scheduler,'yield');
+      const run=scheduler.yield;
+      globalThis.__fixtureYieldCount=0;
+      Object.defineProperty(scheduler,'yield',{configurable:true,value:()=>{globalThis.__fixtureYieldCount++;return run.call(scheduler);}});
+      globalThis.__stopYieldFixture=()=>{
+        if(original)Object.defineProperty(scheduler,'yield',original);
+        else delete scheduler.yield;
+        const count=globalThis.__fixtureYieldCount;
+        delete globalThis.__fixtureYieldCount;delete globalThis.__stopYieldFixture;
+        return count;
+      };
+      return true;
+    }});
+    let yieldCount=null,result;
+    try {result=await chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0});}
+    finally {
+      if(trace[0]?.result===true){
+        const stopped=await chrome.scripting.executeScript({...opts,func:()=>globalThis.__stopYieldFixture()});
+        yieldCount=stopped[0]?.result;
+      }
+    }
+    return {records:result.records,yieldCount};
+   },id);
+   await turn.press('a');
+   const checked=await live;
+   assert.equal(await turn.inputValue(),'a');
+   assert.deepEqual(checked.records.map(rec=>rec.url).filter(url=>url.startsWith(origin+'/timed-burst.svg?')).sort(),wanted);
+   console.log('Media resource slices: both deep passes retained 360 exact fetched-only sources and accepted real browser input.');
+   console.log(JSON.stringify({explicitDeepScanSchedulerYields:checked.yieldCount}));
+  }
   assert.ok(discovered.visible.includes(origin+'/feature.svg'),'Best Content retains visible feature');
   assert.ok(!discovered.visible.includes(origin+'/brand-logo.svg'),'Best Content hides fixture chrome');
   assert.ok(!discovered.selected.includes(origin+'/feature.svg'),'explicit deselection survives deep merge');
