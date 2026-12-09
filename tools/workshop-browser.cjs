@@ -824,8 +824,29 @@ let emittedBackupFiles=0;
     await diff.getByText('Comparison canceled. No files were saved.',{exact:true}).waitFor();
     assert.equal(await cancelSource.isVisible(),false);
     assert.equal(await diff.locator('li').count(),0);
+    await page.evaluate(()=>{
+      const NativeWorker=window.Worker;
+      window.sourceComparisonTerminations=0;
+      window.Worker=class extends NativeWorker {
+        constructor(url,options){
+          super(url,options);
+          this.stall=String(url).endsWith('/source-diff-worker.mjs');
+          if(this.stall)window.Worker=NativeWorker;
+        }
+        postMessage(...args){if(!this.stall)super.postMessage(...args);}
+        terminate(){if(this.stall)window.sourceComparisonTerminations++;super.terminate();}
+      };
+    });
+    await compareSource.click();
+    await cancelSource.focus();
+    await diff.getByText('Comparison timed out. No partial result was shown. Retry the same files or saved revisions.',{exact:true})
+      .waitFor({timeout:14000});
+    assert.equal(await page.evaluate(()=>window.sourceComparisonTerminations),1);
+    assert.equal(await compareSource.evaluate(node=>node===document.activeElement),true);
+    assert.equal(await diff.locator('li').count(),0);
     await compareSource.click();
     await diff.getByText('1 added line, 1 removed line.',{exact:true}).waitFor();
+    console.log('Workshop source comparison recovery: a stalled real worker was terminated once, keyboard focus recovered, and the same inputs succeeded on retry.');
     await newFile.setInputFiles(input('same.user.js',header+'const old=1;\nkeep\n'));
     assert.equal(await diff.locator('li').count(),0);
     await compareSource.click();

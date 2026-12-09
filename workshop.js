@@ -2,6 +2,7 @@ import {openSourceDraft,exportSourceDraft,DRAFT_LIMIT} from './src/workshop/sour
 import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
+import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
 import {MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
@@ -1402,7 +1403,7 @@ const sourceDiffStatus=document.getElementById('source-diff-status');
 const sourceDiffRows=document.getElementById('source-diff-rows');
 const sourceDiffCancel=document.getElementById('source-diff-cancel');
 const sourceDiffSubmit=document.getElementById('source-diff-submit');
-let sourceDiffWorker=null,finishSourceTiming=null;
+let sourceDiffJob=null,finishSourceTiming=null;
 const sourceBeforeSaved=document.getElementById('source-diff-before-saved');
 const sourceAfterSaved=document.getElementById('source-diff-after-saved');
 const sourceDiffLibraryStatus=document.getElementById('source-diff-library-status');
@@ -1431,7 +1432,7 @@ for(const [select,file] of [[sourceBeforeSaved,sourceBefore],[sourceAfterSaved,s
   select.addEventListener('change',()=>{file.disabled=Boolean(select.value);clearSourceDiff();});
 }
 function stopSourceDiff(outcome='canceled',workerMs=null){
-  sourceDiffWorker?.terminate();sourceDiffWorker=null;
+  sourceDiffJob?.cancel();sourceDiffJob=null;
   const finish=finishSourceTiming;finishSourceTiming=null;
   if(finish)finish(outcome,workerMs);
   sourceDiffCancel.hidden=true;
@@ -1445,7 +1446,7 @@ sourceBefore.addEventListener('change',clearSourceDiff);
 sourceAfter.addEventListener('change',clearSourceDiff);
 sourceCompare.addEventListener('toggle',()=>{
   if(sourceCompare.open)void fillSourceChoices();
-  else {++sourceLibraryGeneration;if(sourceDiffWorker)clearSourceDiff();}
+  else {++sourceLibraryGeneration;if(sourceDiffJob)clearSourceDiff();}
 });
 window.addEventListener('pagehide',()=>stopSourceDiff());
 sourceDiffCancel.addEventListener('click',()=>{
@@ -1463,10 +1464,11 @@ sourceDiffForm.addEventListener('submit',event=>{
   let worker;
   try {worker=new Worker(new URL('./src/workshop/source-diff-worker.mjs',import.meta.url),{type:'module'});}
   catch {stopSourceDiff('refused');sourceDiffStatus.textContent='Could not start local comparison. Try again.';return;}
-  sourceDiffWorker=worker;sourceDiffCancel.hidden=false;
+  const job=sourceDiffJob=runOneShotWorker(worker,{before,after},7500);
+  sourceDiffCancel.hidden=false;
   sourceDiffStatus.textContent='Comparing both files locally…';
   function finish(report){
-    if(sourceDiffWorker!==worker)return;
+    if(sourceDiffJob!==job)return;
     const restore=document.activeElement===sourceDiffCancel;
     const completed=report?.state==='same'||(report?.state==='changed'&&Array.isArray(report.rows));
     stopSourceDiff(completed?'complete':'refused',report?.workerMs);if(restore)sourceDiffSubmit.focus();
@@ -1487,10 +1489,9 @@ sourceDiffForm.addEventListener('submit',event=>{
       sourceDiffRows.append(line);
     }
   }
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
-  worker.addEventListener('error',()=>finish(null),{once:true});
-  worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage({before,after});} catch {finish(null);}
+  void job.result.then(({state,data})=>finish(state==='deadline'
+    ? {message:'Comparison timed out. No partial result was shown. Retry the same files or saved revisions.'}
+    : data));
 });
 
 const editorFile=document.getElementById('source-editor-file');
@@ -1615,10 +1616,9 @@ document.getElementById('source-editor-review').addEventListener('click',()=>{
 
 const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
 const draftSyntaxMode=document.getElementById('source-editor-syntax-mode');
-let draftSyntaxWorker,draftSyntaxTimer;
+let draftSyntaxJob;
 function stopDraftSyntax(){
-  draftSyntaxWorker?.terminate();draftSyntaxWorker=null;
-  clearTimeout(draftSyntaxTimer);draftSyntaxTimer=null;
+  draftSyntaxJob?.cancel();draftSyntaxJob=null;
 }
 const draftPerformance=document.getElementById('source-performance');
 const draftPerformanceNote=document.getElementById('source-performance-note');
@@ -1652,13 +1652,15 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
   clearDraftSyntax();
   if(!sourceDraft)return;
   const mode=draftSyntaxMode.value;
+  const text=editorText.value;
+  if(text.length>DRAFT_LIMIT){draftSyntaxStatus.textContent='Choose a JavaScript draft up to 256 KiB.';return;}
   let worker;
   try {worker=new Worker(new URL('./src/workshop/source-syntax-worker.mjs',import.meta.url),{type:'module'});}
   catch {draftSyntaxStatus.textContent='Could not start the syntax parser.';return;}
-  draftSyntaxWorker=worker;
+  const job=draftSyntaxJob=runOneShotWorker(worker,{text,mode},2500);
   draftSyntaxStatus.textContent='Checking JavaScript syntax locally…';
   function finish(answer){
-    if(draftSyntaxWorker!==worker)return;
+    if(draftSyntaxJob!==job)return;
     stopDraftSyntax();
     if(answer?.state==='valid'){
       draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
@@ -1667,9 +1669,7 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
     else if(answer?.state==='syntax')draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
     else draftSyntaxStatus.textContent=answer?.message||'Could not check syntax. No verdict was made.';
   }
-  draftSyntaxTimer=setTimeout(()=>finish({message:'Syntax check timed out. No verdict was made.'}),2500);
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
-  worker.addEventListener('error',()=>finish(null),{once:true});
-  worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage({text:editorText.value,mode});} catch {finish(null);}
+  void job.result.then(({state,data})=>finish(state==='deadline'
+    ? {message:'Syntax check timed out. No verdict was made.'}
+    : data));
 });
