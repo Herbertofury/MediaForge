@@ -8,7 +8,7 @@ const {chromium}=require('playwright');
 const COUNT=20000, ITERATIONS=5;
 const thumbnail='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="288"><rect width="512" height="288" fill="#5163a4"/></svg>';
 const light=('<div class="decor"><span>Fixture content</span></div>').repeat(2400);
-const main='<article><img src="/feature.svg" width="512" height="288" alt="Feature"></article>';
+const main='<header><img src="/brand-logo.svg" width="20" height="20" alt="Brand logo"></header><article><img src="/feature.svg" width="512" height="288" alt="Feature"></article>';
 const sub='<img src="/frame.svg" width="512" height="288" alt="Framed">';
 const fixture='<title>Discovery benchmark</title><style>.art{background-image:url(/style.svg);width:200px;height:120px}</style><main>'+
  main+'<div class="art"></div><div id="host"></div><iframe src="/frame" title="Frame"></iframe>'+light+
@@ -24,6 +24,7 @@ const tenth=n=>Math.round(n*10)/10;
  const server=http.createServer((req,res)=>{
   if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(fixture);
   if(req.url==='/frame')return res.writeHead(200,{'Content-Type':'text/html'}).end(sub);
+  if(req.url==='/feature.svg')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail.replace('</svg>','<desc>'+'Full-size fixture media '.repeat(500)+'</desc></svg>'));
   if(/\.svg(?:$|\?)/.test(req.url))return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail);
   res.writeHead(404).end();
  });
@@ -39,6 +40,7 @@ const tenth=n=>Math.round(n*10)/10;
   const worker=context.serviceWorkers().find(matches)||await context.waitForEvent('serviceworker',{predicate:matches,timeout:18000});
   const source=await context.newPage();
   await source.goto(origin);
+  await source.evaluate(()=>fetch('/network-only.svg').then(r=>r.text()));
   await worker.evaluate(()=>chrome.storage.local.set({autoProbeSizes:false}));
   const id=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,origin+'/');
   assert.ok(id);
@@ -67,6 +69,47 @@ const tenth=n=>Math.round(n*10)/10;
   const observed=await panel.evaluate(()=>records.map(rec=>rec.url));
   for(const file of ['feature.svg','frame.svg','style.svg','shadow.svg'])
    assert.ok(observed.includes(origin+'/'+file),'sidebar deep scan missed '+file);
+  // Hold only delivery of the genuine background scan result so the fixture
+  // can interact with the visible instant lane before deep discovery merges.
+  await panel.evaluate(()=>{
+   const original=sendRuntime;
+   let release;
+   const gate=new Promise(resolve=>{release=resolve;});
+   window.releaseFixtureDiscovery=()=>{sendRuntime=original;release();};
+   sendRuntime=message=>{
+    const result=original(message);
+    return message.type==='mfgx:scanTab'?Promise.all([result,gate]).then(([state])=>state):result;
+   };
+  });
+  await panel.locator('[data-quick=smart]').click();
+  await panel.locator('#refresh').click();
+  await panel.getByText(/instant content.*deep scan finishing/).waitFor();
+  const feature=panel.locator('.media-card').filter({hasText:'/feature.svg'}).locator('input[data-select]');
+  await feature.waitFor({state:'attached',timeout:5000});
+  assert.equal(await panel.evaluate(url=>records.some(rec=>rec.url===url),origin+'/network-only.svg'),false,
+    'the instant lane must not wait for or sweep the resource cache');
+  await feature.focus();
+  if(!await feature.isChecked())await panel.keyboard.press('Space');
+  assert.equal(await feature.isChecked(),true);
+  await panel.keyboard.press('Space');
+  assert.equal(await feature.isChecked(),false);
+  await panel.evaluate(()=>window.releaseFixtureDiscovery());
+  await panel.getByText(/deep scan complete/).waitFor();
+  const discovered=await panel.evaluate(()=>({
+   records:records.map(({url,source})=>({url,source})),
+   visible:visibleRecords.map(rec=>rec.url),
+   selected:[...selected].map(id=>recordById.get(id)?.url)
+  }));
+  for(const file of ['feature.svg','frame.svg','style.svg','shadow.svg','network-only.svg'])
+   assert.equal(discovered.records.filter(rec=>rec.url===origin+'/'+file).length,1,'one merged row for '+file);
+  assert.match(discovered.records.find(rec=>rec.url===origin+'/network-only.svg').source,/network/);
+  assert.ok(discovered.visible.includes(origin+'/feature.svg'),'Best Content retains visible feature');
+  assert.ok(!discovered.visible.includes(origin+'/brand-logo.svg'),'Best Content hides fixture chrome');
+  assert.ok(!discovered.selected.includes(origin+'/feature.svg'),'explicit deselection survives deep merge');
+  await panel.locator('[data-quick=all]').click();
+  await panel.locator('.media-card').filter({hasText:'/brand-logo.svg'}).waitFor();
+  assert.equal(await feature.isChecked(),false,'All Media must not restore the removed selection');
+  console.log('Media discovery continuity: instant deselection survives exact deep frame, shadow, stylesheet and resource merge; Best Content and All Media preserve distinct views.');
   const cdp=await context.newCDPSession(panel);
   await cdp.send('Performance.enable');
   const heap=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value])).JSHeapUsedSize;
@@ -121,7 +164,7 @@ const tenth=n=>Math.round(n*10)/10;
    warmSamples:ITERATIONS-1,domFixture:2400,firstFastQueryMs:tenth(reads[0].initial),
    warmFastMedianMs:tenth(med(reads.slice(1).map(r=>r.initial))),
    firstForcedFrameDiscoveryMs:tenth(reads[0].deep),warmForcedFrameDiscoveryMedianMs:tenth(med(reads.slice(1).map(r=>r.deep))),
-   verifiedDiscoveredMedia:4,uiRecordCount:COUNT,uiPrepareMs:tenth(metrics.seed),
+   verifiedDiscoveredMedia:5,uiRecordCount:COUNT,uiPrepareMs:tenth(metrics.seed),
    warmNarrowFilterMedianMs:tenth(med(metrics.results.slice(1).filter(r=>r.narrow).map(r=>r.ms))),
    warmAllFilterMedianMs:tenth(med(metrics.results.slice(1).filter(r=>!r.narrow).map(r=>r.ms))),
    maxMounted:Math.max(...metrics.results.map(r=>r.mounted))
