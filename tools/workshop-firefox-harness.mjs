@@ -22,6 +22,23 @@ async function verify() {
   await load(workshopUrl.href);
   const doc=frame.contentDocument;
   if(doc.querySelectorAll('.catalog .listing').length!==7) throw Error('Catalog missing');
+  const views=['view-profile','local-library','source-editor','performance'];
+  doc.documentElement.style.fontSize='200%';
+  for(const id of views)doc.getElementById(id).open=true;
+  for(const width of [320,1120]){
+    frame.style.width=width+'px';
+    const viewport=frame.contentWindow.innerWidth;
+    const search=doc.getElementById('catalog-search');
+    const file=doc.getElementById('source-editor-file');
+    const size=parseFloat(frame.contentWindow.getComputedStyle(search).fontSize);
+    if(viewport!==width || doc.documentElement.scrollWidth>viewport ||
+        file.getBoundingClientRect().right>viewport || size<28)
+      throw Error('Enlarged text overflow at '+width+': '+JSON.stringify({
+        viewport,scrollWidth:doc.documentElement.scrollWidth,right:file.getBoundingClientRect().right,size}));
+  }
+  frame.style.removeProperty('width');
+  doc.documentElement.style.removeProperty('font-size');
+  for(const id of views)doc.getElementById(id).open=false;
   const status=doc.getElementById('preset-status');
   const text=await new Promise((resolve,reject)=>{
     const finish=()=>{
@@ -161,7 +178,7 @@ async function verify() {
   await until(()=>statusNext.textContent==='Next article ready to review. Nothing was added.');
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
-  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
+  return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
     ...(savedListings?{savedListings}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
