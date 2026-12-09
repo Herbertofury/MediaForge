@@ -4,7 +4,7 @@ import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-p
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
@@ -1235,10 +1235,10 @@ const sayBackup=message=>{backupStatus.textContent=message;};
 function syncBackupSelection(){
   const selected=backupSelected.size;
   const busy=Boolean(backupJob||backupWriting);
-  backupDownload.textContent=selected||libraryCount>MAX_BACKUP_COPIES?'Download selected backup':'Download library backup';
-  backupDownload.disabled=busy||(!selected&&libraryCount>MAX_BACKUP_COPIES);
+  backupDownload.textContent=selected?'Download selected backup':'Download library backup';
+  backupDownload.disabled=busy;
   backupSelectionStatus.textContent=selected?selected+' selected for this backup (up to 12).':libraryCount>MAX_BACKUP_COPIES?
-    'Select up to 12 saved copies. This library is too large for one portable backup.':'';
+    'Download all saved copies, or select up to 12 for a smaller backup.':'';
   backupClearSelection.hidden=!selected;
   backupClearSelection.disabled=busy;
   for(const checkbox of localRows.querySelectorAll('[data-backup-copy]')){
@@ -1253,11 +1253,11 @@ backupClearSelection.addEventListener('click',()=>{
 });
 function syncBackupCount(){
   const raw=backupExpectedCount.value.trim();
-  const valid=raw===''||/^(?:[1-9]|1[0-2])$/u.test(raw);
+  const valid=raw===''||(/^[1-9][0-9]{0,2}$/u.test(raw)&&Number(raw)<=MAX_COPIES);
   backupExpectedCount.setAttribute('aria-invalid',String(!valid));
   const found=backupPreview?.length;
   const wrong=valid&&raw!==''&&found!==undefined&&Number(raw)!==found;
-  const message=!valid?'Enter a whole number from 1 to 12, or leave this blank.':
+  const message=!valid?'Enter a whole number from 1 to 120, or leave this blank.':
     wrong?'Expected '+raw+' originals, but this backup contains '+found+'. Nothing was restored.':'';
   if(backupCountStatus.textContent!==message)backupCountStatus.textContent=message;
   const chosen=backupRestoreSelected.size;
@@ -1395,8 +1395,8 @@ backupInput.addEventListener('change',()=>{
   backupInput.value='';
   if(!file){sayBackup('');return;}
   const complete=measured('backup');
-  if(!file.size || file.size>MAX_BACKUP_BYTES){
-    sayBackup('Choose a Workshop backup under 4.01 MiB.');
+  if(!file.size || file.size>MAX_LIBRARY_BACKUP_BYTES){
+    sayBackup('Choose a Workshop backup within the local size limit.');
     complete('refused');
     return;
   }

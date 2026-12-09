@@ -1,4 +1,4 @@
-import {MAX_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup} from './local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup} from './local-library.mjs';
 
 self.addEventListener('message',async ({data:file})=>{
   const start=performance.now();
@@ -8,8 +8,8 @@ self.addEventListener('message',async ({data:file})=>{
       self.postMessage({ok:true,bytes,elapsedMs:performance.now()-start},[bytes.buffer]);
       return;
     }
-    if (!(file instanceof File) || !file.size || file.size>MAX_BACKUP_BYTES) {
-      throw Error('Choose a Workshop backup under 4.01 MiB.');
+    if (!(file instanceof File) || !file.size || file.size>MAX_LIBRARY_BACKUP_BYTES) {
+      throw Error('Choose a Workshop backup within the local size limit.');
     }
     const {copies,source}=await previewInactiveBackup(file);
     self.postMessage({ok:true,copies,source,elapsedMs:performance.now()-start},copies.map(copy=>copy.bytes));

@@ -140,6 +140,8 @@ export function readLocalCopy(id) {
 
 const backupFormat='mediaforge-inactive-library';
 export const MAX_BACKUP_BYTES=4*1024*1024+4096;
+export const MAX_LIBRARY_BACKUP_BYTES=MAX_COPIES*(4*Math.ceil(MAX_LIBRARY_BYTES/3)+96)+4096;
+const largeBackupPrefix='{"format":"mediaforge-inactive-library","version":2,"files":[';
 
 export async function exportInactiveBackup(selected) {
   const ids=Array.isArray(selected)&&selected.length<=MAX_BACKUP_COPIES?Array.from(selected):null;
@@ -157,11 +159,11 @@ export async function exportInactiveBackup(selected) {
       }
       done({copies:result});return;
     }
-    const found=entries.getAll(undefined,MAX_BACKUP_COPIES+1);
+    const found=entries.getAll(undefined,MAX_COPIES+1);
     found.onsuccess=()=>{
       const result=found.result.map(entry=>({entry}));
       // A default whole-library backup must never silently omit originals.
-      if(result.length>MAX_BACKUP_COPIES){done({overLimit:true});return;}
+      if(result.length>MAX_COPIES){done({overLimit:true});return;}
       for(const copy of result) {
         const request=files.get(copy.entry.id);
         request.onsuccess=()=>{copy.bytes=request.result;};
@@ -169,7 +171,7 @@ export async function exportInactiveBackup(selected) {
       done({copies:result});
     };
   });
-  if(overLimit)throw Error('This library exceeds one portable backup. Select up to 12 copies. Nothing was downloaded.');
+  if(overLimit)throw Error('This library exceeds the local capacity limit. Nothing was downloaded.');
   if(copies.some(({entry,bytes})=>!entry||!(bytes instanceof ArrayBuffer)))
     throw Error('A selected original is missing. Refresh the library and try again. Nothing was downloaded.');
   copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
@@ -182,7 +184,7 @@ export async function exportInactiveBackup(selected) {
     for(let start=0;start<raw.length;start+=8192) binary+=String.fromCharCode(...raw.subarray(start,start+8192));
     files.push({sha256:entry.id,base64:btoa(binary)});
   }
-  return JSON.stringify({format:backupFormat,version:1,files});
+  return JSON.stringify({format:backupFormat,version:files.length>MAX_BACKUP_COPIES?2:1,files});
 }
 
 export function parseBackupJSON(bytes){
@@ -218,21 +220,27 @@ async function reviewManagerOriginals(originals,source) {
   return {copies,source};
 }
 export async function previewInactiveBackup(file) {
-  if(!file?.size||file.size>MAX_BACKUP_BYTES)throw Error('Choose a local backup under 4.01 MiB.');
+  if(!file?.size||file.size>MAX_LIBRARY_BACKUP_BYTES)throw Error('Choose a Workshop backup within the local size limit.');
+  const large=file.size>MAX_BACKUP_BYTES;
+  // A large ordinary manager backup remains out of scope. The large native
+  // format is recognized by our own compact header before reading its body.
+  if(large&&!(await file.slice(0,largeBackupPrefix.length).text()).startsWith(largeBackupPrefix))
+    throw Error('Large backup files must be a complete Workshop library export.');
   const bytes=await file.arrayBuffer();
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
-  if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
+  if(!large&&bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
     const {managerZipOriginals}=await import('./manager-backup-zip.mjs');
     const {originals,source}=await managerZipOriginals(bytes,MAX_BACKUP_COPIES,parseBackupJSON,inspectLibrarySource);
     return reviewManagerOriginals(originals,source);
   }
   const data=parseBackupJSON(bytes);
-  if(data&&Object.hasOwn(data,'scripts')&&!Object.hasOwn(data,'format')&&!Object.hasOwn(data,'files')){
+  if(!large&&data&&Object.hasOwn(data,'scripts')&&!Object.hasOwn(data,'format')&&!Object.hasOwn(data,'files')){
     if(bytes.byteLength>4*1024*1024)throw Error('Choose a Tampermonkey JSON backup of at most 4 MiB.');
     return reviewTampermonkey(data);
   }
-  if(!data||data.format!==backupFormat||data.version!==1||!Array.isArray(data.files)||
-    data.files.length>MAX_BACKUP_COPIES||Object.keys(data).length!==3)throw Error('Unsupported Workshop backup.');
+  const limit=data?.version===2?MAX_COPIES:data?.version===1&&!large?MAX_BACKUP_COPIES:0;
+  if(!limit||!data||data.format!==backupFormat||!Array.isArray(data.files)||
+    data.files.length>limit||Object.keys(data).length!==3)throw Error('Unsupported Workshop backup.');
   const copies=[],seen=new Set();
   for(const record of data.files){
     if(!record||Object.keys(record).length!==2||typeof record.sha256!=='string'||
@@ -246,8 +254,8 @@ export async function previewInactiveBackup(file) {
 }
 
 export function restoreInactiveBackup(copies) {
-  if(!Array.isArray(copies)||copies.length>MAX_BACKUP_COPIES)
-    return Promise.reject(Error('Restore no more than 12 originals in one backup.'));
+  if(!Array.isArray(copies)||copies.length>MAX_COPIES)
+    return Promise.reject(Error('Restore no more than 120 originals in one backup.'));
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata), files=tx.objectStore(originals);
     const find=entries.getAllKeys(undefined,MAX_COPIES+1);

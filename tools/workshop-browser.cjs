@@ -425,7 +425,7 @@ async function main() {
     await page.locator('#backup-form').evaluate(form=>form.requestSubmit());
     assert.equal(await libraryRows.count(),1);
     await expectedCount.fill('1.5');
-    await countStatus.getByText('Enter a whole number from 1 to 12, or leave this blank.',{exact:true}).waitFor();
+    await countStatus.getByText('Enter a whole number from 1 to 120, or leave this blank.',{exact:true}).waitFor();
     assert.equal(await backupRestore.isEnabled(),false);
     await expectedCount.fill('1');
     assert.equal(await backupRestore.isEnabled(),true,'corrected count unlocks same reviewed file');
@@ -679,15 +679,21 @@ async function main() {
         await lib.saveLocalCopy(snapshot);
         entries.push({id:snapshot.entry.id,raw});
       }
-      try{await lib.exportInactiveBackup();throw Error('oversized whole export unexpectedly succeeded');}
-      catch(error){if(!error.message.includes('exceeds one portable backup'))throw error;}
       return entries;
     });
     await page.getByText('My inactive scripts',{exact:true}).click();
     await page.getByText('My inactive scripts',{exact:true}).click();
     await page.getByText('Page 1 of 3 · 25 inactive copies',{exact:true}).waitFor();
     assert.equal(await libraryRows.count(),12);
-    assert.equal(await page.getByRole('button',{name:'Download selected backup',exact:true}).isEnabled(),false);
+    const wholeExport=page.getByRole('button',{name:'Download library backup',exact:true});
+    const [whole]=await Promise.all([page.waitForEvent('download'),wholeExport.click()]);
+    const wholeText=await fs.readFile(await whole.path(),'utf8');
+    const wholeBackup=JSON.parse(wholeText);
+    assert.equal(wholeBackup.version,2);
+    assert.deepEqual(wholeBackup.files,selections.map(row=>({sha256:row.id,base64:Buffer.from(row.raw).toString('base64')}))
+      .sort((a,b)=>a.sha256.localeCompare(b.sha256)));
+    await page.getByText('Backup saved. No approvals or settings included.',{exact:true}).waitFor();
+    console.log('Workshop whole-library backup: all 25 original files saved exactly in one local version 2 archive.');
     const checkbox=libraryRows.locator('[data-backup-copy]').first();
     const firstId=await checkbox.getAttribute('data-backup-copy');
     await checkbox.check();
@@ -731,7 +737,7 @@ async function main() {
     await page.getByText('Page 1 of 2 · 24 inactive copies',{exact:true}).waitFor();
     assert.equal(await libraryRows.locator('[data-backup-copy]:checked').count(),1);
     await page.getByRole('button',{name:'Clear backup selection',exact:true}).click();
-    assert.equal(await selectedExport.isEnabled(),false);
+    assert.equal(await wholeExport.isEnabled(),true);
     await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       await Promise.all((await lib.listLocalCopies()).map(row=>lib.removeLocalCopy(row.id)));
