@@ -18,6 +18,33 @@ Latency figures are diagnostic, not hard CI budgets: this deliberately
 bounded baseline is not field INP, an equivalent upstream userscript
 comparison, or proof of site/browser-wide responsiveness.
 
+### Native versus original-manager runtime pilot
+
+Use the official [Violentmonkey 2.50.0 MV3 ZIP](https://github.com/violentmonkey/violentmonkey/releases/tag/v2.50.0)
+as `MFGX_MANAGER_ZIP`, a disposable artifact parent as `MFGX_TEMP_ROOT`,
+and optionally set `CHROMIUM` to the desired executable. Run
+`node tools/workshop-native-runtime-bench.cjs`.
+The harness checks the vendor ZIP digest, uses the browser's visible consent
+control in fresh profiles, and runs the same inert `@grant none` source in
+the manager and in the native development fixture. Both must mark the
+same 600 rows in order without changing their text or running outside the
+approved route. A bare profile has no script. Twelve measured runs per
+lane follow warm-up and rotate all orders twice.
+
+Windows pilot, milliseconds from navigation start to exact result:
+
+| Browser | Violentmonkey p50 / p95 | Native fixture p50 / p95 |
+| --- | ---: | ---: |
+| Playwright Chromium | 31.0 / 45.8 | 24.7 / 33.8 |
+| Playwright Chromium repeat | 31.6 / 34.8 | 21.0 / 31.1 |
+| Opera GX 140.0.6074.73 | 36.3 / 38.5 | 28.5 / 33.2 |
+
+The native fixture reached the result sooner in this pilot. It did not
+make the DOM loop itself faster: measured median work was 0.9 ms native
+versus 0.5–0.6 ms in the manager. Input is measured only after the script
+finishes. This is not field INP, a statistical speed guarantee, proof for
+arbitrary userscripts or GM APIs, or a public-release gate pass.
+
 ### On-demand source-tab sample
 
 With Workshop opened from a web page, its performance panel can ask the
