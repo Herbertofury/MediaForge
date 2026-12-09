@@ -1027,7 +1027,15 @@ remoteForm.addEventListener('submit',event=>{
       const byline=element('p','Greasy Fork'+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
       const review=element('a','Review listing on Greasy Fork');
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
-      item.append(name,byline,element('p',row.description),review);remoteRows.append(item);
+      item.append(name,byline,element('p',row.description),review);
+      if(row.slug){
+        const history=element('button','Check revision history');
+        history.type='button';history.className='button button-quiet';
+        history.setAttribute('aria-controls','catalog-history');
+        history.addEventListener('click',()=>checkListingHistory(row,history));
+        item.append(history);
+      }
+      remoteRows.append(item);
     }
     remoteStatus.textContent=reply.rows.length ? reply.rows.length+(reply.rows.length===1?' public listing for “':' public listings for “')+query+'”. Review before installing any script.' : 'No public listings matched “'+query+'”.';
   }
@@ -1084,3 +1092,58 @@ nextOpen.addEventListener('click',async()=>{
   } catch {nextStatus.textContent='Could not confirm navigation. Check the source tab.';}
   finally {nextFind.disabled=false;nextFind.focus();}
 });
+
+const historyPanel=document.getElementById('catalog-history');
+const historyTitle=document.getElementById('catalog-history-title');
+const historyStatus=document.getElementById('catalog-history-status');
+const historyRows=document.getElementById('catalog-history-rows');
+const historyCancel=document.getElementById('catalog-history-cancel');
+let historyWorker=null,historyTrigger=null;
+function stopHistory(){
+  historyWorker?.terminate();historyWorker=null;historyCancel.hidden=true;
+}
+function resetHistory(){
+  stopHistory();historyPanel.hidden=true;historyRows.replaceChildren();historyTrigger=null;
+}
+historyCancel.addEventListener('click',()=>{
+  stopHistory();historyStatus.textContent='Stopped waiting. A request already sent cannot be recalled.';historyTrigger?.focus();
+});
+remoteQuery.addEventListener('input',resetHistory);
+remoteForm.addEventListener('submit',resetHistory);
+document.getElementById('catalog-remote').addEventListener('toggle',event=>{
+  if(!event.currentTarget.open)resetHistory();
+});
+window.addEventListener('pagehide',stopHistory);
+
+function checkListingHistory(listing,trigger){
+  resetHistory();historyTrigger=trigger;historyPanel.hidden=false;
+  historyTitle.textContent=listing.name+' · revision history';historyTitle.focus();
+  historyStatus.textContent='Checking Greasy Fork for published revisions…';
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});}
+  catch {historyStatus.textContent='The history check could not start. Try again.';return;}
+  historyWorker=worker;historyCancel.hidden=false;
+  function finish(reply){
+    if(historyWorker!==worker)return;
+    const restoreFocus=document.activeElement===historyCancel;
+    stopHistory();if(restoreFocus)trigger.focus();
+    if(reply?.ok!==true||!Array.isArray(reply.history?.rows)){
+      historyStatus.textContent=reply?.message||'Could not read Greasy Fork revision history.';return;
+    }
+    const {rows,total}=reply.history;
+    historyStatus.textContent=rows.length?
+      (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from Greasy Fork. No script files downloaded.':
+      'Greasy Fork returned no published revisions.';
+    for(const row of rows){
+      const item=element('li','');
+      const link=element('a','View revision '+row.revision+' on Greasy Fork');
+      link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
+      item.append(element('strong',row.label),element('p',row.date.slice(0,10)+(row.reusedLabel?' · Version label reused':'')),link);
+      historyRows.append(item);
+    }
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage({type:'history',id:listing.id,slug:listing.slug});} catch {finish(null);}
+}

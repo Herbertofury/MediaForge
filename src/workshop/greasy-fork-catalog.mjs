@@ -1,11 +1,24 @@
-const endpoint='https://api.greasyfork.org/en/scripts.json';
+const apiBase='https://api.greasyfork.org';
+const endpoint=apiBase+'/en/scripts.json';
 const listingBase='https://greasyfork.org/en/scripts/';
+const publicOrigin='https://greasyfork.org';
 export const MAX_QUERY=80;
 const responseLimit=256*1024;
 const visibleLimit=12;
+const historyLimit=50;
 
 const safeText=(value,limit)=>typeof value==='string'?
   value.slice(0,limit).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').trim():'';
+const idOk=value=>Number.isSafeInteger(value)&&value>0;
+const parseUrl=value=>{try{return new URL(value);}catch{return null;}};
+
+function canonicalSlug(value,id){
+  if(!idOk(id)||typeof value!=='string'||value.length>360)return null;
+  const url=parseUrl(value);
+  if(!url||url.origin!==publicOrigin||url.username||url.password||url.search||url.hash)return null;
+  const slug=/^\/(?:en\/)?scripts\/([1-9]\d{0,15}-[a-z0-9][a-z0-9-]{0,189})$/.exec(url.pathname)?.[1];
+  return slug?.startsWith(id+'-') ? slug : null;
+}
 
 export function catalogUrl(query){
   if(typeof query!=='string' || query.trim().length<2 || query.length>MAX_QUERY)throw Error('Enter 2 to 80 search characters.');
@@ -16,30 +29,57 @@ export function catalogRows(data){
   if(!Array.isArray(data))throw Error('Greasy Fork did not return a listing array.');
   const found=[];const seen=new Set();
   for(const row of data){
-    if(!Number.isSafeInteger(row?.id)||row.id<=0||seen.has(row.id))continue;
+    if(!idOk(row?.id)||seen.has(row.id))continue;
     const name=safeText(row.name,160);
     if(!name)continue;
     seen.add(row.id);
     const authors=Array.isArray(row.users)?row.users.slice(0,4).map(author=>safeText(author?.name,60)).filter(Boolean):[];
-    found.push({id:row.id,name,description:safeText(row.description,320),version:safeText(row.version,48),authors,url:listingBase+row.id});
+    const slug=canonicalSlug(row.url,row.id);
+    found.push({id:row.id,name,description:safeText(row.description,320),version:safeText(row.version,48),authors,url:listingBase+row.id,...(slug?{slug}:{})});
     if(found.length===visibleLimit)break;
   }
   if(data.length && !found.length)throw Error('Greasy Fork did not return a usable listing.');
   return found;
 }
 
-export async function searchCatalog(query,fetchFn=fetch){
-  const url=catalogUrl(query);
+export function revisionHistoryUrl(id,slug){
+  if(typeof slug!=='string' || canonicalSlug(listingBase+slug,id)!==slug)throw Error('No verified Greasy Fork history route for this listing.');
+  return new URL(apiBase+'/en/scripts/'+slug+'/versions.json');
+}
+
+export function revisionRows(data,id,slug){
+  revisionHistoryUrl(id,slug);
+  if(!Array.isArray(data))throw Error('Greasy Fork did not return a revision array.');
+  const seen=new Set(),rows=[],labels=new Map();
+  const path='/en/scripts/'+slug;
+  for(const row of data){
+    if(typeof row?.url!=='string'||row.url.length>360)continue;
+    const url=parseUrl(row.url);
+    if(!url||url.origin!==apiBase||url.pathname!==path||url.username||url.password||url.hash)continue;
+    const revision=/^\?version=([1-9]\d{0,15})$/.exec(url.search)?.[1];
+    const label=safeText(row.version,48);
+    const date=row.created_at;
+    if(!revision||!idOk(Number(revision))||!label||typeof date!=='string'||
+      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(date)||!Number.isFinite(Date.parse(date))||seen.has(revision))continue;
+    seen.add(revision);labels.set(label,(labels.get(label)||0)+1);
+    rows.push({revision,label,date:new Date(date).toISOString(),url:publicOrigin+path+'?version='+revision});
+  }
+  if(data.length&&!rows.length)throw Error('Greasy Fork did not return usable revision metadata.');
+  rows.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.revision)-Number(a.revision));
+  return {total:rows.length,rows:rows.slice(0,historyLimit).map(row=>({...row,reusedLabel:labels.get(row.label)>1}))};
+}
+
+async function requestJson(url,operation,fetchFn){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),8500);
   try {
     const response=await fetchFn(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
-    if(response.status===429)throw Error('Greasy Fork is limiting searches. Try again later.');
+    if(response.status===429)throw Error(operation==='search'?'Greasy Fork is limiting searches. Try again later.':'Greasy Fork is limiting history requests. Try again later.');
     if(!response.ok)throw Error('Greasy Fork did not allow or complete this request.');
     if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')||'') || !response.body)
       throw Error('Greasy Fork did not return JSON.');
     const length=Number(response.headers.get('content-length'));
-    if(length>responseLimit)throw Error('The search response is too large. Try a more specific search.');
+    if(length>responseLimit)throw Error('The '+operation+' response is too large to display safely.');
     const reader=response.body.getReader(); let received=0,text='';
     const decoder=new TextDecoder('utf-8',{fatal:true});
     try {
@@ -47,18 +87,24 @@ export async function searchCatalog(query,fetchFn=fetch){
         const {done,value}=await reader.read();
         if(done)break;
         received+=value.byteLength;
-        if(received>responseLimit)throw Error('The search response is too large. Try a more specific search.');
+        if(received>responseLimit)throw Error('The '+operation+' response is too large to display safely.');
         text+=decoder.decode(value,{stream:true});
       }
       text+=decoder.decode();
     } catch(error) {await reader.cancel().catch(()=>{});throw error;}
     finally {reader.releaseLock();}
-    let data;
-    try {data=JSON.parse(text);} catch {throw Error('Greasy Fork did not return valid JSON.');}
-    return catalogRows(data);
+    try {return JSON.parse(text);} catch {throw Error('Greasy Fork did not return valid JSON.');}
   } catch(error) {
-    if(controller.signal.aborted)throw Error('Greasy Fork search timed out. You can retry.');
-    if(error instanceof TypeError)throw Error('Could not connect to the Greasy Fork catalog.');
+    if(controller.signal.aborted)throw Error('Greasy Fork '+operation+' timed out. You can retry.');
+    if(error instanceof TypeError)throw Error('Could not connect to Greasy Fork for '+operation+'.');
     throw error;
   } finally {clearTimeout(timeout);}
+}
+
+export async function searchCatalog(query,fetchFn=fetch){
+  return catalogRows(await requestJson(catalogUrl(query),'search',fetchFn));
+}
+
+export async function checkRevisionHistory(id,slug,fetchFn=fetch){
+  return revisionRows(await requestJson(revisionHistoryUrl(id,slug),'history',fetchFn),id,slug);
 }
