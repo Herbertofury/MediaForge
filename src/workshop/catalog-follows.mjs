@@ -1,60 +1,71 @@
-import {revisionHistoryUrl} from './greasy-fork-catalog.mjs';
-const DB='mediaforge-workshop-follows';
-const STORE='greasy-fork-scripts';
+import {revisionHistoryUrl,scriptCatHistoryUrl} from './greasy-fork-catalog.mjs';
+// Separate databases preserve the original Greasy Fork store and keep the
+// same numeric ID on two providers from sharing a baseline.
+const spaces={
+  greasyfork:['mediaforge-workshop-follows','greasy-fork-scripts'],
+  scriptcat:['mediaforge-workshop-follow-scriptcat','stable-scripts'],
+};
 const MAX_FOLLOWS=48;
 
 const positive=value=>Number.isSafeInteger(value)&&value>0;
 const safeString=(value,limit)=>typeof value==='string'&&value.length>0&&value.length<=limit&&
   !/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value);
 
-function record(listing,baseline){
-  revisionHistoryUrl(listing?.id,listing?.slug);
+function record(listing,baseline,source){
+  if(source==='scriptcat'){
+    scriptCatHistoryUrl(listing?.id);
+    if(baseline?.channel!=='Stable')throw Error('Choose a published stable ScriptCat revision.');
+  }else if(source==='greasyfork')revisionHistoryUrl(listing?.id,listing?.slug);
+  else throw Error('Unknown follow provider.');
   if(!safeString(listing.name,160)||!safeString(baseline?.label,48)||
     typeof baseline?.revision!=='string'||!/^[1-9]\d{0,15}$/.test(baseline.revision)||
     !positive(Number(baseline.revision))||typeof baseline?.date!=='string'||
     !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(baseline.date)||!Number.isFinite(Date.parse(baseline.date)))
     throw Error('This revision cannot be remembered.');
-  return {id:listing.id,slug:listing.slug,name:listing.name,
+  return {id:listing.id,...(source==='scriptcat'?{channel:'Stable'}:{slug:listing.slug}),name:listing.name,
     revision:baseline.revision,label:baseline.label,date:baseline.date};
 }
 
-function open(){
+function open(dbName,storeName){
   return new Promise((resolve,reject)=>{
-    const req=indexedDB.open(DB,1);
-    req.onupgradeneeded=()=>req.result.createObjectStore(STORE,{keyPath:'id'});
+    const req=indexedDB.open(dbName,1);
+    req.onupgradeneeded=()=>req.result.createObjectStore(storeName,{keyPath:'id'});
     req.onsuccess=()=>resolve(req.result);
     req.onerror=()=>reject(req.error);
     req.onblocked=()=>reject(Error('Close any older Workshop tabs and retry.'));
   });
 }
 
-async function transaction(mode,run){
-  const db=await open();
+async function transaction(source,mode,run){
+  if(!Object.hasOwn(spaces,source))throw Error('Unknown follow provider.');
+  const [dbName,storeName]=spaces[source];
+  const db=await open(dbName,storeName);
   try {
     return await new Promise((resolve,reject)=>{
-      const tx=db.transaction(STORE,mode);
+      const tx=db.transaction(storeName,mode);
       let result,failure;
       tx.oncomplete=()=>resolve(result);
       tx.onabort=()=>reject(failure||tx.error||Error('Could not save the follow list.'));
       const finish=value=>{result=value;};
       const fail=error=>{failure=error;tx.abort();};
-      try {run(tx.objectStore(STORE),finish,fail);} catch(error){fail(error);}
+      try {run(tx.objectStore(storeName),finish,fail);} catch(error){fail(error);}
     });
   } finally {db.close();}
 }
 
 export async function listFollows(){
-  return transaction('readonly',(store,done)=>{
+  const rows=await Promise.all(Object.keys(spaces).map(source=>transaction(source,'readonly',(store,done)=>{
     const req=store.getAll(undefined,MAX_FOLLOWS);
-    req.onsuccess=()=>done(req.result.filter(row=>{
-      try {record(row,row);return true;} catch {return false;}
-    }).sort((a,b)=>a.name.localeCompare(b.name)||a.id-b.id));
-  });
+    req.onsuccess=()=>done(req.result.flatMap(row=>{
+      try {return [{...record(row,row,source),source}];} catch {return [];}
+    }));
+  })));
+  return rows.flat().sort((a,b)=>a.name.localeCompare(b.name)||a.source.localeCompare(b.source)||a.id-b.id);
 }
 
-export async function rememberRevision(listing,baseline,expected){
-  const candidate=record(listing,baseline);
-  return transaction('readwrite',(store,done,fail)=>{
+export async function rememberRevision(listing,baseline,expected,source='greasyfork'){
+  const candidate=record(listing,baseline,source);
+  return transaction(source,'readwrite',(store,done,fail)=>{
     const current=store.get(candidate.id);
     current.onsuccess=()=>{
       if((current.result?.revision??null)!==expected){
@@ -63,16 +74,16 @@ export async function rememberRevision(listing,baseline,expected){
       if(current.result){store.put(candidate);done(candidate);return;}
       const count=store.count();
       count.onsuccess=()=>{
-        if(count.result>=MAX_FOLLOWS){fail(Error('Remove a followed script before adding another.'));return;}
+        if(count.result>=MAX_FOLLOWS){fail(Error('Remove a script followed on this provider before adding another.'));return;}
         store.add(candidate);done(candidate);
       };
     };
   });
 }
 
-export async function removeFollow(id,expected){
+export async function removeFollow(id,expected,source='greasyfork'){
   if(!positive(id))throw Error('Invalid script identity.');
-  return transaction('readwrite',(store,done,fail)=>{
+  return transaction(source,'readwrite',(store,done,fail)=>{
     const current=store.get(id);
     current.onsuccess=()=>{
       if(!current.result){done(false);return;}

@@ -1586,7 +1586,7 @@ function appendCatalogRows(source,rows){
         const history=element('button',source==='scriptcat'?'Check ScriptCat versions':'Check revision history');
         history.type='button';history.className='button button-quiet';
         history.setAttribute('aria-controls','catalog-history');
-        history.addEventListener('click',()=>source==='scriptcat'?checkListingHistory(row,history,null,'scriptcat'):checkFromSearch(row,history));
+        history.addEventListener('click',()=>checkFromSearch(row,history,source));
         item.append(history);
       }
       remoteRows.append(item);
@@ -1830,8 +1830,11 @@ function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
     historyStatus.textContent=rows.length?
       (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from '+provider+'. No script files downloaded.':
       provider+' returned no published revisions.';
-    if(!scriptCat)addFollowAction(listing,rows[0],follow);
+    if(!scriptCat)addFollowAction(listing,rows[0],follow,source);
     else if(historyUrl==='https://scriptcat.org/en/script-show-page/'+listing.id+'/version'){
+      const stable=rows.find(row=>row.channel==='Stable');
+      if(stable)addFollowAction(listing,stable,follow,source);
+      else historyStatus.textContent+=' No stable revision in this page of results; your saved baseline was not changed.';
       const versions=element('a','Review version history on ScriptCat');
       versions.href=historyUrl;versions.target='_blank';versions.rel='noopener noreferrer';
       followAction.append(versions);
@@ -1866,14 +1869,15 @@ async function renderFollows(focusId,notice){
   followsStatus.textContent=notice||(followed.length?'Choose a script to check its history.':'No follows yet. Open a listing’s revision history to follow it.');
   for(const item of followed){
     const row=element('li','');
-    const check=element('button','Check '+item.name+' for updates');
-    const remove=element('button','Unfollow '+item.name);
+    const from=item.source==='scriptcat'?' on ScriptCat':'';
+    const check=element('button','Check '+item.name+from+' for updates');
+    const remove=element('button','Unfollow '+item.name+from);
     check.type='button';remove.type='button';check.className='button button-quiet';remove.className='button button-quiet';
-    check.addEventListener('click',()=>checkListingHistory(item,check,item));
+    check.addEventListener('click',()=>checkListingHistory(item,check,item,item.source));
     remove.addEventListener('click',async()=>{
       remove.disabled=true;
       try {
-        await removeFollow(item.id,item.revision);
+        await removeFollow(item.id,item.revision,item.source);
         if(historyTrigger===check)resetHistory();
         await renderFollows(null,'Removed '+item.name+' from this browser’s follows.');
         followsPanel.querySelector('summary').focus();
@@ -1884,7 +1888,7 @@ async function renderFollows(focusId,notice){
     });
     row.append(element('strong',item.name),element('p','Remembered revision '+item.revision+' · '+item.label),check,remove);
     followsRows.append(row);
-    if(item.id===focusId)check.focus();
+    if(item.id===focusId?.id&&item.source===focusId?.source)check.focus();
   }
 }
 followsPanel.addEventListener('toggle',()=>{
@@ -1892,15 +1896,15 @@ followsPanel.addEventListener('toggle',()=>{
   else {++followsRead;followsRows.replaceChildren();}
 });
 
-async function checkFromSearch(listing,trigger){
+async function checkFromSearch(listing,trigger,source='greasyfork'){
   let follow=null;
   const choice=++historyChoice;
-  try {follow=(await listFollows()).find(row=>row.id===listing.id)||null;} catch {}
+  try {follow=(await listFollows()).find(row=>row.id===listing.id&&row.source===source)||null;} catch {}
   if(trigger.isConnected&&document.getElementById('catalog-remote').open&&historyChoice===choice)
-    checkListingHistory(listing,trigger,follow);
+    checkListingHistory(listing,trigger,follow,source);
 }
 
-function addFollowAction(listing,latest,follow){
+function addFollowAction(listing,latest,follow,source){
   if(!latest)return;
   const state=follow?compareFollow(follow,latest):null;
   const notices={
@@ -1911,16 +1915,18 @@ function addFollowAction(listing,latest,follow){
   };
   if(state)historyStatus.textContent=notices[state]+' '+historyStatus.textContent;
   if(state==='unchanged'||state==='different')return;
-  const remember=element('button',follow?'Remember newer revision':'Follow from revision '+latest.revision);
+  const stableOnly=source==='scriptcat';
+  const remember=element('button',follow?(stableOnly?'Remember newer stable revision':'Remember newer revision'):
+    (stableOnly?'Follow stable from revision ':'Follow from revision ')+latest.revision);
   remember.type='button';remember.className='button button-quiet';
   remember.addEventListener('click',async()=>{
     remember.disabled=true;
     try {
-      const saved=await rememberRevision(listing,latest,follow?.revision??null);
+      const saved=await rememberRevision(listing,latest,follow?.revision??null,source);
       if(remember.isConnected){
         remember.remove();
         followStatus.textContent='Remembered revision '+saved.revision+' on this browser.';
-        if(followsPanel.open)await renderFollows(saved.id);
+        if(followsPanel.open)await renderFollows({id:saved.id,source});
         else {followsPanel.open=true;followsPanel.querySelector('summary').focus();}
       }
     } catch(error) {
