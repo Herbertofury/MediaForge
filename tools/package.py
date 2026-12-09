@@ -2,6 +2,8 @@
 import hashlib
 import json
 import os
+import posixpath
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -52,6 +54,34 @@ def bind_policy(revision, version, *, public):
     return committed or checked
 
 
+
+# Current Workshop wiring uses direct ECMAScript imports and literal module
+# workers. Check those forms in the exact Git blobs before creating any ZIP.
+# This is deliberately not a JavaScript parser or a substitute for browser QA.
+_MODULE_SPECIFIER = re.compile(
+    rb"""(?m)^[ \t]*(?:import[ \t]+(?:[^\r\n;'"()]+?[ \t]+from[ \t]+)?|"""
+    rb"""export[ \t]+[^\r\n;'"()]+?[ \t]+from[ \t]+)(['"])([^'"\r\n]+)\1"""
+)
+_WORKER_SPECIFIER = re.compile(
+    rb"""new\s+Worker\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"\r\n]+)\1\s*,\s*import\.meta\.url\s*\)"""
+)
+
+
+def ensure_workshop_links(runtime, blob):
+    available = set(runtime)
+    for source in sorted(available):
+        if source != 'workshop.js' and not (source.startswith('src/workshop/') and source.endswith(('.mjs', '.js'))):
+            continue
+        body = blob(source)
+        for pattern in (_MODULE_SPECIFIER, _WORKER_SPECIFIER):
+            for match in pattern.finditer(body):
+                specifier = match[2].decode('utf-8', errors='replace')
+                path = posixpath.normpath(posixpath.join(posixpath.dirname(source), specifier))
+                if (not specifier.startswith(('./', '../')) or not path.startswith('src/workshop/')
+                        or not path.endswith(('.js', '.mjs')) or path not in available):
+                    raise ValueError(f'Workshop package dependency in {source} is missing or not an allowed local module: {specifier}')
+
+
 def package(out, revision, *, public=False):
     sha = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
     def blob(name):
@@ -80,6 +110,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/backup-preview-worker.mjs',)
     if workshop and b'id="catalog-remote-form"' in blob('workshop.html'):
         runtime += ('src/workshop/greasy-fork-catalog.mjs', 'src/workshop/catalog-search-worker.mjs')
+    if workshop:
+        ensure_workshop_links(runtime, blob)
     suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
     prefix = f'MediaForge-GX-v{version}{suffix}'
     out.mkdir(parents=True, exist_ok=True)
