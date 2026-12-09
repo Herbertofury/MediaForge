@@ -26,3 +26,20 @@ It leaves out navigation, sidebars, forms/editors, and hidden subtrees. It
 never reads embedded frames or follows links. Review and Add are still
 separate from Download. If the page has no unique article or is too complex
 for the bounded reader, select a passage instead.
+
+## Review the next page without prefetching
+
+In the chapter panel, open **Review the site's next-page link**. Workshop
+reads the page's declared rel=next links only. If all declarations identify
+one different page on the same origin, Workshop shows that exact URL.
+Press **Open reviewed next page** to ask the source tab to navigate.
+The source frame rechecks its current URL and the declaration immediately
+before opening. No prefetch, new tab, or content capture happens during
+review. The site can still redirect normally after you authorize navigation.
+
+Windows packaged tests refused changed, conflicting, and cross-origin
+links and kept the draft after valid navigation. Chromium additionally
+followed the declared next link on the [official Python tutorial](https://docs.python.org/3/tutorial/introduction.html)
+only after separate review and confirmation. Set MFGX_NEXT_LIVE=1
+for this optional live check. Automatic infinite scrolling, running
+Pagetual's script, and custom site rules are not part of this route.
