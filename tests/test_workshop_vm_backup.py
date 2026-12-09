@@ -1,6 +1,8 @@
-from base64 import b64decode
+from base64 import b64decode, b64encode
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 import tempfile
 import unittest
@@ -161,6 +163,56 @@ class TestBackupDryRun(unittest.TestCase):
             with self.subTest(options=list(options)), tempfile.TemporaryDirectory() as tmp:
                 with self.assertRaisesRegex(ValueError, expected):
                     inactive_backup(self.greasemonkey_fixture(Path(tmp), **options), "greasemonkey")
+
+    def test_tampermonkey_file_export_preserves_only_exact_top_level_originals(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "tampermonkey.json"
+            originals = [b"\xef\xbb\xbf" + code("alpha") + b"// caf\xc3\xa9\r\n", code("beta").replace(b"\r\n", b"\n")]
+            payload = {"version": "1", "settings": {"private": "fixture-secret"}, "scripts": [
+                {"name": "Shared Title", "uuid": f"synthetic-{i}", "enabled": bool(i),
+                 "source": b64encode(data).decode("ascii"),
+                 "requires": [{"source": b64encode(code("dependency")).decode("ascii")}],
+                 "storage": {"private": "fixture-secret"}}
+                for i, data in enumerate(originals)]}
+            path.write_text(json.dumps(payload), encoding="utf-8")
+            before = path.read_bytes()
+            converted = inactive_backup(path, "tampermonkey-json")
+            self.assertEqual(path.read_bytes(), before)
+            self.assertEqual(set(converted), {"format", "version", "files"})
+            self.assertEqual([b64decode(row["base64"]) for row in converted["files"]], originals)
+            self.assertEqual([row["sha256"] for row in converted["files"]],
+                             [hashlib.sha256(value).hexdigest() for value in originals])
+            self.assertTrue(all(set(row) == {"base64", "sha256"} for row in converted["files"]))
+
+    def test_tampermonkey_refuses_invalid_complete_input_and_never_writes_partial_output(self):
+        good = {"source": b64encode(code("alpha")).decode("ascii")}
+        cases = [
+            ({"version": "2", "scripts": [good]}, "version 1"),
+            ({"version": "1", "scripts": [good, good]}, "Duplicate script identity"),
+            ({"version": "1", "scripts": [good, {"requires": [good]}]}, "Missing or oversized"),
+            ({"version": "1", "scripts": [good, {"source": "YR=="}]}, "noncanonical"),
+            ({"version": "1", "scripts": [good, {"source": "XYZ!"}]}, "Invalid Tampermonkey source Base64"),
+            ({"version": "1", "scripts": [good, {"source": "/w=="}]}, "utf-8"),
+            ({"version": "1", "scripts": [good] * 13}, "between 1 and 12"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "input.json"
+            output = Path(tmp) / "output.json"
+            for data, reason in cases:
+                with self.subTest(reason=reason):
+                    target.write_text(json.dumps(data), encoding="utf-8")
+                    bad = subprocess.run([sys.executable, "-B", "tools/workshop_vm_backup.py", str(target),
+                                          "--manager", "tampermonkey-json", "--inactive-backup", str(output)],
+                                         capture_output=True, text=True, timeout=8)
+                    self.assertEqual(bad.returncode, 2)
+                    self.assertIn(reason, bad.stderr)
+                    self.assertFalse(output.exists())
+            target.write_text('{"version":"1","scripts":[],"scripts":[]}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Duplicate manifest key"):
+                inactive_backup(target, "tampermonkey-json")
+            target.write_bytes(b"x" * (4 * 1024 * 1024 + 1))
+            with self.assertRaisesRegex(ValueError, "at most 4 MiB"):
+                inactive_backup(target, "tampermonkey-json")
 
     def test_ambiguous_and_oversized_archives_are_refused(self):
         cases = [
