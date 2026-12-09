@@ -286,6 +286,7 @@ async function main() {
         postMessage(...args) {
           // Hold the first two deliveries in this isolated fixture so keyboard
           // cancellation and replacement deterministically win the race.
+          if(this.backupAttempt && args[0]==='export' && window.holdBackupExport)return;
           if(this.backupAttempt!==1 && this.backupAttempt!==2)return super.postMessage(...args);
         }
         terminate(){
@@ -310,6 +311,29 @@ async function main() {
     assert.equal(await libraryRows.count(),0);
     await backupRestore.click();
     await page.getByText('12 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+let emittedBackupFiles=0;
+    page.on('download',()=>{
+      emittedBackupFiles++;
+    });
+    const exportBackup=page.getByRole('button',{name:'Download library backup',exact:true});
+    await page.evaluate(()=>{window.holdBackupExport=true;});
+    await exportBackup.click();
+    const cancelExport=page.getByRole('button',{name:'Cancel backup preparation',exact:true});
+    await cancelExport.waitFor();
+    await cancelExport.focus();
+    await page.keyboard.press('Enter');
+    await page.getByText('Backup preparation canceled. Nothing was downloaded.',{exact:true}).waitFor();
+    assert.equal(emittedBackupFiles,0);
+    assert.equal(await libraryRows.count(),12);
+    await page.evaluate(()=>{window.holdBackupExport=false;});
+    const [maxBackupDownload]=await Promise.all([page.waitForEvent('download'),exportBackup.click()]);
+    const maxBackupExport=JSON.parse(await fs.readFile(await maxBackupDownload.path(),'utf8'));
+    const sortFiles=files=>files.sort((a,b)=>a.sha256.localeCompare(b.sha256));
+    assert.equal(maxBackupExport.format,'mediaforge-inactive-library');
+    assert.equal(maxBackupExport.version,1);
+    assert.deepEqual(sortFiles(maxBackupExport.files),sortFiles([...largeFiles]));
+    console.log('Workshop backup export worker: cancel produces no file; full retry writes 12 original files byte for byte.');
+
     const readback=await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       const entries=await lib.listLocalCopies();
