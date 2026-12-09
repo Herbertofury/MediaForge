@@ -237,7 +237,7 @@ const tenth=n=>Math.round(n*10)/10;
   await cdp.send('Performance.enable');
   const heap=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value])).JSHeapUsedSize;
   const before=await heap();
-  const metrics=await panel.evaluate(({origin,count,iterations})=>{
+  const metrics=await panel.evaluate(async ({origin,count,iterations,sortBench})=>{
    const preparedStart=performance.now();
    records=Array.from({length:count},(_,i)=>prepareRecord({
     type:'photo',url:origin+'/sample.svg?i='+i,filename:'sample-'+String(i).padStart(5,'0')+'.svg',
@@ -269,8 +269,34 @@ const tenth=n=>Math.round(n*10)/10;
    const pair=[{url:'a',width:0},{url:'b',width:12},{url:'c',width:12},{url:'d',width:0}];
    document.querySelector('#sortSelect').value='width-desc';
    const tieOrder=sortRecords([...pair]).map(rec=>rec.url);
-   return {seed,results,terms,tieOrder};
-  },{origin,count:COUNT,iterations:ITERATIONS});
+   const sorts={};
+   if(sortBench){
+    const fixture=Array.from({length:count},(_,i)=>({
+      url:origin+'/order/'+((i*8191)%count),_file:'sample-'+(i%1319)+'.png',
+      type:['photo','video','gif'][i%3],sizeBytes:i%7?(i*8191)%10000:0,
+      width:i%9?100+(i*37)%103:0,height:i%4?100+(i*53)%127:0,_pixels:i%7?(i*97)%16384:0,
+      _class:{score:i%13},globalPosition:(i*8191)%count,contentPriority:i%7,viewportDistance:i%12,
+    }));
+    const select=document.querySelector('#sortSelect');
+    const lanes=[...select.options].map(option=>[option.value,'all']);
+    lanes.push(['position','smart']);
+    for(const [mode,lane] of lanes){
+      select.value=mode;quickMode=lane;
+      sortRecords(fixture.slice());
+      const times=[];
+      let sorted;
+      for(let i=0;i<9;i++){
+       const input=fixture.slice(),started=performance.now();
+       sorted=sortRecords(input);
+       times.push(performance.now()-started);
+      }
+      const data=new TextEncoder().encode(sorted.map(rec=>rec.url.slice(rec.url.lastIndexOf('/')+1)).join(','));
+      const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',data))].map(byte=>byte.toString(16).padStart(2,'0')).join('');
+      sorts[mode+'-'+lane]={hash,times};
+    }
+   }
+   return {seed,results,terms,tieOrder,sorts};
+  },{origin,count:COUNT,iterations:ITERATIONS,sortBench:process.env.MFGX_SORT_BENCH==='1'});
   assert.deepEqual(metrics.terms,[COUNT,COUNT,COUNT],'global and sticky search match each card independently');
   assert.deepEqual(metrics.tieOrder,['b','c','a','d'],'sort ties stay stable and missing widths remain last');
   for(const row of metrics.results){
@@ -290,7 +316,8 @@ const tenth=n=>Math.round(n*10)/10;
    verifiedDiscoveredMedia:5,uiRecordCount:COUNT,uiPrepareMs:tenth(metrics.seed),
    warmNarrowFilterMedianMs:tenth(med(metrics.results.slice(1).filter(r=>r.narrow).map(r=>r.ms))),
    warmAllFilterMedianMs:tenth(med(metrics.results.slice(1).filter(r=>!r.narrow).map(r=>r.ms))),
-   maxMounted:Math.max(...metrics.results.map(r=>r.mounted))
+   maxMounted:Math.max(...metrics.results.map(r=>r.mounted)),
+   ...(Object.keys(metrics.sorts).length?{stableSort:Object.fromEntries(Object.entries(metrics.sorts).map(([key,{hash,times}])=>[key,{hash,medianMs:tenth(med(times))}]))}:{})
   }));
  }finally{
   await context?.close();
