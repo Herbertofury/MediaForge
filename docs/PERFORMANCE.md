@@ -492,3 +492,23 @@ click-to-next-frame is a local callback timing and input queued during the
 scan round trip is not attribution. Run the separate clear HLS browser
 test for exact original saved bytes and frame/audio validation. Do not set
 hard timing thresholds from a single test machine.
+
+
+A December 9 Windows experiment on eight interleaved rounds per lane
+(4x renderer emulation) compared the held build with a local variant that
+yielded when a deep DOM slice reached four milliseconds at a 24-node
+checkpoint. Each active run returned the same 1,800 ordered assets; both
+versions completed all real clicks and key presses while the 720p120 video
+played. The variant is **not** a runtime change in this branch.
+
+| Browser | Click to next frame callback, p95 held → trial | Key handler delay, p50 held → trial | Scan elapsed, p50 held → trial |
+| --- | ---: | ---: | ---: |
+| Chromium | 16.8 → 13.3 ms | 0.4 → 5.3 ms | 248.71 → 352.03 ms |
+| Opera GX | 16.7 → 10.6 ms | 0.5 → 4.9 ms | 261.01 → 326.18 ms |
+
+The lower click tail traded off against slower typing and slower discovery;
+the tested scheduler change was held. Chromium reported no dropped frames in
+these windows. Opera GX reported one dropped frame across its bare runs and
+one across its held active runs, with none in its idle or trial runs; that
+single event is not evidence of a consistent frame-drop difference.
+These timed samples do not establish real-device budgets or acceleration.
