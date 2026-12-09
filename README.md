@@ -48,6 +48,11 @@ clears the shortcut. MediaForge does not automatically retry, renew a
 restricted link, or offer the shortcut for access denials, expired media,
 or saves with an uncertain outcome.
 
+Reopen the sidebar on the same tab in the same browser session to check the
+latest direct HTTP download started there. MediaForge asks the browser
+for that existing download ID; it does not start a replacement. The receipt
+keeps no addresses or names, and **Dismiss file status** forgets it.
+
 If a media URL returns an HTML page, JSON document, or a
 [RFC 9457 problem response](https://www.rfc-editor.org/rfc/rfc9457.html)
 with a success status, the sidebar does not count it as saved media.
