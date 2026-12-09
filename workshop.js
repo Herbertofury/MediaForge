@@ -1841,6 +1841,8 @@ const performanceHints={
   'short-interval':'Interval at 16 ms or less: check whether events or a longer interval would do the same work.',
   'whole-document-query':'Query selects every element: narrow it to the relevant container or selector where possible.',
   'repeated-document-query':'This loop or interval queries the page repeatedly. Check whether you can reuse results, query a smaller container, or react only to relevant changes.',
+  'repeated-layout-read':'This loop or interval reads page layout repeatedly. Check whether reads can be grouped or reused without changing results.',
+  'repeated-fetch':'This loop or interval can repeat a request for the same literal URL. Check whether the data must refresh on each pass.',
   'document-observer':'Subtree observation across the page: review its options and disconnect it when the work ends.',
 };
 function clearDraftSyntax(){

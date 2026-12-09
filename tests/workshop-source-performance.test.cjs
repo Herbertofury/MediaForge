@@ -67,3 +67,26 @@ test('locates repeated DOM queries without guessing which functions get called',
   ]);
   assert.equal(got.count,4);
 });
+
+test('flags repeated layout reads and literal fetches without evaluating or reporting URLs',async()=>{
+  const got=await inspect([
+    'for(const row of rows){ document.body.offsetWidth; }',
+    'setInterval(()=>document.documentElement.getBoundingClientRect(),100);',
+    'while(enabled)window.getComputedStyle(document.body);',
+    'setInterval(()=>fetch("/private-file"),100);',
+    'while(enabled)globalThis["fetch"]("https://example.invalid/inert");',
+    'while(enabled)fetch(dynamic);',
+    'document.body.offsetWidth;',
+    'setInterval(()=>{const deferred=()=>fetch("/deferred");},100);',
+    'while(enabled)fetch("/one", options);',
+    'while(enabled)client.fetch("/other");',
+    'while(enabled)panel.getBoundingClientRect();',
+    'while(enabled)document.body.offsetWidth=1;',
+  ].join('\n'));
+  assert.deepEqual(got.findings.map(({code,line})=>[code,line]),[
+    ['repeated-layout-read',1],['repeated-layout-read',2],['repeated-layout-read',3],
+    ['repeated-fetch',4],['repeated-fetch',5]
+  ]);
+  assert.equal(got.count,5);
+  assert.ok(!JSON.stringify(got).includes('private-file'));
+});
