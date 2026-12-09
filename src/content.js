@@ -1787,8 +1787,11 @@
     return {ok:true,text,hostname:location.hostname,title:document.title.slice(0,160)};
   }
 
-  // Browser-declared succession only; no speculative selectors or request.
-  function reviewedNextPage() {
+  // No downloaded or executable rules. An optional user-supplied selector can
+  // only identify one visible anchor by a single ASCII ID or class.
+  function reviewedNextPage(selector='') {
+    if(typeof selector!=='string'||(selector&&!/^(?:a)?[.#][A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(selector)))
+      return {ok:false,reason:'invalid-selector'};
     const page=new URL(location.href);
     if(page.href.length>2048)return {ok:false,reason:'unsupported'};
     let inspected=0;
@@ -1796,7 +1799,13 @@
     const walker=document.createTreeWalker(document.documentElement,NodeFilter.SHOW_ELEMENT);
     for(let node=walker.nextNode();node;node=walker.nextNode()) {
       if(++inspected>6000)return {ok:false,reason:'complex'};
-      if(!node.matches('link[rel~="next" i][href],a[rel~="next" i][href]'))continue;
+      if(selector){
+        if(node.localName!=='a'||!node.hasAttribute('href')||!node.matches(selector))continue;
+        if(node.closest('[hidden],[inert],[aria-hidden="true"]')||!node.getClientRects().length||
+           getComputedStyle(node).visibility!=='visible')continue;
+        if(node.checkVisibility&&!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;
+        if(target!==null)return {ok:false,reason:'ambiguous-selector'};
+      }else if(!node.matches('link[rel~="next" i][href],a[rel~="next" i][href]'))continue;
       const raw=node.getAttribute('href');
       if(!raw?.trim() || raw.length>2048)return {ok:false,reason:'unsupported'};
       let next;
@@ -1809,7 +1818,7 @@
       if(target!==null && target!==next.href)return {ok:false,reason:'ambiguous'};
       target=next.href;
     }
-    return target ? {ok:true,source:page.href,target} : {ok:false,reason:'no-next'};
+    return target ? {ok:true,source:page.href,target} : {ok:false,reason:selector?'selector-not-found':'no-next'};
   }
 
   // Explicit, bounded page-level observation. No monitoring when idle and no
@@ -1922,7 +1931,7 @@
       }
       if(message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
         let next;
-        try {next=reviewedNextPage();}
+        try {next=reviewedNextPage(message.selector);}
         catch {sendResponse({ok:false,reason:'unavailable'});return false;}
         if(message.type==='mfgx:reviewedNextPage'){sendResponse(next);return false;}
         // Check the current document and declaration again before navigating.

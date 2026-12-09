@@ -302,3 +302,11 @@ uncompressed mimetype entry. See the [EPUB container specification](https://www.
 and [EPUBCheck](https://github.com/w3c/epubcheck/releases/tag/v5.4.0).
 Unsupported XML characters are reported without dropping any text or
 clearing the draft. No full upstream DownloadAllContent parity is inferred.
+
+When a page has no declared next link, **Choose a link by ID or class**
+accepts one simple anchor selector, for example a.next or #next. Only
+one visible matching link on the current same-origin page is eligible.
+Hidden, missing, complex or ambiguous candidates never navigate. Editing
+the selector clears prior review; confirmation rechecks the current
+source, the selector, and the exact target. No rule code, prefetch,
+automatic page turning, or saved selector is introduced.

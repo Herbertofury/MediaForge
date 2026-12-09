@@ -13,7 +13,7 @@ async function main() {
   const parent = await fs.realpath(process.env.MFGX_TEMP_ROOT || os.tmpdir());
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
   const downloads=path.join(profile,'chapter-downloads');
-  const previews=[];
+  const previews=[],manualPages=[];
   let visibleResources=0,privateResources=0;
   const secondOrigin=createServer((req,res)=>{
     const requestPath=new URL(req.url,'http://127.0.0.1').pathname;
@@ -29,6 +29,7 @@ async function main() {
       return;
     }
     if(req.url.startsWith('/preview/'))previews.push(req.url);
+    if(req.url.startsWith('/manual/'))manualPages.push(req.url);
     if(req.url==='/preview/redirect'){
       res.writeHead(302,{Location:'/preview/unreviewed'}).end();
       return;
@@ -48,6 +49,7 @@ async function main() {
     (req.url.startsWith('/landmark')?'<main hidden><p>Hidden main</p></main><div role="main"><h1>Documentation body</h1><p>Keep the manual.</p><div role="navigation"><p>Skip the navigation.</p></div><div role="textbox"><p>Skip the editor.</p></div></div><aside><p>Skip the sidebar.</p></aside>':'')+
     (req.url==='/landmark/ambiguous'?'<main><p>Other main area</p></main>':'')+
     (req.url==='/sequence?page=1'?'<a rel="next" href="/sequence?page=2">Next</a>':'')+
+    (req.url==='/manual/start'?'<a class="chapter-next" href="/manual/two">Next manual chapter</a><a class="chapter-next" style="display:none" href="/manual/hidden">Hidden</a>':'')+
     (req.url==='/sequence/ambiguous'?'<link rel="next" href="/seen/one"><a rel="next" href="/seen/two">Next</a>':'')+
     (req.url==='/sequence/cross'?'<a rel="next" href="https://www.google.com/search?q=wrong">Next</a>':'')+
     (req.url==='/preview/start'?'<a rel="next" href="/preview/article">Next</a>':'')+
@@ -394,6 +396,55 @@ async function main() {
     assert.equal(attempted.length,1,'only reviewed local navigation was opened');
     assert.equal(await chapters.locator('ol li').count(),2,'existing chapter text remains available');
     console.log('Workshop next-page navigation: exact same-origin declaration reviewed and rechecked; changed, cross-origin and ambiguous links refused.');
+    await chapters.getByText('Choose a link by ID or class',{exact:true}).click();
+    const nextSelector=chapters.getByLabel('Next link selector',{exact:true});
+    await source.goto(origin+'/manual/start');
+    assert.deepEqual(manualPages,['/manual/start']);
+    await findNext.click();
+    await chapters.getByText('This page has no declared next link.',{exact:true}).waitFor();
+    await nextSelector.fill('a[href]');
+    await findNext.click();
+    await chapters.getByText('Use one simple link ID or class, like #next or a.chapter-next.',{exact:true}).waitFor();
+    await nextSelector.fill('#missing');
+    await findNext.click();
+    await chapters.getByText('No visible link matched this selector.',{exact:true}).waitFor();
+    await nextSelector.fill('a.chapter-next');
+    await findNext.click();
+    await chapters.getByText(origin+'/manual/two',{exact:true}).waitFor();
+    assert.deepEqual(manualPages,['/manual/start'],'reviewing a local selector must not fetch its target');
+    await nextSelector.fill('.chapter-next');
+    assert.equal(await openNext.isVisible(),false,'editing the selector invalidates confirmation');
+    await findNext.click();
+    await openNext.waitFor();
+    await source.getByText('Next manual chapter',{exact:true}).evaluate(node=>node.setAttribute('href','/manual/three'));
+    await openNext.click();
+    await chapters.getByText('The page or next link changed. Check it again before opening.',{exact:true}).waitFor();
+    assert.deepEqual(manualPages,['/manual/start']);
+    await source.getByText('Next manual chapter',{exact:true}).evaluate(node=>{
+      const duplicate=node.cloneNode();duplicate.id='duplicate';node.after(duplicate);
+    });
+    await findNext.click();
+    await chapters.getByText('More than one visible link matches this selector. Nothing was opened.',{exact:true}).waitFor();
+    assert.deepEqual(manualPages,['/manual/start']);
+    await source.locator('#duplicate').evaluate(node=>node.remove());
+    await findNext.click();
+    await chapters.getByText(origin+'/manual/three',{exact:true}).waitFor();
+    await Promise.all([source.waitForURL(origin+'/manual/three'),openNext.click()]);
+    assert.deepEqual(manualPages,['/manual/start','/manual/three']);
+    console.log('Workshop custom next link: one visible anchor reviewed, unsupported or ambiguous selectors refused, and changed links never opened.');
+    if(process.env.MFGX_NEXT_SELECTOR_LIVE==='1'){
+      const intro='https://doc.rust-lang.org/book/ch01-00-getting-started.html';
+      const lesson='https://doc.rust-lang.org/book/ch01-01-installation.html';
+      await source.goto(intro,{waitUntil:'load',timeout:20000});
+      assert.equal(source.url(),intro);
+      await nextSelector.fill('a.next');
+      await findNext.click();
+      await chapters.getByText(lesson,{exact:true}).waitFor();
+      assert.equal(source.url(),intro);
+      await Promise.all([source.waitForURL(lesson,{waitUntil:'domcontentloaded'}),openNext.click()]);
+      console.log('Workshop custom next live: selected and opened the single visible Rust Book chapter link only after confirmation.');
+    }
+    await nextSelector.fill('');
     const openPreview=chapters.getByRole('button',{name:'Open and preview the next article',exact:true});
     const stopPreview=chapters.getByRole('button',{name:'Stop waiting for the article',exact:true});
     await source.goto(origin+'/preview/start');

@@ -1683,6 +1683,7 @@ remoteForm.addEventListener('submit',event=>{
 });
 
 const nextFind=document.getElementById('chapter-next-find');
+const nextSelector=document.getElementById('chapter-next-selector');
 const nextReview=document.getElementById('chapter-next-review');
 const nextStatus=document.getElementById('chapter-next-status');
 const nextDestination=document.getElementById('chapter-next-destination');
@@ -1694,17 +1695,27 @@ const supportsNextPreview=Boolean(chrome.tabs?.onUpdated?.addListener&&chrome.ta
   chrome.tabs?.onRemoved?.addListener&&chrome.tabs?.onRemoved?.removeListener);
 nextPreview.hidden=!supportsNextPreview;
 nextFind.hidden=selectionTab===null;
+document.getElementById('chapter-next-custom').hidden=selectionTab===null;
 if(selectionTab===null)nextStatus.textContent='Open Workshop from the source tab to review its next-page link.';
 function clearNextPage(){nextChoice=null;nextReview.hidden=true;nextDestination.textContent='';}
+nextSelector.addEventListener('input',()=>{
+  clearNextPage();
+  nextStatus.textContent='Link selector changed. Check the page again before opening anything.';
+});
 nextFind.addEventListener('click',async()=>{
   if(selectionTab===null)return;
+  const selector=nextSelector.value.trim();
   clearNextPage();nextFind.disabled=true;
-  nextStatus.textContent='Checking the source page’s declared next link.';
+  nextStatus.textContent=selector?'Checking for one visible link matching your selector.':'Checking the declared next link on the source page.';
   try {
-    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage'},{frameId:0});
+    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage',selector},{frameId:0});
+    if(nextSelector.value.trim()!==selector)return;
     if(reply?.ok!==true){
       nextStatus.textContent={
         'no-next':'This page has no declared next link.',
+        'invalid-selector':'Use one simple link ID or class, like #next or a.chapter-next.',
+        'selector-not-found':'No visible link matched this selector.',
+        'ambiguous-selector':'More than one visible link matches this selector. Nothing was opened.',
         'ambiguous':'This page declares more than one next destination. Nothing was opened.',
         'unsupported':'This next link is not an exact, same-site browser destination.',
         'same-page':'The declared next link stays on this page.',
@@ -1715,7 +1726,7 @@ nextFind.addEventListener('click',async()=>{
     if(typeof reply.source!=='string'||typeof reply.target!=='string'||reply.source.length>2048||reply.target.length>2048)throw Error();
     const from=new URL(reply.source),to=new URL(reply.target);
     if(!/^https?:$/.test(from.protocol)||from.origin!==to.origin||from.protocol!==to.protocol||to.username||to.password)throw Error();
-    nextChoice={source:from.href,target:to.href};
+    nextChoice={source:from.href,target:to.href,selector};
     nextDestination.textContent=to.href;nextReview.hidden=false;
     nextStatus.textContent='Next destination ready to review. Nothing was opened.';
     nextOpen.focus();
