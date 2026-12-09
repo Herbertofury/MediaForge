@@ -38,7 +38,7 @@ const stats=values=>{
     p95:+ordered[Math.ceil(ordered.length*.95)-1].toFixed(3)};
 };
 
-async function measure(context,origin,installed){
+async function measure(context,origin,installed,cpuRate){
   const page=await context.newPage();
   page.setDefaultTimeout(8000);
   const cdp=await context.newCDPSession(page);
@@ -56,6 +56,9 @@ async function measure(context,origin,installed){
   };
   try{
     await cdp.send('Runtime.enable');
+    // Page renderer only; this is not a background worker, whole-browser,
+    // hardware, or system-wide constraint. Leave the regular CI run alone.
+    if(cpuRate>1)await cdp.send('Emulation.setCPUThrottlingRate',{rate:cpuRate});
     assert.equal((await page.goto(origin,{waitUntil:'load'})).status(),200);
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
     await cdp.send('Performance.enable');
@@ -107,6 +110,9 @@ async function describePackage(dir){
 }
 
 async function main(){
+  const cpuRate=Number(process.env.MFGX_BENCH_RENDERER_CPU_RATE??1);
+  assert.ok(Number.isInteger(cpuRate)&&cpuRate>=1&&cpuRate<=12,
+    'MFGX_BENCH_RENDERER_CPU_RATE must be an integer from 1 through 12.');
   const extension=await realpath(process.env.MFGX_EXTENSION_DIR);
   const baseline=process.env.MFGX_BASELINE_EXTENSION?await realpath(process.env.MFGX_BASELINE_EXTENSION):null;
   assert.notEqual(extension,baseline,'Use separate extracted packages for a baseline comparison.');
@@ -146,19 +152,19 @@ async function main(){
         }
         assert.equal(verified,true,'test the exact package only after its extension worker is initialized');
       } else assert.equal(context.serviceWorkers().some(workerMatch),false);
-      await measure(context,origin,Boolean(dir));
+      await measure(context,origin,Boolean(dir),cpuRate);
     }
     const samples=Object.fromEntries(packages.map(([lane])=>[lane,[]]));
     for(let i=0;i<rounds;i++){
       for(const lane of orders[i%orders.length]){
-        samples[lane].push(await measure(contexts.get(lane),origin,lane!=='bare'));
+        samples[lane].push(await measure(contexts.get(lane),origin,lane!=='bare',cpuRate));
       }
     }
     console.log(JSON.stringify({
       scope:'Same local page, no open panel or user scripts. CDP observes all page renderer tasks, not browser-process CPU or script attribution. No claim about public sites or slower background cycles.',
       platform:process.platform, browser:await contexts.get('media').pages()[0]?.evaluate(()=>navigator.userAgent),
       package:packagesByLane.media,...(baseline?{baselinePackage:packagesByLane.baseline}:{}),
-      rounds,quietMs,records,measurements:Object.fromEntries(Object.entries(samples).map(([lane,runs])=>[
+      rounds,quietMs,records,rendererCpuSlowdown:cpuRate,measurements:Object.fromEntries(Object.entries(samples).map(([lane,runs])=>[
         lane,Object.fromEntries(Object.keys(runs[0]).map(k=>[k,stats(runs.map(r=>r[k]))]))
       ])), verified:'Exact result order, real keyboard input and one same-origin page request per visit; no Workshop page.'
     },null,2));
