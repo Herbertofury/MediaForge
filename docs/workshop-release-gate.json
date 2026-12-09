@@ -76,6 +76,11 @@
           "commit": "b02d9bd8a439adfc3f5abf57d8ffb40eda4ce797",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295051902",
           "scope": "Packaged Chromium checked the exact local draft against the separate companion's declared support and refused unsupported grants without executing, fetching or installing it. This is a declaration check, not a runtime compatibility, cross-script conflict or safe alternative verdict."
+        },
+        {
+          "commit": "c7dd537e593cdf9591f42b2163fb967fb214557d",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48353162367",
+          "scope": "Packaged Chromium identified exact opposite literal class writes for two distinct local scripts with supported same-page metadata, discarded stale or excluded clues, and made no network requests. Windows Chromium and Opera GX passed from the exact ZIPs. Static evidence only, no runtime conflict verdict or script changes."
         }
       ]
     },
@@ -110,7 +115,13 @@
       "key": "acceleration",
       "acceptance": "Qualify opt-in web acceleration against same-function baselines and breakage fixtures.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "f562c61906a37deccf0cc6bdb25a94d98de22180",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48347689548",
+          "scope": "Chrome-family fixtures preserved 72 ordered media posts, original controls, and exact download behavior while coalescing nested DOM batches. Local Windows observer-turn medians were 1.90 to 1.25 ms in Chromium and 1.70 to 1.05 ms in Opera GX for the normal test. Controlled X-shaped site only; opt-in cross-site acceleration and browser integration remain open."
+        }
+      ]
     },
     {
       "key": "performance-center",
@@ -126,6 +137,16 @@
           "commit": "916701df21b9103021fdd7e820df3e51da361122",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48234144927",
           "scope": "Packaged Chromium saw a trusted slow input event and distinguished a standalone long task with no qualifying input. Windows Opera GX passed the same local browser harness. Three-second result is not INP or script attribution."
+        },
+        {
+          "commit": "0298e4c7e0e04fca5efbf8cc5958f51fd2e912f5",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48345519990",
+          "scope": "Packaged Chromium plus Windows Chromium and Opera GX compared two foreground playback observations for the same source and playback speed, exported only numeric metrics, and excluded interrupted or changed-speed samples. No URL, script attribution, Discord playback claim, or sitewide speed score."
+        },
+        {
+          "commit": "95ad6bbea856a6f83206e711a410b587ff9420d3",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48353532146",
+          "scope": "All seven hosted jobs attested one exact revision and workflow attempt; 44 browser invocations were retained across three verified package lanes. First parallel run 7m11s versus 12m05s on the identical-runtime serial parent, with all 44 browser invocations retained. This is CI timing and release evidence, not a measured end-user performance gain."
         }
       ]
     },
@@ -143,6 +164,11 @@
           "commit": "5c1910ce78279dbc0471541038e2e10f597101c9",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48294864459",
           "scope": "Hosted Chromium and separate Windows Chromium and Opera GX companion fixtures verified declared legacy GM_log writes to the local browser console, without a page-global binding, remote traffic or a new permission. This does not qualify other GM APIs, browsers or the main extension as a manager."
+        },
+        {
+          "commit": "fa529246e527661a07262d15fb2f79b161719453",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48349551467",
+          "scope": "Hosted Windows Edge's actual visible consent switch exercised default off, top-level loopback scope, pause, explicit reviewed resume, rollback, and removal in the separate developer companion. The optional site prompt stayed pending without registering a script. No installed production manager or complete GM API coverage."
         }
       ]
     },
@@ -303,6 +329,11 @@
           "commit": "8faccaf7654375437696f4ead24322bdde7dc469",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48334283486",
           "scope": "Hosted packaged Chromium converted a 120-script fixture by CLI and restored equal SHA-256 files. Separately, the official ScriptCat 1.5.2 dashboard exported 120 synthetic local originals; direct and converted Windows Chromium, Opera GX and Edge restored the same 120, and temporary Firefox independently verified the direct ZIP. No other vendor's live UI qualified at 120, and no activation, stored values, permissions or browser-store claims."
+        },
+        {
+          "commit": "db3b6d3be082bf649952e17e7c79f0121c726ea4",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48355302263",
+          "scope": "Hosted Chromium and the exact Windows Chromium and Opera GX ZIPs restored encoded JavaScript bytes from a source-shaped FireMonkey 3.12 Settings fixture, explicitly excluded a userstyle, and emitted no settings, code execution or network requests. No independently recorded official FireMonkey export, active registration, or complete data migration."
         }
       ]
     },
