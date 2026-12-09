@@ -1,6 +1,6 @@
 # Public userscript catalog search
 
-Open **Discover → Search public scripts on Greasy Fork**. Enter search
+Open **Discover → Search public scripts**. Enter search
 words, then press **Search Greasy Fork** to send that one query. The
 pre-existing pinned catalog stays local and available independently. The
 site publishes a [read-only catalog API](https://greasyfork.org/en/help/api)
@@ -51,3 +51,15 @@ revision does not change until you choose **Remember newer revision**. An
 older latest listing never silently rolls the baseline back. **Unfollow**
 removes the local baseline; it does not touch scripts, downloads or site
 permissions. Follows are limited to 48 and are not in userscript backups.
+
+## Search ScriptCat instead
+
+Choose **ScriptCat** in **Catalog source**, then press **Search ScriptCat**.
+Neither changing the provider nor typing sends a request. A submitted search
+uses one public, anonymous metadata request with no fan-out to Greasy Fork.
+The request follows the [provider's published frontend listing contract](https://github.com/scriptscat/scriptlist-frontend/blob/3c74c819fcc417c18c42f123bf72bb8c0deb8e8c/src/lib/api/services/scripts/scripts.ts).
+The packaged browser fixture can test the actual API with
+MFGX_SCRIPTCAT_LIVE=1. Results carry provider attribution and an explicit
+listing link, not an install link. Workshop does not assume cross-provider
+identity from matching names; revision checks and local follows are still
+Greasy Fork-specific. No executable content or listing assets are fetched.
