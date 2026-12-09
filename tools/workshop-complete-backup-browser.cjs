@@ -104,6 +104,48 @@ const {chromium}=require('playwright');
     await choice.check();
     assert.deepEqual(await readSourceArchive('Download selected scripts ZIP'),[await choice.getAttribute('data-backup-copy')]);
     await page.getByRole('button',{name:'Clear backup selection',exact:true}).click();
+    const missing=ids[0];
+    const removeFixtureBody=id=>page.evaluate(async id=>{
+      const db=await new Promise((resolve,reject)=>{
+        const request=indexedDB.open('mediaforge-workshop-inactive-v1',1);
+        request.onsuccess=()=>resolve(request.result);
+        request.onerror=()=>reject(request.error);
+      });
+      try{
+        await new Promise((resolve,reject)=>{
+          const tx=db.transaction('originals','readwrite');
+          tx.oncomplete=()=>resolve();
+          tx.onabort=()=>reject(tx.error);
+          // Fixture-owned data only; leave the matching metadata row.
+          tx.objectStore('originals').delete(id);
+        });
+      }finally{db.close();}
+    },id);
+    const stored=id=>page.evaluate(async id=>{
+      const lib=await import('/src/workshop/local-library.mjs');
+      const result=await lib.readLocalCopy(id);
+      return result instanceof ArrayBuffer?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',result)),b=>b.toString(16).padStart(2,'0')).join(''):null;
+    },id);
+    await removeFixtureBody(missing);
+    assert.equal(await stored(missing),null);
+    const metadataBefore=await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()));
+    assert.equal(metadataBefore.length,120);
+    const extra=Buffer.from('// ==UserScript==\n// @name Capacity guard\n// ==/UserScript==\n');
+    const impossible=Buffer.from(JSON.stringify({format:'mediaforge-inactive-library',version:1,files:[
+      exportRow.files.find(entry=>entry.sha256===missing),{sha256:digest(extra),base64:extra.toString('base64')},
+    ]}));
+    await picker.setInputFiles({name:'capacity-with-recovery.json',mimeType:'application/json',buffer:impossible});
+    await page.getByText('2 verified inactive copies. Review below; nothing has been restored.',{exact:true}).waitFor();
+    await restore.click();
+    await page.getByText(/^Not enough room for the selected copies/).waitFor();
+    assert.equal(await stored(missing),null,'capacity refusal cannot apply the recovery alone');
+    await picker.setInputFiles({name:'recovery.json',mimeType:'application/json',buffer:received});
+    await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:true}).waitFor();
+    await restore.click();
+    await page.getByText('0 restored inactive; 119 already saved. 1 missing original recovered. No scripts were installed.',{exact:true}).waitFor();
+    assert.equal(await stored(missing),missing);
+    assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);
+    console.log('Workshop full library recovery: capacity refusal made no writes; a verified backup recovered only the missing exact source and preserved all metadata.');
     if(process.env.MFGX_FULL_MANAGER==='1'){
       const {buildStoredZip}=require('../src/zip-core.js');
       const originals=Array.from({length:120},(_,i)=>{

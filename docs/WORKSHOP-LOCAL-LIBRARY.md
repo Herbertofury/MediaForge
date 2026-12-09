@@ -76,6 +76,12 @@ transaction or none if the library is full. Nothing runs on restore. This is
 limited to supported manager archive formats and does not migrate settings,
 stored values, permissions or active registrations.
 
+An explicit restore can repair a copy whose library entry still exists but
+whose original bytes are missing. Workshop checks the backup source first;
+it restores just the missing bytes without changing the existing library
+entry or replacing any existing source. If the selected restore does not
+fit, neither new entries nor missing originals are written.
+
 Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing
 backups, deduplication, and no partial restore when capacity is insufficient.
