@@ -294,5 +294,35 @@ class TestBackupDryRun(unittest.TestCase):
                     dry_run(self.build(Path(tmp), **options))
 
 
+class FireMonkeyCliTests(unittest.TestCase):
+    def test_cli_exports_only_exact_original_and_warns_about_omitted_style(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp)
+            source = path / 'FireMonkey-example.json'
+            out = path / 'converted.json'
+            original = '// ==UserScript==\r\n// @name FireMonkey CLI\r\n// ==/UserScript==\r\n// caf\u00e9\r\n'
+            source.write_text(json.dumps({
+                'counter': True, 'sync': False, 'globalExclude': '', 'cspExclude': '', 'autoUpdateInterval': 0,
+                'template': {'js': '', 'css': ''},
+                '_FireMonkey CLI': {'name': 'FireMonkey CLI', 'enabled': True, 'js': original, 'value': 'ignored'},
+                '_Style': {'name': 'Style', 'enabled': True, 'css': 'body{color:red}'},
+            }), encoding='utf-8')
+            original_backup = source.read_bytes()
+            command = [sys.executable, '-B', str(Path(__file__).resolve().parents[1] / 'tools' / 'workshop_vm_backup.py'),
+                       str(source), '--manager', 'firemonkey-json', '--inactive-backup', str(out)]
+            wrong = subprocess.run(command + ['--expected-count', '2'], capture_output=True, text=True)
+            self.assertEqual(wrong.returncode, 2, wrong.stderr)
+            self.assertFalse(out.exists())
+            result = subprocess.run(command + ['--expected-count', '1'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('Skipped 1 userstyle entry', result.stdout)
+            body = json.loads(out.read_text(encoding='utf-8'))
+            self.assertEqual(set(body), {'format', 'version', 'files'})
+            self.assertEqual(len(body['files']), 1)
+            self.assertEqual(b64decode(body['files'][0]['base64']), original.encode('utf-8'))
+            self.assertEqual(source.read_bytes(), original_backup)
+            self.assertNotIn('body{color:red}', out.read_text(encoding='utf-8'))
+
+
 if __name__ == "__main__":
     unittest.main()

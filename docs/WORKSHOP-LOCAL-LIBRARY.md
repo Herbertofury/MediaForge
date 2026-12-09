@@ -75,6 +75,14 @@ script/style record, invalid Unicode or duplicate script identity is
 refused. This format is based on the publisher's 3.12 source and a
 controlled Workshop fixture, not a claim of complete FireMonkey migration.
 
+The CLI uses the same parser and can require the full expected script
+count before it writes a new file:
+
+    python -B tools/workshop_vm_backup.py FireMonkey-settings.json --manager firemonkey-json --expected-count 12 --inactive-backup workshop-backup.json
+
+Set the count to the number of userscripts in the export, not including
+userstyles. The conversion does not modify the original JSON.
+
 Backup **review** uses a temporary worker. Cancel finishes the old review
 without restoring anything; selecting a different file also ends the old
 worker. Review still returns every verified original to one explicit, atomic

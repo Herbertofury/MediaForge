@@ -299,9 +299,53 @@ def tampermonkey_json_originals(path):
     return originals
 
 
-def inactive_backup(path, manager="violentmonkey"):
+FIREMONKEY_HELPER = '''
+import {readFileSync} from 'node:fs';
+import {previewInactiveBackup} from './src/workshop/local-library.mjs';
+try {
+  const result=await previewInactiveBackup(new Blob([readFileSync(0)]));
+  if(result.source!=='firemonkey')throw Error('Expected a FireMonkey Settings export.');
+  process.stdout.write(JSON.stringify({omittedStyles:result.omittedStyles,
+    sources:result.copies.map(row=>Buffer.from(row.bytes).toString('base64'))}));
+} catch(error) {
+  process.stdout.write(JSON.stringify({error:String(error?.message||'Invalid FireMonkey settings backup.').slice(0,180)}));
+}
+'''
+
+
+def firemonkey_json_originals(path):
+    with path.open('rb') as source:
+        raw = source.read(ARCHIVE_LIMIT + 1)
+    if not raw or len(raw) > ARCHIVE_LIMIT:
+        raise ValueError('FireMonkey JSON backup must be at most 4 MiB')
+    # Same offline parser used in the browser worker. Data goes to stdin,
+    # never into the static trusted module source or command arguments.
+    checked = subprocess.run(
+        ['node', '--input-type=module', '-e', FIREMONKEY_HELPER], input=raw,
+        cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=True,
+    )
+    data = json.loads(checked.stdout)
+    if not isinstance(data, dict):
+        raise ValueError('Invalid FireMonkey review receipt')
+    if isinstance(data.get('error'), str):
+        raise ValueError(data['error'])
+    sources, omitted = data.get('sources'), data.get('omittedStyles')
+    if (not isinstance(sources, list) or not 1 <= len(sources) <= WORKSHOP_MAX_COPIES or
+            type(omitted) is not int or not 0 <= omitted <= WORKSHOP_MAX_COPIES - len(sources)):
+        raise ValueError('Invalid FireMonkey review receipt')
+    originals = [b64decode(item, validate=True) for item in sources]
+    if any(not 1 <= len(blob) <= ENTRY_LIMIT for blob in originals):
+        raise ValueError('Invalid FireMonkey original size')
+    return originals, omitted
+
+
+def inactive_backup(path, manager="violentmonkey", *, notices=None):
     if manager == "tampermonkey-json":
         code = tampermonkey_json_originals(path)
+    elif manager == "firemonkey-json":
+        code, omitted = firemonkey_json_originals(path)
+        if notices is not None and omitted:
+            notices.append(f"Skipped {omitted} userstyle {'entry' if omitted == 1 else 'entries'}; only userscripts were copied.")
     elif manager == "greasemonkey":
         code = greasemonkey_originals(path)
     elif manager == "scriptcat":
@@ -321,7 +365,7 @@ def inactive_backup(path, manager="violentmonkey"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
-    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey", "tampermonkey-json"), default="violentmonkey")
+    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey", "tampermonkey-json", "firemonkey-json"), default="violentmonkey")
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
     parser.add_argument("--expected-count", type=int, choices=range(1, WORKSHOP_MAX_COPIES + 1),
@@ -333,7 +377,8 @@ def main():
         parser.error("This manager is supported only with --inactive-backup")
     try:
         if args.inactive_backup:
-            backup = inactive_backup(args.backup, args.manager)
+            notices = []
+            backup = inactive_backup(args.backup, args.manager, notices=notices)
             count = len(backup["files"])
             if args.expected_count is not None and count != args.expected_count:
                 raise ValueError(f"Expected {args.expected_count} scripts, found {count}. "
@@ -342,6 +387,8 @@ def main():
             with args.inactive_backup.open("xb") as target:
                 target.write(output)
             print(f"Wrote {count} inactive originals to {args.inactive_backup}.")
+            for notice in notices:
+                print(notice)
             if args.manager == "scriptcat" and args.expected_count is None:
                 print("Compare the count with ScriptCat before migrating: some exports omit same-name scripts.")
         else:
