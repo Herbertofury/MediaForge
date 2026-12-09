@@ -18,7 +18,10 @@ async function main() {
     '<p id="long">'+ 'x'.repeat(600) +'</p><div id="editable" contenteditable>Do not move draft text</div>'+
     '<input id="password" type="password" value="fixture-password">'+
     (req.url.startsWith('/article')?"<article><h1>The heading</h1><p>Intro <a href=\"https://example.invalid/not-contacted\">link</a>.</p><nav><p>Private navigation</p></nav><fieldset contenteditable><p>Draft editor secret</p></fieldset><div style=\"display:none\"><p>Hidden private text</p></div><section style=\"opacity:0\"><p>Transparent secret</p></section><p>First line<br>Second line.</p><pre>line one\n  line two</pre><aside><p>Advertisement</p></aside></article>":'')+
-    (req.url==='/article/ambiguous'?'<article><p>Other source</p></article>':'')));
+    (req.url==='/article/ambiguous'?'<article><p>Other source</p></article>':'')+
+    (req.url==='/sequence?page=1'?'<a rel="next" href="/sequence?page=2">Next</a>':'')+
+    (req.url==='/sequence/ambiguous'?'<link rel="next" href="/seen/one"><a rel="next" href="/seen/two">Next</a>':'')+
+    (req.url==='/sequence/cross'?'<a rel="next" href="https://www.google.com/search?q=wrong">Next</a>':'')));
   let context;
   try {
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
@@ -151,6 +154,46 @@ async function main() {
     await chapters.getByText('No readable main article was found. Select the passage you want instead.',{exact:true}).waitFor();
     assert.equal(attempted.length,1,'article reading cannot contact other sites');
     console.log('Workshop article draft: one visible semantic article, exact reviewed structure, no hidden/editor/navigation text, ambiguity refused.');
+    await chapters.getByText('Review the site’s next-page link',{exact:true}).click();
+    const findNext=chapters.getByRole('button',{name:'Find the next-page link',exact:true});
+    const openNext=chapters.getByRole('button',{name:'Open reviewed next page',exact:true});
+    await source.goto(origin+'/sequence/ambiguous');
+    await findNext.click();
+    await chapters.getByText('This page declares more than one next destination. Nothing was opened.',{exact:true}).waitFor();
+    await source.goto(origin+'/sequence/cross');
+    await findNext.click();
+    await chapters.getByText('This next link is not an exact, same-site browser destination.',{exact:true}).waitFor();
+    assert.equal(attempted.length,1,'a cross-origin next destination is not loaded');
+    const start=origin+'/sequence?page=1';
+    await source.goto(start);
+    await findNext.click();
+    await chapters.getByText(origin+'/sequence?page=2',{exact:true}).waitFor();
+    assert.equal(source.url(),start,'a preview is not navigation');
+    await chapters.getByRole('button',{name:'Cancel next-page review',exact:true}).click();
+    assert.equal(await openNext.isVisible(),false);
+    await findNext.click();
+    await openNext.waitFor();
+    await source.locator('a[rel=next]').evaluate(a=>a.setAttribute('href','/sequence?page=3'));
+    await openNext.click();
+    await chapters.getByText('The page or next link changed. Check it again before opening.',{exact:true}).waitFor();
+    assert.equal(source.url(),start);
+    await findNext.click();
+    await chapters.getByText(origin+'/sequence?page=3',{exact:true}).waitFor();
+    await Promise.all([source.waitForURL(origin+'/sequence?page=3'),openNext.click()]);
+    assert.equal(attempted.length,1,'only reviewed local navigation was opened');
+    assert.equal(await chapters.locator('ol li').count(),2,'existing chapter text remains available');
+    console.log('Workshop next-page navigation: exact same-origin declaration reviewed and rechecked; changed, cross-origin and ambiguous links refused.');
+    if(process.env.MFGX_NEXT_LIVE==='1'){
+      const lesson='https://docs.python.org/3/tutorial/introduction.html',
+        expected='https://docs.python.org/3/tutorial/controlflow.html';
+      await source.goto(lesson,{waitUntil:'domcontentloaded'});
+      assert.equal(source.url(),lesson,'do not accept a different source unexpectedly');
+      await findNext.click();
+      await chapters.getByText(expected,{exact:true}).waitFor();
+      assert.equal(source.url(),lesson);
+      await Promise.all([source.waitForURL(expected,{waitUntil:'domcontentloaded'}),openNext.click()]);
+      console.log('Workshop real next-page check: official Python tutorial declaration matched and opened only after review.');
+    }
     await source.close();
     await read.click();
     await workshop.getByText(/^The source tab is unavailable/).waitFor();
