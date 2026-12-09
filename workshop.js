@@ -1339,22 +1339,23 @@ remoteForm.addEventListener('submit',event=>{
   } catch {remoteStatus.textContent='The catalog search could not start. Try again.';return;}
   catalogWorker=worker;remoteCancel.hidden=false;
   remoteStatus.textContent='Searching '+provider+'…';
+  const progress=new Map();
+  function addCatalogGroup(group){
+    if(!['greasyfork','scriptcat'].includes(group?.source)||progress.has(group.source))return;
+    const label=catalogProviders[group.source];
+    if(Array.isArray(group.rows)){
+      appendCatalogRows(group.source,group.rows);
+      progress.set(group.source,label+': '+group.rows.length+' public '+(group.rows.length===1?'listing':'listings')+'.');
+    }else progress.set(group.source,label+': '+(group.error||'Search unavailable.'));
+  }
   function finish(reply){
     if(catalogWorker!==worker)return;
     const wasCancel=document.activeElement===remoteCancel;
     stopRemoteCatalog();
     if(wasCancel)remoteQuery.focus();
     if(source==='both'&&reply?.ok===true&&Array.isArray(reply.groups)){
-      const seen=new Set(),messages=[];
-      for(const group of reply.groups){
-        if(!['greasyfork','scriptcat'].includes(group?.source)||seen.has(group.source))continue;
-        seen.add(group.source);
-        const label=catalogProviders[group.source];
-        if(Array.isArray(group.rows)){
-          appendCatalogRows(group.source,group.rows);
-          messages.push(label+': '+group.rows.length+' public '+(group.rows.length===1?'listing':'listings')+'.');
-        }else messages.push(label+': '+(group.error||'Search unavailable.'));
-      }
+      for(const group of reply.groups)addCatalogGroup(group);
+      const messages=['greasyfork','scriptcat'].map(key=>progress.get(key)).filter(Boolean);
       remoteStatus.textContent=messages.length?messages.join(' ')+' Review the source before installing.':'No catalog result was available.';
       return;
     }
@@ -1367,7 +1368,14 @@ remoteForm.addEventListener('submit',event=>{
     remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for \u201c'+query+'\u201d. Review before installing any script.' :
       'No public '+noun+' matched \u201c'+query+'\u201d.';
   }
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('message',event=>{
+    if(catalogWorker!==worker)return;
+    if(source==='both'&&event.data?.kind==='catalog-group'){
+      addCatalogGroup(event.data.group);
+      const waiting=['greasyfork','scriptcat'].find(key=>!progress.has(key));
+      if(waiting)remoteStatus.textContent=[...progress.values()].join(' ')+' Still waiting for '+catalogProviders[waiting]+'.';
+    }else finish(event.data);
+  });
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
   try {worker.postMessage(source==='greasyfork'?query:{type:source,query});} catch {finish(null);}

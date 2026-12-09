@@ -1242,6 +1242,8 @@ let emittedBackupFiles=0;
 
 
     const catRequests=[];
+    let releasePairedFailure;
+    const pairedFailure=new Promise(resolve=>{releasePairedFailure=resolve;});
     await context.route('https://scriptcat.org/api/v2/scripts?*',async route=>{
       const req=route.request(),url=new URL(req.url());
       assert.equal(req.method(),'GET');assert.equal(req.headers().cookie,undefined);
@@ -1249,7 +1251,7 @@ let emittedBackupFiles=0;
       assert.ok(['YouTube','both rate limit','privacy browser'].includes(url.searchParams.get('keyword')));
       assert.equal(url.searchParams.get('size'),'12');
       catRequests.push(req.url());
-      if(url.searchParams.get('keyword')==='both rate limit')return route.fulfill({status:429,body:'wait'});
+      if(url.searchParams.get('keyword')==='both rate limit'){await pairedFailure;return route.fulfill({status:429,body:'wait'});}
       if(process.env.MFGX_SCRIPTCAT_LIVE==='1'||(url.searchParams.get('keyword')==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1'))return route.continue();
       return route.fulfill({json:{code:0,data:{list:[
         {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
@@ -1321,6 +1323,10 @@ let emittedBackupFiles=0;
     await bothQuery.fill('both rate limit');
     assert.equal(await remote.locator('#catalog-remote-rows li').count(),0);
     await bothSubmit.click();
+    try{
+      await remote.getByText(/Greasy Fork: 1 public listing. Still waiting for ScriptCat/).waitFor({timeout:4500});
+      assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    }finally{releasePairedFailure();}
     await remote.getByText(/Greasy Fork: 1 public listing. ScriptCat: ScriptCat is limiting searches/).waitFor();
     assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
     assert.equal(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count(),0);

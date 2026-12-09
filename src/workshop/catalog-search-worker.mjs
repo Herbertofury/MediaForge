@@ -4,7 +4,8 @@ self.addEventListener('message',async ({data})=>{
     if(data?.type==='history'){
       self.postMessage({ok:true,history:await checkRevisionHistory(data.id,data.slug)});
     } else if(data?.type==='both'){
-      self.postMessage({ok:true,groups:await searchTwoScriptCatalogs(data.query)});
+      const groups=await searchTwoScriptCatalogs(data.query,fetch,group=>self.postMessage({kind:'catalog-group',group}));
+      self.postMessage({ok:true,groups});
     } else if(data?.type==='github'){
       self.postMessage({ok:true,rows:await searchGithubCatalog(data.query)});
     } else if(data?.type==='scriptcat'){

@@ -179,12 +179,15 @@ export async function searchGithubCatalog(query,fetchFn=fetch){
   return githubCatalogRows(await requestJson(githubCatalogUrl(query),'search',fetchFn,'GitHub'));
 }
 
-export async function searchTwoScriptCatalogs(query,fetchFn=fetch){
+export async function searchTwoScriptCatalogs(query,fetchFn=fetch,onGroup=()=>{}){
   // Validate once before either provider receives the submitted query.
   catalogUrl(query);
   const providers=[['greasyfork',searchCatalog],['scriptcat',searchScriptCat]];
   return Promise.all(providers.map(async ([source,search])=>{
-    try {return {source,rows:await search(query,fetchFn)};}
-    catch(error){return {source,error:String(error?.message||'Request failed.').slice(0,150)};}
+    let group;
+    try {group={source,rows:await search(query,fetchFn)};}
+    catch(error){group={source,error:String(error?.message||'Request failed.').slice(0,150)};}
+    onGroup(group);
+    return group;
   }));
 }
