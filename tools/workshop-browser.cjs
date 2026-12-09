@@ -47,6 +47,41 @@ async function main() {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     await page.getByRole('heading',{name:'Picviewer CE+',exact:true}).waitFor();
     await page.getByText('7 local listings',{exact:true}).waitFor();
+    await page.setViewportSize({width: 320, height: 640});
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const workshopNav=page.getByRole('navigation',{name:'Workshop',exact:true});
+    for(const [label,id] of [['Library','local-library'],['Studio','source-editor'],['Performance','performance']]){
+      const link=workshopNav.getByRole('link',{name:label,exact:true});
+      await link.focus();
+      await page.keyboard.press('Enter');
+      const section=page.locator('#'+id), summary=section.locator(':scope > summary');
+      assert.equal(await section.evaluate(node=>node.open),true);
+      assert.equal(await summary.evaluate(node=>node===document.activeElement),true);
+      await page.keyboard.press('Space');
+      assert.equal(await section.evaluate(node=>node.open),false);
+    }
+    const inspectorLink=workshopNav.getByRole('link',{name:'Inspect',exact:true});
+    await inspectorLink.focus();
+    await page.keyboard.press('/');
+    const catalogSearch=page.getByRole('searchbox',{name:'Search the local catalog',exact:true});
+    assert.equal(await catalogSearch.evaluate(node=>node===document.activeElement),true);
+    const slashOpt=page.getByRole('checkbox',{name:'Enable / shortcut for catalog search',exact:true});
+    await slashOpt.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await slashOpt.isChecked(),false);
+    await page.reload();
+    await catalogSearch.waitFor();
+    assert.equal(await slashOpt.isChecked(),false);
+    assert.equal(await catalogSearch.getAttribute('aria-keyshortcuts'),null);
+    assert.equal(await page.locator('#catalog-shortcut-key').isVisible(),false);
+    await inspectorLink.focus();
+    await page.keyboard.press('/');
+    assert.equal(await inspectorLink.evaluate(node=>node===document.activeElement),true);
+    await slashOpt.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await slashOpt.isChecked(),true);
+    await page.setViewportSize({width: 375, height: 800});
+    console.log('Workshop keyboard access: compact jumps open and focus three work areas; the catalog shortcut stays disabled after reload.');
     await page.getByLabel('Script category',{exact:true}).selectOption('Downloads');
     await page.getByText('4 local listings',{exact:true}).waitFor();
     assert.equal(await page.getByRole('heading',{name:'Picviewer CE+',exact:true}).count(),0);
@@ -60,6 +95,7 @@ async function main() {
     await page.getByText('0 matching listings',{exact:true}).waitFor();
     await page.getByRole('button',{name:'Clear filters',exact:true}).click();
     await page.getByText('7 local listings',{exact:true}).waitFor();
+
     await page.locator('#pagetual-card').getByRole('link',{name:'Review a local rule collection'}).click();
     assert.ok(await page.locator('#rules').evaluate(node=>node.open));
     await page.getByText('Review a Pagetual rule collection',{exact:true}).click();
@@ -525,6 +561,7 @@ async function main() {
     assert.equal(await backupRestore.isEnabled(),false);
     await uploadBackup(maximumBackup);
     await cancelBackup.waitFor();
+    assert.equal(await backupFile.inputValue(),'','the same file must be selectable while a preview is still pending');
     await page.getByRole('searchbox',{name:'Search the local catalog'}).fill('hoothin');
     await uploadBackup(maximumBackup);
     await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();

@@ -21,6 +21,9 @@
       <nav aria-label="Workshop">
         <a href="#discover">Discover</a>
         <a href="#inspector">Inspect</a>
+        <a href="#local-library" data-jump-panel>Library</a>
+        <a href="#source-editor" data-jump-panel>Studio</a>
+        <a href="#performance" data-jump-panel>Performance</a>
       </nav>
       <span class="top-state"><span aria-hidden="true"></span> Local preview</span>
     </div>
@@ -58,13 +61,14 @@
             <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
             <label class="sr-only" for="catalog-search">Search the local catalog</label>
             <input id="catalog-search" type="search" placeholder="Search name, author, or capability" autocomplete="off" spellcheck="false" maxlength="160" aria-keyshortcuts="/">
-            <kbd aria-hidden="true">/</kbd>
+            <kbd id="catalog-shortcut-key" aria-hidden="true">/</kbd>
           </div>
           <label class="sr-only" for="catalog-category">Script category</label>
           <select id="catalog-category">
             <option value="all">All categories</option><option>Images</option><option>Browsing</option><option>Downloads</option>
           </select>
         </div>
+        <label class="shortcut-option"><input id="catalog-shortcut-enabled" type="checkbox" checked> Enable / shortcut for catalog search</label>
         <p id="result-count" class="result-count" role="status"></p>
         <div class="catalog" data-layout="gallery">
           <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
