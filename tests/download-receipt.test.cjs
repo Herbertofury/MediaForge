@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {browserDownloadResult,trackSelectionBatch,refreshDownloadReceipt,changeTrackedDownload,isReceiptSender}=require('../src/background.js');
+const {startDownload,browserDownloadResult,trackSelectionBatch,refreshDownloadReceipt,changeTrackedDownload,isReceiptSender}=require('../src/background.js');
 
 function fixture() {
   const items=new Map(), storage={}, emitted=[], calls=[], queries=[];
@@ -47,6 +47,16 @@ function freshWorker(){
     return require(path);
   } finally { chrome.runtime=runtime; }
 }
+
+test('an extension host without a download API refuses explicitly before preparing a transfer',async()=>{
+  const f=fixture();
+  delete chrome.downloads;
+  let settingsRead=false;
+  chrome.storage.local.get=()=>{settingsRead=true;throw Error('Unexpected read');};
+  await assert.rejects(startDownload(media('original.mp4')),/This browser does not support MediaForge downloads. No file was saved./);
+  assert.equal(settingsRead,false);
+  assert.deepEqual(f.calls,[]);
+});
 
 test('only browser-confirmed downloads count as saved, including fast completions',async()=>{
   const f=fixture();
