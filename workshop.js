@@ -4,7 +4,7 @@ import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-p
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, parseBackupInventory, compareBackupInventory, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
@@ -1234,6 +1234,8 @@ const backupStatus=document.getElementById('backup-status');
 const backupCancel=document.getElementById('backup-cancel');
 const backupExpectedCount=document.getElementById('backup-expected-count');
 const backupCountStatus=document.getElementById('backup-count-status');
+const backupInventory=document.getElementById('backup-inventory');
+const backupInventoryStatus=document.getElementById('backup-inventory-status');
 const backupSelectionStatus=document.getElementById('backup-selection-status');
 const backupClearSelection=document.getElementById('backup-clear-selection');
 const backupRestorePreview=document.getElementById('backup-restore-preview');
@@ -1273,19 +1275,36 @@ function syncBackupCount(){
   const message=!valid?'Enter a whole number from 1 to 120, or leave this blank.':
     wrong?'Expected '+raw+' originals, but this backup contains '+found+'. Nothing was restored.':'';
   if(backupCountStatus.textContent!==message)backupCountStatus.textContent=message;
+  let inventoryMismatch=false,inventoryMessage='';
+  if(backupInventory.value!==''){
+    try {
+      const expected=parseBackupInventory(backupInventory.value);
+      if(backupPreview){
+        const {missing,unexpected}=compareBackupInventory(expected,backupPreview);
+        inventoryMismatch=Boolean(missing||unexpected);
+        inventoryMessage=inventoryMismatch?'Backup does not match the fingerprint inventory: '+missing+' missing, '+unexpected+' unexpected. Nothing was restored.':
+          expected.size===1?'The original matches the fingerprint inventory.':'All '+expected.size+' originals match the fingerprint inventory.';
+      } else inventoryMessage=expected.size+' expected fingerprints ready. Choose a backup to verify.';
+    } catch(error) {
+      inventoryMismatch=true;inventoryMessage=error.message;
+    }
+  }
+  backupInventory.setAttribute('aria-invalid',String(inventoryMismatch));
+  if(backupInventoryStatus.textContent!==inventoryMessage)backupInventoryStatus.textContent=inventoryMessage;
   const chosen=backupRestoreSelected.size;
   backupRestorePreview.disabled=Boolean(backupJob||backupWriting||backupInput.disabled);
   backupRestoreAll.checked=Boolean(found)&&chosen===found;
   backupRestoreAll.indeterminate=Boolean(chosen)&&chosen!==found;
   if(found){
-    const choiceText=chosen+' of '+found+' selected. The expected count still checks the whole backup.';
+    const choiceText=chosen+' of '+found+' selected. Verification checks the whole backup.';
     if(backupRestoreChoiceStatus.textContent!==choiceText)backupRestoreChoiceStatus.textContent=choiceText;
   }else backupRestoreChoiceStatus.textContent='';
-  const ready=Boolean(chosen)&&valid&&!wrong&&!backupRestorePreview.disabled;
+  const ready=Boolean(chosen)&&valid&&!wrong&&!inventoryMismatch&&!backupRestorePreview.disabled;
   backupRestore.disabled=!ready;
   return ready;
 }
 backupExpectedCount.addEventListener('input',syncBackupCount);
+backupInventory.addEventListener('input',syncBackupCount);
 function setBackupRestorePreview(copies){
   backupPreview=copies;
   backupRestoreSelected.clear();
@@ -1454,6 +1473,7 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
       setBackupRestorePreview();
       backupInput.value='';
       backupExpectedCount.value='';
+      backupInventory.value='';
       await renderLocalCopies();
       sayBackup(result.added+' restored inactive; '+result.skipped+' already saved. No scripts were installed.');
     }

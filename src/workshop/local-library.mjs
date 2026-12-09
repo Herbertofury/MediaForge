@@ -4,6 +4,24 @@ import {parseStrictJSON} from './strict-json.mjs';
 export const MAX_LIBRARY_BYTES = 256 * 1024;
 export const MAX_COPIES = 120;
 export const MAX_BACKUP_COPIES = 12;
+const maxInventoryChars=MAX_COPIES*66;
+export function parseBackupInventory(text) {
+  if(typeof text!=='string'||!text.length||text.length>maxInventoryChars)
+    throw Error('Use an inventory of 1 to 120 SHA-256 fingerprints.');
+  const lines=text.replaceAll('\r\n','\n').replace(/\n$/u,'').split('\n');
+  if(lines.length>MAX_COPIES||lines.some(line=>!/^[0-9a-f]{64}$/iu.test(line)))
+    throw Error('Use one SHA-256 fingerprint per line, with no filenames.');
+  const expected=new Set(lines.map(line=>line.toLowerCase()));
+  if(expected.size!==lines.length)throw Error('The inventory contains a duplicate fingerprint.');
+  return expected;
+}
+export function compareBackupInventory(expected,copies) {
+  const remaining=new Set(expected);
+  let unexpected=0;
+  for(const {entry} of copies)if(!remaining.delete(entry.id))unexpected++;
+  return {missing:remaining.size,unexpected};
+}
+
 const DB = 'mediaforge-workshop-inactive-v1';
 const metadata = 'metadata';
 const originals = 'originals';

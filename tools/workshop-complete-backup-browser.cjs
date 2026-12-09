@@ -148,6 +148,13 @@ const {chromium}=require('playwright');
       });
       await clear();
       const countInput=page.getByLabel('Expected originals (optional)',{exact:true});
+      let fingerprints,inventory;
+      if(process.env.MFGX_VENDOR_EXPECTED_INVENTORY){
+        inventory=(await fs.readFile(process.env.MFGX_VENDOR_EXPECTED_INVENTORY,'utf8')).trimEnd().split(/\r?\n/u);
+        assert.deepEqual([...inventory].sort(),expected,'independent originals must agree with the converter');
+        await page.getByText('Verify exact originals (optional)',{exact:true}).click();
+        fingerprints=page.getByLabel('Expected SHA-256 fingerprints',{exact:true});
+      }
       for(const [file,buffer,detect] of [
         ['official.zip',archive,label+' local backup.'],
         ['converted.json',converted,null],
@@ -158,6 +165,15 @@ const {chromium}=require('playwright');
         if(detect)await page.getByText(detect,{exact:false}).waitFor();
         assert.equal(await restore.isEnabled(),false);
         await countInput.fill(String(count));
+        if(fingerprints){
+          const changed=['0'.repeat(64),...inventory.slice(1)].join('\n');
+          assert.ok(!inventory.includes('0'.repeat(64)));
+          await fingerprints.fill(changed);
+          await page.locator('#backup-inventory-status').getByText(/1 missing, 1 unexpected/).waitFor();
+          assert.equal(await restore.isEnabled(),false,'equal source counts do not approve different bytes');
+          await fingerprints.fill([...inventory].reverse().join('\n')+'\n');
+          await page.locator('#backup-inventory-status').getByText('All '+count+' originals match the fingerprint inventory.',{exact:true}).waitFor();
+        }
         assert.equal(await restore.isEnabled(),true);
         assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
         await restore.click();
@@ -173,6 +189,7 @@ const {chromium}=require('playwright');
         await clear();
       }
       console.log('Workshop real '+label+' archive: '+count+' inactive originals matched through direct ZIP and CLI conversion; wrong counts wrote nothing.');
+      if(fingerprints)console.log('Workshop real '+label+' inventory: '+count+' independent fingerprints; same-count substitution refused, corrected inventory restored exact bytes.');
     }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');
