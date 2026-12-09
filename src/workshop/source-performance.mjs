@@ -27,6 +27,23 @@ function interval(node) {
   return node?.type==='CallExpression' && (ident(node.callee,'setInterval') ||
     member(node.callee,'setInterval')&&(ident(node.callee.object,'window')||ident(node.callee.object,'globalThis')));
 }
+const frequentEvents=new Set(['scroll','pointermove','mousemove','touchmove','wheel','resize']);
+function eventTarget(node){
+  return globalCall(node,'addEventListener')||
+    member(node,'addEventListener')&&documentRoot(node.object);
+}
+function literalEvent(node){
+  return node?.type==='Literal'&&typeof node.value==='string'?node.value:null;
+}
+function callbackTrigger(node,index){
+  if(index===0){
+    if(interval(node))return 'loop';
+    if(node.type==='NewExpression'&&globalCall(node.callee,'MutationObserver'))return 'mutation';
+  }
+  if(index===1&&node.type==='CallExpression'&&eventTarget(node.callee)&&
+     frequentEvents.has(literalEvent(node.arguments[0])))return 'event';
+  return null;
+}
 function repeatingField(node,key) {
   switch(node.type) {
     case 'ForStatement': return key==='body'||key==='test'||key==='update';
@@ -37,11 +54,12 @@ function repeatingField(node,key) {
     default: return false;
   }
 }
-function queue(stack,child,repeated,explicitCallback=false,writeOnly=false) {
+function queue(stack,child,trigger,direct=null,writeOnly=false) {
   if(typeof child?.type!=='string')return;
-  // Declaring a nested function isn't evidence that it is repeatedly
-  // called. Only inline interval callbacks start their own repeat path.
-  stack.push(explicitCallback||(repeated&&!callback(child)&&child.type!=='FunctionDeclaration')?[child,!writeOnly]:child);
+  // Do not inherit repetition through a function declaration. Only known
+  // inline callbacks start a new repeat path; no data-flow inference.
+  const source=direct||(trigger&&!callback(child)&&child.type!=='FunctionDeclaration'?trigger:null);
+  stack.push(source?[child,!writeOnly,source]:child);
 }
 function shape(node,repeated,memberRead){
   if(repeated && memberRead && node.type==='MemberExpression' && documentElementRoot(node.object) &&
@@ -52,6 +70,8 @@ function shape(node,repeated,memberRead){
       node.type==='ForStatement'&&node.test===null) return 'open-loop';
   if(node.type!=='CallExpression')return null;
   const {callee,arguments:args}=node;
+  if(repeated&&eventTarget(callee)&&literalEvent(args[0])&&callback(args[1]))
+    return 'repeated-inline-listener';
   if(repeated&&((member(callee,'getBoundingClientRect')&&documentElementRoot(callee.object))||
       (globalCall(callee,'getComputedStyle')&&documentElementRoot(args[0]))))
     return 'repeated-layout-read';
@@ -75,21 +95,24 @@ export function inspectPerformanceShapes(tree) {
   let visited=0, count=0;
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
+    const trigger=repeated?entry[2]:null;
     visited++;
     const code=shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
-      if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1});
+      if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1,
+        ...((trigger==='mutation'||trigger==='event')&&code.startsWith('repeated-')?{trigger}:{})});
     }
     // Traverse only Acorn AST nodes, in source order, without recursion.
     for(const key of Object.keys(node).reverse()){
       const value=node[key];
       if(Array.isArray(value)){
-        const runsRepeatedly=repeated||repeatingField(node,key);
-        for(let i=value.length-1;i>=0;i--)queue(stack,value[i],runsRepeatedly,key==='arguments'&&i===0&&callback(value[i])&&interval(node));
+        const inherited=trigger||(repeatingField(node,key)?'loop':null);
+        for(let i=value.length-1;i>=0;i--)queue(stack,value[i],inherited,
+          key==='arguments'&&callback(value[i])?callbackTrigger(node,i):null);
       } else if(typeof value?.type==='string'){
         const writeOnly=key==='left'&&node.type==='AssignmentExpression'&&node.operator==='=';
-        queue(stack,value,repeated||repeatingField(node,key),false,writeOnly);
+        queue(stack,value,trigger||(repeatingField(node,key)?'loop':null),null,writeOnly);
       }
     }
   }

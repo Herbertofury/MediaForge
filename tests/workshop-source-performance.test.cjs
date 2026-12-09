@@ -90,3 +90,29 @@ test('flags repeated layout reads and literal fetches without evaluating or repo
   assert.equal(got.count,5);
   assert.ok(!JSON.stringify(got).includes('private-file'));
 });
+
+
+test('pinpoints repeat work in inline observer and frequent event callbacks only',async()=>{
+ const got=await inspect([
+  'new MutationObserver(() => document.querySelectorAll(".item"));',
+  'new window.MutationObserver(() => { document.body.offsetHeight; });',
+  'window.addEventListener("scroll", () => fetch("/private-fixture"));',
+  'document.addEventListener("pointermove", () => document.querySelectorAll(".item"));',
+  'document.body.addEventListener("resize", () => window.getComputedStyle(document.body));',
+  'for (const row of list) document.addEventListener("focus", () => use(row));',
+  'new widget.MutationObserver(() => document.querySelectorAll(".item"));',
+  'window.addEventListener("click", () => document.querySelectorAll(".item"));',
+  'panel.addEventListener("scroll", () => document.querySelectorAll(".item"));',
+  'window.addEventListener(name, () => document.querySelectorAll(".item"));',
+  'new MutationObserver(() => { const unused=()=>document.querySelectorAll(".item"); });',
+  'for (const row of list) document.addEventListener("focus", stableCallback);',
+  'new MutationObserver(readLater);',
+ ].join('\n'));
+ assert.deepEqual(got.findings.map(({code,line,trigger})=>[code,line,trigger]),[
+  ['repeated-document-query',1,'mutation'],['repeated-layout-read',2,'mutation'],
+  ['repeated-fetch',3,'event'],['repeated-document-query',4,'event'],
+  ['repeated-layout-read',5,'event'],['repeated-inline-listener',6,undefined]
+ ]);
+ assert.equal(got.count,6);
+ assert.doesNotMatch(JSON.stringify(got),/private-fixture/);
+});
