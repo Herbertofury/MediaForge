@@ -25,7 +25,16 @@ await fs.writeFile(path.join(extension,'control.html'),'<!doctype html><meta cha
 for (const [source,target] of [['control.html','preview.html'],['preview.css','preview.css'],['preview.mjs','preview.mjs']]) {
  await fs.copyFile(new URL('./workshop-native-preview/'+source,import.meta.url),path.join(extension,target));
 }
-const server=http.createServer((_req,res)=>res.writeHead(200,{'content-type':'text/html'}).end('<!doctype html><title>Local fixture</title>'));
+const server=http.createServer((req,res)=>{
+ const url=new URL(req.url,'http://127.0.0.1');
+ const lifecycle=url.pathname==='/lifecycle';
+ const child=url.searchParams.has('frame');
+ const html=lifecycle?'<script>document.dispatchEvent(new Event("workshop-parser-start"));'+
+   'document.documentElement.dataset.parserProbe="passed";</script><body>'+
+   (child?'':'<iframe src="/lifecycle?frame=1"></iframe>')+'<p id="parser-tail">Ready</p>':
+   '<!doctype html><title>Local fixture</title>';
+ res.writeHead(200,{'content-type':'text/html'}).end(lifecycle?'<!doctype html>'+html:html);
+});
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 let context;
 try{
@@ -78,6 +87,41 @@ try{
  await toggle.click();
  await control.reload();
  assert.equal(await capability(),true);
+ const lifecycleScripts=[
+   ['early','document-start',`document.addEventListener('workshop-parser-start',()=>{
+     document.documentElement.dataset.early=document.readyState+':'+!!document.getElementById('parser-tail');
+   },{once:true});`],
+   ['parsed','document-end',`document.documentElement.dataset.parsed=String(
+     !!document.getElementById('parser-tail') && document.readyState!=='loading');`],
+   ['idle','document-idle',`document.documentElement.dataset.idle=String(
+     !!document.getElementById('parser-tail') && document.readyState!=='loading');`],
+ ];
+ const lifecycleIds=await control.evaluate(async scripts=>{
+   const {reviewNativeScript,activateReviewedNativeScript}=await import('/runner.mjs');
+   const origin='http://127.0.0.1';
+   const ids=[];
+   for(const [name,timing,js] of scripts){
+     const source=['// ==UserScript==','// @name Lifecycle '+name,'// @grant none',
+       '// @match '+origin+'/lifecycle*','// @run-at '+timing,'// ==/UserScript==',js].join('\n');
+     const bytes=new TextEncoder().encode(source).buffer;
+     const plan=await reviewNativeScript(bytes,origin);
+     ids.push(await activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+       bytes,expectedDigest:plan.digest,origin}));
+   }
+   return ids;
+ },lifecycleScripts);
+ const lifecycleURL='http://127.0.0.1:'+port+'/lifecycle';
+ assert.equal((await inert.goto(lifecycleURL)).status(),200);
+ await inert.locator('html[data-parser-probe=passed][data-early="loading:false"][data-parsed=true][data-idle=true]')
+   .waitFor({state:'attached',timeout:3500});
+ const frame=inert.frameLocator('iframe').locator('html');
+ await frame.getAttribute('data-parser-probe').then(value=>assert.equal(value,'passed'));
+ for(const [name] of lifecycleScripts)assert.equal(await frame.getAttribute('data-'+name),null);
+ await control.evaluate(ids=>chrome.userScripts.unregister({ids}),lifecycleIds);
+ assert.equal((await inert.goto(lifecycleURL)).status(),200);
+ await inert.locator('#parser-tail').waitFor({state:'attached'});
+ for(const [name] of lifecycleScripts)assert.equal(await inert.locator('html').getAttribute('data-'+name),null);
+ console.log('Native Workshop lifecycle: document-start observes the first inline page event; document-end and document-idle see parsed DOM; matching iframe stays inactive.');
  await assert.rejects(register(code+'\n// changed after review'),/reviewed script bytes changed/);
  const scriptId=await register();
  await positive();
