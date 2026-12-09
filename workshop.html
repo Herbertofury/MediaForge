@@ -351,6 +351,15 @@
       <p id="operation-timing-state" class="hint" role="status"></p>
       <ol class="operation-timing-rows" id="operation-timing-rows"></ol>
       <button type="button" class="button button-quiet" id="clear-operation-timing">Clear timings</button>
+      <section aria-labelledby="page-sample-heading">
+        <h4 id="page-sample-heading">Source tab sample</h4>
+        <p class="hint">Measure browser-reported long tasks on the source page for three seconds. This does not identify which script caused them. Nothing is stored or sent to a website.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="start-page-sample" hidden>Measure the source tab</button>
+          <button type="button" class="button button-quiet" id="cancel-page-sample" hidden>Cancel page sample</button>
+        </div>
+        <p id="page-sample-status" class="hint" role="status"></p>
+      </section>
     </details>
     <footer>MediaForge Workshop <span aria-hidden="true">/</span> Catalog and metadata preview</footer>
   </main>

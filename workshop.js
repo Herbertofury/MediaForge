@@ -636,6 +636,52 @@ function measured(kind) {
 }
 timingPanel.addEventListener('toggle',renderTiming);
 document.getElementById('clear-operation-timing').addEventListener('click',()=>{timing.clear();renderTiming();});
+
+const startPageSample=document.getElementById('start-page-sample');
+const cancelPageSample=document.getElementById('cancel-page-sample');
+const pageSampleStatus=document.getElementById('page-sample-status');
+let pageSample=null;
+const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token},{frameId:0});
+if(selectionTab===null)pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';
+else startPageSample.hidden=false;
+function finishPageSample(job,message,stop=false){
+  if(pageSample!==job)return;
+  pageSample=null;clearTimeout(job.timer);
+  const hadFocus=document.activeElement===cancelPageSample;
+  startPageSample.disabled=false;cancelPageSample.hidden=true;
+  pageSampleStatus.textContent=message;
+  if(hadFocus)startPageSample.focus();
+  if(stop)void requestSample('mfgx:cancelPageSample',job.token).catch(()=>{});
+}
+startPageSample.addEventListener('click',async event=>{
+  if(!event.isTrusted||selectionTab===null||pageSample)return;
+  const job=pageSample={token:crypto.randomUUID()};
+  startPageSample.disabled=true;cancelPageSample.hidden=false;
+  pageSampleStatus.textContent='Measuring the source tab for three seconds.';
+  job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
+  try {
+    const answer=await requestSample('mfgx:measurePageSample',job.token);
+    if(answer?.ok===true&&Number.isInteger(answer.count)&&answer.count>=0&&answer.count<=128&&
+       Number.isFinite(answer.maxMs)&&answer.maxMs>=0&&typeof answer.truncated==='boolean'){
+      const count=(answer.truncated?'At least ':'')+answer.count;
+      const longest=answer.count?' '+(answer.truncated?'Longest observed before the limit: ':'Longest observed: ')+answer.maxMs+' ms.':'';
+      finishPageSample(job,count+' long '+(answer.count===1?'task':'tasks')+' observed.'+longest+' Page-level only, no script attribution.');
+    }else finishPageSample(job,{
+      unsupported:'This browser does not expose long-task measurements for the source tab.',
+      changed:'The source page changed. Nothing was recorded.',
+      busy:'This tab is already being sampled. Wait and try again.',
+    }[answer?.reason]||'The source tab sample was unavailable.');
+  }catch {finishPageSample(job,'The source tab sample was unavailable.');}
+});
+cancelPageSample.addEventListener('click',()=>{
+  if(pageSample)finishPageSample(pageSample,'Page sample canceled. Nothing was recorded.',true);
+});
+timingPanel.addEventListener('toggle',()=>{
+  if(!timingPanel.open&&pageSample)finishPageSample(pageSample,'Page sample canceled. Nothing was recorded.',true);
+});
+window.addEventListener('pagehide',()=>{
+  if(pageSample)finishPageSample(pageSample,'',true);
+});
 const localForm=document.getElementById('local-library-form');
 const localFile=document.getElementById('local-script-file');
 const localPreview=document.getElementById('local-library-preview');
