@@ -152,15 +152,28 @@ try{
  await negative(other);
  const edited=code.replace("dataset.nativeFixture='native'","dataset.nativeFixture='updated'");
  const changedScope=edited.replace('/allowed/*','/*');
- const transition=(current,next)=>control.evaluate(async ({scriptId,current,next})=>{
+ const transition=(current,next,interruptRead=false)=>control.evaluate(async ({scriptId,current,next,interruptRead})=>{
    const {reviewNativeScript,replaceReviewedNativeScript}=await import('/runner.mjs');
    const origin='http://127.0.0.1', encode=text=>new TextEncoder().encode(text).buffer;
    const a=await reviewNativeScript(encode(current),origin), b=await reviewNativeScript(encode(next),origin);
+   const native=chrome.userScripts;
+   let reads=0,writes=0;
+   const api=interruptRead?{
+     getScripts:async filter=>{
+       if(++reads===2)throw Error('Simulated interruption to update readback');
+       return native.getScripts(filter);
+     },
+     update:changes=>{
+       if(++writes===2&&interruptRead==='remove')throw Error('Simulated refusal to restore the previous bytes');
+       return native.update(changes);
+     },
+     unregister:filter=>native.unregister(filter),
+   }:native;
    return navigator.locks.request('mfgx-native-rehearsal',()=>replaceReviewedNativeScript({
-     api:chrome.userScripts,permissions:chrome.permissions,id:scriptId,origin,
+     api,permissions:chrome.permissions,id:scriptId,origin,
      expectedCurrentDigest:a.digest,expectedDigest:b.digest,bytes:encode(next),
    }));
- },{scriptId,current,next});
+ },{scriptId,current,next,interruptRead});
  await assert.rejects(transition(code,changedScope),/changes the approved scope/);
  await positive();
  const newer=await transition(code,edited);
@@ -177,6 +190,19 @@ try{
  await positive();
  assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
  console.log('Native Workshop: reviewed update and exact rollback use a single registration; changed scope and stale versions are refused.');
+ await assert.rejects(transition(code,edited,true),/previous version was restored/);
+ await positive();
+ await negative(excluded);
+ assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
+ console.log('Native Workshop interrupted readback: real browser returned to the exact approved script, same scope and registration.');
+ await assert.rejects(transition(code,edited,'remove'),/the script was removed/i);
+ await negative(target);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ await register();
+ await positive();
+ console.log('Native Workshop failed recovery: the one real registration was removed; explicit retry was required before it ran again.');
+
+
  // Approval survives a missing registration, but is not itself active.
  // Explicit unregistration here exercises the cleared-registration state.
  // It is not a browser package-upgrade test.

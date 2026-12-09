@@ -130,12 +130,30 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   if(!sameScope(current.registration,next.registration)) throw Error('This update changes the approved scope or startup timing');
   if(!await permissions.contains({origins:[next.origin+'/*']})) throw Error('Site access has not been granted');
   if(next.digest===current.digest) return {id,digest:next.digest,changed:false};
-  // The browser does a single update: no gap, double registration or
-  // unregister/register fallback when a request is invalid or refused.
-  await api.update([{id,js:next.registration.js}]);
-  const installed=await readSlot(api,id,origin);
-  if(installed.digest!==next.digest) throw Error('Updated browser registration could not be confirmed');
-  return {id,digest:installed.digest,changed:true};
+  // Normal updates are atomic. After an uncertain result, keep only a
+  // browser-confirmed copy of the previously approved bytes or disable the slot.
+  const read=async()=>{try {return await readSlot(api,id,origin);}catch {return null;}};
+  let submitted=false;
+  try {await api.update([{id,js:next.registration.js}]);submitted=true;}catch {}
+  const installed=await read();
+  if(submitted&&installed?.digest===next.digest)return {id,digest:installed.digest,changed:true};
+  if(installed?.digest===current.digest)
+    throw Error('Updated browser registration could not be confirmed. The previous version is unchanged.');
+  try {
+    if(await permissions.contains({origins:[next.origin+'/*']}))
+      await api.update([{id,js:current.registration.js}]);
+  }catch {}
+  const recovered=await read();
+  if(recovered?.digest===current.digest)
+    throw Error('Updated browser registration could not be confirmed. The previous version was restored.');
+  // Unregister can itself reject when another browser action already
+  // removed the registration. Read back absence independently.
+  try {await api.unregister({ids:[id]});}catch {}
+  let remaining;
+  try {remaining=await api.getScripts({ids:[id]});}catch {}
+  if(!Array.isArray(remaining)||remaining.length)
+    throw Error('Could not verify the script or its removal. Turn off Allow User Scripts before opening the approved page.');
+  throw Error('Updated browser registration could not be confirmed. The script was removed.');
 }
 
 // An approval is not evidence of a live registration after an extension

@@ -65,7 +65,7 @@ test('activation binds approval to source bytes and site permission; deactivatio
    /did not verify this registration or its removal/);
 });
 
-test('replacement verifies both versions, does not expand scope, and never falls back',async()=>{
+test('confirmed replacement verifies both versions and keeps one registration',async()=>{
  const {reviewNativeScript,replaceReviewedNativeScript}=await engine;
  const source=bytes(), next=bytes('// @description Edited');
  const before=await reviewNativeScript(source,origin), after=await reviewNativeScript(next,origin);
@@ -91,6 +91,42 @@ test('replacement verifies both versions, does not expand scope, and never falls
  assert.deepEqual(await replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest}),{id:stored.id,digest:after.digest,changed:false});
  assert.deepEqual(await replaceReviewedNativeScript({...args,bytes:source,expectedCurrentDigest:after.digest,expectedDigest:before.digest}),{id:stored.id,digest:before.digest,changed:true});
  assert.equal(calls,2);
+});
+
+test('uncertain replacement restores exact prior bytes or disables only that slot',async()=>{
+  const {reviewNativeScript,replaceReviewedNativeScript}=await engine;
+  const source=bytes(),next=bytes('// @description Updated');
+  const before=await reviewNativeScript(source,origin),after=await reviewNativeScript(next,origin);
+  const {id}=before.registration;
+  for(const mode of ['restore','remove','unknown']){
+    let current=before.registration,updates=0,removals=0,reads=0;
+    const api={
+      getScripts:async ({ids})=>{
+        assert.deepEqual(ids,[id]);
+        if(++reads===2)throw Error('Fixture readback interrupted');
+        return current?[current]:[];
+      },
+      update:async ([patch])=>{
+        assert.equal(patch.id,id);
+        if(++updates===2&&mode!=='restore')throw Error('Fixture rejected the rollback');
+        current={...current,js:patch.js};
+      },
+      unregister:async ({ids})=>{
+        assert.deepEqual(ids,[id]);removals++;
+        if(mode==='remove'){
+          current=null;
+          throw Error('Fixture removal completed but its reply was lost');
+        }
+      },
+    };
+    const expected={restore:/previous version was restored/,remove:/script was removed/,unknown:/Turn off Allow User Scripts/};
+    await assert.rejects(replaceReviewedNativeScript({api,origin,id,bytes:next,expectedCurrentDigest:before.digest,
+      expectedDigest:after.digest,permissions:{contains:async()=>true}}),expected[mode]);
+    assert.equal(updates,2);
+    assert.equal(removals,mode==='restore'?0:1);
+    if(mode==='restore')assert.deepEqual(current,before.registration);
+    if(mode==='remove')assert.equal(current,null);
+  }
 });
 
 test('approved receipts never infer a live browser registration or reenable anything', async()=>{
