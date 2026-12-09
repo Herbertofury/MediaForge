@@ -1921,6 +1921,60 @@
       sender.url.split(/[?#]/u,1)[0]===chrome.runtime.getURL('workshop.html') &&
       window===window.top && /^https?:$/.test(location.protocol);
   }
+  // Only measure one uninterrupted foreground video during the explicit
+  // request. Keep the element and its source in this frame; report counters.
+  function beginPlaybackObservation(sampleStart,sampleEnd) {
+    const events=['pause','seeking','emptied','ended','ratechange'];
+    let video=null, baseline=null, source='', stream=null, began=0, interrupted=false;
+    function quality(node){
+      try {
+        const q=node.getVideoPlaybackQuality();
+        const total=q.totalVideoFrames,dropped=q.droppedVideoFrames;
+        if(Number.isSafeInteger(total)&&Number.isSafeInteger(dropped)&&dropped>=0&&total>=dropped)
+          return {total,dropped};
+      } catch {}
+      return null;
+    }
+    function oneVideo(){
+      const all=document.getElementsByTagName('video');
+      if(all.length>12)return null;
+      let only=null;
+      for(const node of all){
+        if(node.paused||node.ended||node.seeking||node.readyState<2)continue;
+        if(only)return null;
+        only=node;
+      }
+      return only;
+    }
+    function interrupt(){interrupted=true;}
+    function competing(event){if(video&&event.target!==video&&event.target?.localName==='video')interrupt();}
+    function visible(){
+      if(video){interrupt();return;}
+      const now=performance.now();
+      if(document.visibilityState!=='visible'||now>sampleStart+1200)return;
+      video=oneVideo();
+      if(!video||(baseline=quality(video))===null)return;
+      source=video.currentSrc;stream=video.srcObject;began=now;
+      for(const event of events)video.addEventListener(event,interrupt,{once:true});
+    }
+    document.addEventListener('visibilitychange',visible);
+    document.addEventListener('play',competing,true);
+    visible();
+    return (discard)=>{
+      document.removeEventListener('visibilitychange',visible);
+      document.removeEventListener('play',competing,true);
+      if(video)for(const event of events)video.removeEventListener(event,interrupt);
+      if(discard||interrupted||!baseline||!video?.isConnected||
+         document.visibilityState!=='visible'||video.currentSrc!==source||video.srcObject!==stream||oneVideo()!==video)return null;
+      const end=quality(video),now=performance.now();
+      const ms=Math.round(now-began);
+      // A blocked page can substantially delay the finish timer. Do not
+      // present those later counters as a comparable three-second sample.
+      if(!end||ms<1500||now>sampleEnd+200)return null;
+      const total=end.total-baseline.total,dropped=end.dropped-baseline.dropped;
+      return dropped>=0&&total>0&&dropped<=total?{total,dropped,ms}:null;
+    };
+  }
   function measurePageSample(token,sendResponse){
     if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
     const supported=globalThis.PerformanceObserver?.supportedEntryTypes??[];
@@ -1930,6 +1984,7 @@
     let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,shiftObserver,timer;
     let shiftCount=0,shiftCapped=false;
     let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
+    let playbackFinish;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
     function receiveTasks(entries){
       for(const entry of entries){
@@ -1995,7 +2050,8 @@
         if(shiftObserver)receiveShifts(shiftObserver.takeRecords());
       }
       taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();shiftObserver?.disconnect();
-      sendResponse(reason?{ok:false,reason}:{ok:true,comparisonScope,
+      const playback=playbackFinish?.(Boolean(reason))??null;
+      sendResponse(reason?{ok:false,reason}:{ok:true,comparisonScope,playback,
         tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
         inputMs:inputObserver?Math.round(inputMax):null,
         layoutShifts:shiftObserver?{count:shiftCount,truncated:shiftCapped}:null,
@@ -2010,6 +2066,7 @@
     if(!taskObserver&&!inputObserver&&!resourceObserver&&!shiftObserver){
       sendResponse({ok:false,reason:'unsupported'});return false;
     }
+    playbackFinish=beginPlaybackObservation(start,start+pageSampleMs);
     activePageSample={token,finish};
     window.addEventListener('pagehide',leave,{once:true});
     globalThis.navigation?.addEventListener?.('currententrychange',routeChanged);

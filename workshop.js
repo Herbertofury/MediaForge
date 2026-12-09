@@ -997,8 +997,13 @@ startPageSample.addEventListener('click',async event=>{
           (shifts.count===1?'shift':'shifts')+' observed.';
         if(!shifts.truncated)comparable.layoutShifts=shifts.count;
       }
+      const playback=answer.playback;
+      const playbackText=playback&&Number.isSafeInteger(playback.total)&&playback.total>0&&
+        Number.isSafeInteger(playback.dropped)&&playback.dropped>=0&&playback.dropped<=playback.total&&
+        Number.isInteger(playback.ms)&&playback.ms>=1500&&playback.ms<=3200?
+        ' Video playback: '+playback.dropped+' dropped of '+playback.total+' frames over '+playback.ms+' ms.':'';
       comparePageSample(answer.comparisonScope,comparable);
-      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+' Page-level only, no script attribution.');
+      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+playbackText+' Page-level only, no script attribution.');
     }else {
       if(answer?.reason==='changed')clearPageComparison();
       finishPageSample(job,{
