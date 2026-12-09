@@ -36,11 +36,19 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
     const page=await context.newPage();
     await page.goto(pageUrl,{waitUntil:'domcontentloaded'});
     await page.locator('a[href*="~orig."]').filter({hasText:/Original/}).first().waitFor({timeout:20000,state:'attached'});
+    // The serviceworker event can arrive before its extension APIs are
+    // initialized in a cold browser. Wait only for readiness, never retry a scan.
+    let tabId;
+    for(let attempt=0;attempt<40;attempt++){
+      tabId=await worker.evaluate(async url=>globalThis.chrome?.tabs?.query?
+        (await chrome.tabs.query({url}))[0]?.id:undefined,pageUrl);
+      if(Number.isInteger(tabId))break;
+      await new Promise(resolve=>setTimeout(resolve,50));
+    }
+    assert.ok(Number.isInteger(tabId),'the extension worker must see the fixture tab');
     for(const kind of ['mfgx:getFastPageState','mfgx:getPageState']){
-      const result=await worker.evaluate(async({url,kind})=>{
-        const [tab]=await chrome.tabs.query({url});
-        return chrome.tabs.sendMessage(tab.id,{type:kind,force:true},{frameId:0});
-      },{url:pageUrl,kind});
+      const result=await worker.evaluate(({tabId,kind})=>
+        chrome.tabs.sendMessage(tabId,{type:kind,force:true},{frameId:0}),{tabId,kind});
       assert.equal(result.ok,true,result.error);
       assert.equal(result.records.filter(r=>r.url===original&&r.original&&r.type===type&&r.provider==='nasa-library').length,1);
       assert.equal(result.records.some(r=>r.url===derivative&&r.original),false);

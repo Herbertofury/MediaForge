@@ -234,10 +234,10 @@
   function decorateProviderRecord(input) {
     if (!input) return input;
     const rec = { ...input, provider: input.provider || pageProvider };
-    if(Source?.commonsFilePage(rec.url))return {...rec,nonDownloadable:true,streamingPage:true,original:false};
-    if(Source?.commonsRevision(rec.url))return {...rec,original:false,commonsRevision:true};
-    if(Source?.nasaDerivative(rec.url,location.href))return {...rec,original:false,nasaDerivative:true};
-    const adaptiveKind = Source?.adaptiveSourceKind(rec);
+    const adaptiveKind = Source?.discoverySourceKind(rec,location.href);
+    if(adaptiveKind==='commons-file-page')return {...rec,nonDownloadable:true,streamingPage:true,original:false};
+    if(adaptiveKind==='commons-revision')return {...rec,original:false,commonsRevision:true};
+    if(adaptiveKind==='nasa-derivative')return {...rec,original:false,nasaDerivative:true};
     if (adaptiveKind) return { ...rec, adaptiveKind, nonDownloadable: true, streamingPage: true };
     if ((rec.provider === 'youtube' && rec.type === 'video') || (['spotify','soundcloud','bandcamp'].includes(rec.provider) && rec.type === 'audio')) {
       let host = '';

@@ -512,3 +512,19 @@ these windows. Opera GX reported one dropped frame across its bare runs and
 one across its held active runs, with none in its idle or trial runs; that
 single event is not evidence of a consistent frame-drop difference.
 These timed samples do not establish real-device budgets or acceleration.
+
+
+A follow-up renderer profile pointed to repeated candidate URL parsing across
+provider and adaptive checks. Sharing one parse preserved metadata and
+downloadability in the same eight-round controlled comparison:
+
+| Browser | Median active scan, baseline → shared parse | Click to next frame callback, p95 | Key handler delay, p50 |
+| --- | ---: | ---: | ---: |
+| Chromium | 315.18 → 286.36 ms | 16.8 → 14.1 ms | 0.3 → 0.3 ms |
+| Opera GX | 323.01 → 307.37 ms | 18.3 → 14.6 ms | 0.3 → 0.4 ms |
+
+The runs used one Windows test computer with 4x renderer emulation; the
+baseline workload varies across separate runs. Every active run discovered
+the same 1,800 links in order, with matching media metadata and no observed
+frame drops during the sampled playback windows. This removes duplicate
+classification work, but is not a universal site-speed or latency claim.

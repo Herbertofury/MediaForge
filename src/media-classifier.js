@@ -40,8 +40,8 @@
     return type===post.type?{url:u.href,type,ext}:null;
   }
 
-  function commonsFilePage(raw){
-    const url=safeUrl(raw);
+  function commonsFilePage(raw){return isCommonsFilePage(safeUrl(raw));}
+  function isCommonsFilePage(url){
     return Boolean(url&&['https://commons.wikimedia.org','https://en.wikipedia.org'].includes(url.origin)&&
       url.pathname.startsWith('/wiki/File:')&&!url.username&&!url.password);
   }
@@ -52,8 +52,8 @@
       url.pathname.startsWith('/wikipedia/commons/thumb/')&&!url.username&&!url.password);
   }
 
-  function commonsRevision(raw){
-    const url=safeUrl(raw);
+  function commonsRevision(raw){return isCommonsRevision(safeUrl(raw));}
+  function isCommonsRevision(url){
     return Boolean(url?.origin==='https://upload.wikimedia.org'&&!url.username&&!url.password&&
       /^\/wikipedia\/commons\/archive\/[\da-f]\/[\da-f]{2}\/\d{14}(?:!|%21)[^/]+$/i.test(url.pathname));
   }
@@ -110,8 +110,8 @@
     return /^\/details\/([A-Za-z0-9][A-Za-z0-9_.-]{0,119})\/?$/.exec(url.pathname)?.[1]||'';
   }
 
-  function nasaAsset(raw){
-    const url=safeUrl(raw);
+  function nasaAsset(raw){return nasaAssetUrl(safeUrl(raw));}
+  function nasaAssetUrl(url){
     if(url?.origin!=='https://images-assets.nasa.gov'||url.username||url.password||url.search||url.hash)return null;
     const match=/^\/(image|video|audio)\/([A-Za-z0-9][A-Za-z0-9_.-]{0,119})\/([^/]+)$/.exec(url.pathname);
     if(!match)return null;
@@ -209,12 +209,16 @@
     return null;
   }
 
-  function adaptiveSourceKind(record) {
-    const mime = String(record?.mime || '').split(';',1)[0].trim().toLowerCase();
+  function adaptiveSourceKind(record) {return adaptiveMimeKind(record?.mime)||adaptiveUrlKind(safeUrl(record?.url));}
+  function adaptiveMimeKind(raw) {
+    if(!raw)return '';
+    const mime = String(raw).split(';',1)[0].trim().toLowerCase();
     if (mime === 'application/dash+xml') return 'DASH';
     if (['application/vnd.apple.mpegurl','application/x-mpegurl','audio/mpegurl','audio/x-mpegurl'].includes(mime)) return 'HLS';
     if (mime === 'video/iso.segment') return 'stream segment';
-    const source = safeUrl(record?.url);
+    return '';
+  }
+  function adaptiveUrlKind(source){
     if (!source || !['http:','https:'].includes(source.protocol)) return '';
     const suffix = source.pathname.split('/').at(-1);
     let name = suffix;
@@ -223,6 +227,17 @@
     if (/\.m3u8$/i.test(name)) return 'HLS';
     if (/\.m4s$/i.test(name)) return 'stream segment';
     return '';
+  }
+
+  // Discovery already checks these four classes in order for every record.
+  // Share one parsed URL without changing host, credential, MIME or path rules.
+  function discoverySourceKind(record,page){
+    const url=safeUrl(record?.url);
+    if(isCommonsFilePage(url))return 'commons-file-page';
+    if(isCommonsRevision(url))return 'commons-revision';
+    const asset=nasaAssetUrl(url);
+    if(asset&&asset.id===nasaDetailId(page)&&asset.variant!=='orig')return 'nasa-derivative';
+    return adaptiveMimeKind(record?.mime)||adaptiveUrlKind(url);
   }
 
   function directMediaIssue(record) {
@@ -378,5 +393,5 @@
     return map[bucket] || String(bucket || 'MEDIA').toUpperCase();
   }
 
-  return { tiktokPost, tiktokDownloadFile, metObjectId, metPublicOriginal, commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
+  return { tiktokPost, tiktokDownloadFile, metObjectId, metPublicOriginal, commonsFilePage, commonsPreview, commonsRevision, commonsOriginal, nasaDetailId, nasaOriginal, nasaPreview, nasaDerivative, rasterDimensions, preferThumbnail, classifyMediaRecord, quickFilterPass, bucketLabel, providerForHost, adaptiveSourceKind, discoverySourceKind, directMediaIssue, zipSourceIssue, expectedMedia, unexpectedDocument };
 });
