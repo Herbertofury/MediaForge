@@ -16,7 +16,7 @@ async function main() {
   const previews=[];
   let visibleResources=0,privateResources=0;
   const secondOrigin=createServer((req,res)=>{
-    if(req.url==='/alternate-sample-page')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
+    if(new URL(req.url,'http://127.0.0.1').pathname==='/alternate-sample-page')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
       .end('<title>Other source origin</title><link rel="icon" href="data:,"><p>Do not sample this origin</p>');
     privateResources++;
     res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store'}).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
