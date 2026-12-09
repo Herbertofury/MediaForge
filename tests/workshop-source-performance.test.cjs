@@ -92,6 +92,21 @@ test('flags repeated layout reads and literal fetches without evaluating or repo
 });
 
 
+test('points to duplicate plain fetches in a single literal Promise batch without retaining addresses',async()=>{
+ const got=await inspect([
+  'Promise.all([fetch("/private-route"), fetch("/private-route"), fetch("/different")]);',
+  'Promise.all([window.fetch("/same"), globalThis.fetch("/same"), window.fetch("/same")]);',
+  'Promise.all([fetch("/route", {method:"POST"}), fetch("/route")]);',
+  'Promise.all([fetch(address),fetch(address)]);',
+  'client.all([fetch("/another"),fetch("/another")]);',
+  'Promise.all([fetch("/one")]); Promise.all([fetch("/one")]);',
+  'Promise.all([fetch("//external"),fetch("//external")]);',
+ ].join('\n'));
+ assert.deepEqual(got.findings,[{code:'duplicate-parallel-fetch',line:1,column:39},
+  {code:'duplicate-parallel-fetch',line:2,column:64}]);
+ assert.equal(got.count,2);
+ assert.doesNotMatch(JSON.stringify(got),/private-route|\/same/);
+});
 test('pinpoints repeat work in inline observer and frequent event callbacks only',async()=>{
  const got=await inspect([
   'new MutationObserver(() => document.querySelectorAll(".item"));',

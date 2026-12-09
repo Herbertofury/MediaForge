@@ -129,6 +129,30 @@ function markAdjacentStyleReads(statements,marked){
   return marked;
 }
 
+function literalFetch(node){
+  if(node?.type!=='CallExpression'||!globalCall(node.callee,'fetch')||node.arguments.length!==1)return null;
+  const url=node.arguments[0];
+  return url.type==='Literal'&&typeof url.value==='string'&&/^(?:https:\/\/|\/(?!\/)|\.{1,2}\/)/.test(url.value)?url.value:null;
+}
+function markParallelFetches(node,marked){
+  if(node.type!=='CallExpression'||!member(node.callee,'all')||!ident(node.callee.object,'Promise')||node.arguments.length!==1)
+    return marked;
+  const list=node.arguments[0];
+  if(list.type!=='ArrayExpression'||list.elements.length>128)return marked;
+  const seen=new Map();
+  for(const call of list.elements){
+    const url=literalFetch(call);
+    if(!url)continue;
+    // Keep literal URL and receiver spelling local to this AST pass. Options,
+    // aliased clients, nonliteral arguments and other batches are not compared.
+    const client=call.callee.object?.name??'bare';
+    let routes=seen.get(client);
+    if(!routes){routes=new Set();seen.set(client,routes);}
+    if(routes.has(url)){marked??=new WeakSet();marked.add(call);}
+    else routes.add(url);
+  }
+  return marked;
+}
 function shape(node,repeated,memberRead){
   if(repeated&&memberRead&&layoutReadRoot(node))return 'repeated-layout-read';
   if((node.type==='WhileStatement'||node.type==='DoWhileStatement') &&
@@ -138,8 +162,7 @@ function shape(node,repeated,memberRead){
   const {callee,arguments:args}=node;
   if(repeated&&eventTarget(callee)&&literalEvent(args[0])&&callback(args[1]))
     return 'repeated-inline-listener';
-  if(repeated&&globalCall(callee,'fetch')&&args.length===1&&args[0].type==='Literal'&&
-      typeof args[0].value==='string'&&/^(?:https:\/\/|\/(?!\/)|\.{1,2}\/)/.test(args[0].value))
+  if(repeated&&literalFetch(node))
     return 'repeated-fetch';
   if(interval(node) && args[1]?.type==='Literal'&&typeof args[1].value==='number' &&
       args[1].value>=0 && args[1].value<=16) return 'short-interval';
@@ -155,14 +178,15 @@ function shape(node,repeated,memberRead){
 }
 export function inspectPerformanceShapes(tree) {
   const stack=[tree], findings=[];
-  let visited=0,count=0,selfTimers=null,styleReads=null;
+  let visited=0,count=0,selfTimers=null,styleReads=null,parallelFetches=null;
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     const trigger=repeated?entry[2]:null;
     visited++;
     if(node.type==='FunctionDeclaration'||node.type==='FunctionExpression')selfTimers=markDirectSelfTimers(node,selfTimers);
     if(repeated&&node.type==='BlockStatement')styleReads=markAdjacentStyleReads(node.body,styleReads);
-    const code=styleReads?.has(node)?'repeated-layout-write-read':
+    parallelFetches=markParallelFetches(node,parallelFetches);
+    const code=parallelFetches?.has(node)?'duplicate-parallel-fetch':styleReads?.has(node)?'repeated-layout-write-read':
       selfTimers?.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
