@@ -63,3 +63,11 @@ test('abort or a failing API releases the observer, without retrying a save',asy
   await assert.rejects(verify(failure.api,42),/Check browser Downloads/);
   assert.equal(failure.listeners,0);
 });
+
+
+test('only confirmed user cancellation carries a retry classification',async()=>{
+  for(const [error,expected] of [['USER_CANCELED','USER_CANCELED'],['SERVER_FORBIDDEN',undefined],['NETWORK_FAILED',undefined]]){
+    const f=fixture({id:42,state:'interrupted',error});
+    await assert.rejects(verify(f.api,42),failure=>failure.downloadReason===expected);
+  }
+});

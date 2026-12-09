@@ -9,13 +9,17 @@
     if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
     return new Promise((resolve,reject)=>{
       let timer,settled=false;
-      const finish=(message)=>{
+      const finish=(message,downloadReason)=>{
         if(settled)return;
         settled=true;
         clearTimeout(timer);
         try { downloads.onChanged.removeListener(change); } catch {}
         signal?.removeEventListener('abort',abandon);
-        if(message)reject(new Error(message));else resolve();
+        if(message){
+          const error=new Error(message);
+          if(downloadReason)error.downloadReason=downloadReason;
+          reject(error);
+        }else resolve();
       };
       const inspect=()=>Promise.resolve().then(()=>downloads.search({id})).then(items=>{
         const item=items?.[0];
@@ -30,7 +34,7 @@
         }
         else if(item.state==='interrupted'){
           const reason=item.error;
-          if(reason==='USER_CANCELED')finish(canceledMessage||'Download canceled. You can retry from the media card.');
+          if(reason==='USER_CANCELED')finish(canceledMessage||'Download canceled. You can retry from the media card.',reason);
           else if(reason==='SERVER_UNAUTHORIZED'||reason==='SERVER_FORBIDDEN'){
             finish('The site denied this download. Open the source page and check your access.');
           }else if(reason==='SERVER_BAD_CONTENT'){
