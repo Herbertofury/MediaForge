@@ -291,3 +291,14 @@ The page sampler displays the source host and binds the sample to that exact
 origin (including port). If a source tab was reused for another origin,
 open Workshop from that page instead. No URL path or query is stored or
 shown by the sampler.
+
+**Download offline EPUB** adds a reflowable ebook export to the reviewed
+chapter draft. It preserves the current chapter order and reviewed text,
+escapes source text rather than including scripts or images, and places
+only internal chapter links in its contents. The ordinary media downloader,
+text and offline HTML remain unchanged. Documents have no remote assets.
+The format reuses the existing stored ZIP writer for the required first
+uncompressed mimetype entry. See the [EPUB container specification](https://www.w3.org/TR/epub-33/#sec-zip-container-mime)
+and [EPUBCheck](https://github.com/w3c/epubcheck/releases/tag/v5.4.0).
+Unsupported XML characters are reported without dropping any text or
+clearing the draft. No full upstream DownloadAllContent parity is inferred.

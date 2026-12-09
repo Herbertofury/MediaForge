@@ -303,6 +303,34 @@ async function main() {
     assert.deepEqual(readerRequests,[],'opening an offline reader must not fetch anything');
     await reader.close();
     console.log('Workshop offline reader: verified saved file, exact reviewed text, ordered internal keyboard links, and no executable content or network.');
+    const downloadEpub=chapters.getByRole('button',{name:'Download offline EPUB'});
+    await downloadEpub.click();
+    await chapters.getByText('Offline EPUB saved. The draft remains in this tab.',{exact:true}).waitFor();
+    const epubPath=path.join(downloads,'mediaforge-chapters.epub');
+    const epub=await fs.readFile(epubPath);
+    const entries=new Map();
+    let offset=0;
+    while(offset+30<epub.length&&epub.readUInt32LE(offset)===0x04034b50){
+      assert.equal(epub.readUInt16LE(offset+8),0);
+      assert.equal(epub.readUInt16LE(offset+28),0);
+      const nameEnd=offset+30+epub.readUInt16LE(offset+26);
+      const end=nameEnd+epub.readUInt32LE(offset+18);
+      assert.ok(end<=epub.length);
+      entries.set(epub.toString('utf8',offset+30,nameEnd),epub.toString('utf8',nameEnd,end));
+      offset=end;
+    }
+    assert.deepEqual([...entries.keys()],['mimetype','META-INF/container.xml',
+      'EPUB/chapter-1.xhtml','EPUB/chapter-2.xhtml','EPUB/nav.xhtml','EPUB/book.opf']);
+    assert.equal(entries.get('mimetype'),'application/epub+zip');
+    assert.match(entries.get('META-INF/container.xml'),/full-path="EPUB\/book.opf"/);
+    assert.match(entries.get('EPUB/book.opf'),/<spine><itemref idref="chapter-1"\/><itemref idref="chapter-2"\/><\/spine>/);
+    assert.match(entries.get('EPUB/nav.xhtml'),/chapter-1\.xhtml" dir="auto">Second chapter.*chapter-2\.xhtml" dir="auto">First chapter/);
+    assert.ok(entries.get('EPUB/chapter-1.xhtml').includes(
+      '<pre dir="auto">Final page.\nHeading two.\n&lt;img src=https://example.invalid/not-loaded&gt;&lt;script&gt;never()&lt;/script&gt;</pre>'));
+    assert.ok(entries.get('EPUB/chapter-2.xhtml').includes('<pre dir="auto">Opening line &amp; moon.\n\nSecond paragraph.</pre>'));
+    assert.doesNotMatch(entries.get('EPUB/chapter-1.xhtml'),/<script|<img/);
+    if(process.env.MFGX_EPUB_PROOF_FILE)await fs.copyFile(epubPath,process.env.MFGX_EPUB_PROOF_FILE);
+    console.log('Workshop EPUB: browser saved the reordered chapters as an inert EPUB with exact text and navigable contents.');
     await chapters.getByRole('button',{name:'Remove chapter 2',exact:true}).click();
     await chapters.getByText('Chapter removed from this draft.',{exact:true}).waitFor();
     assert.equal(await chapters.locator('ol li').count(),1);

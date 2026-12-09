@@ -1331,6 +1331,9 @@ const chapterStatus=document.getElementById('chapter-status');
 const chapterRows=document.getElementById('chapter-rows');
 const chapterDownload=document.getElementById('chapter-download');
 const chapterDownloadHtml=document.getElementById('chapter-download-html');
+const chapterDownloadEpub=document.getElementById('chapter-download-epub');
+const chapterExporters=[chapterDownload,chapterDownloadHtml,chapterDownloadEpub];
+const refreshChapterExports=()=>{for(const button of chapterExporters)button.disabled=chapterSaving||!chapterDraft.length;};
 const chapterDraft=[];
 const chapterLimit=12;
 let chapterPending=null;
@@ -1358,7 +1361,7 @@ function renderChapters() {
     line.append(label,source,actions);
     return line;
   }));
-  chapterDownloadHtml.disabled=chapterDownload.disabled=chapterSaving||chapterDraft.length===0;
+  refreshChapterExports();
 }
 articleRead.hidden=chapterRead.hidden=selectionTab===null;
 if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
@@ -1454,16 +1457,16 @@ async function saveLocalBlob(blob,filename,label){
 async function downloadLocalChapters(output,type,filename,label){
   if(chapterSaving)return;
   chapterSaving=true;
-  chapterDownload.disabled=chapterDownloadHtml.disabled=true;
+  refreshChapterExports();
   chapterStatus.textContent='Waiting for the browser to confirm the save. The draft remains in this tab.';
   try {
-    await saveLocalBlob(new Blob([output],{type}),filename,label);
+    await saveLocalBlob(output instanceof Blob?output:new Blob([output],{type}),filename,label);
     chapterStatus.textContent=label+' saved. The draft remains in this tab.';
   } catch(error) {
     chapterStatus.textContent=label+' save not confirmed. '+String(error?.message||error).slice(0,160)+' The draft remains in this tab.';
   } finally {
     chapterSaving=false;
-    chapterDownload.disabled=chapterDownloadHtml.disabled=!chapterDraft.length;
+    refreshChapterExports();
   }
 }
 
@@ -1476,6 +1479,13 @@ chapterDownload.addEventListener('click',()=>{
 chapterDownloadHtml.addEventListener('click',()=>{
   if(!chapterDraft.length)return;
   void downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html','Offline reader');
+});
+
+import {buildChaptersEpub} from './src/workshop/chapters-epub.mjs';
+chapterDownloadEpub.addEventListener('click',()=>{
+  if(chapterSaving||!chapterDraft.length)return;
+  try {void downloadLocalChapters(buildChaptersEpub(chapterDraft),'application/epub+zip','mediaforge-chapters.epub','Offline EPUB');}
+  catch(error){chapterStatus.textContent=error.message+' The draft remains in this tab.';}
 });
 
 import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';
