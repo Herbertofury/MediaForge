@@ -58,3 +58,15 @@ CSS pixels with the catalog view profile, library, Studio and performance
 panes open. This reads the computed search text size and verifies that the
 Studio file picker stays in the viewport without horizontal page scrolling.
 It does not test forced colors in Firefox, a screen reader, or store builds.
+
+For a candidate with EPUB export, the real temporary Firefox workflow saves
+a book on install and a second book after a same-ID temporary update. The
+fixture verifies the actual archive MIME, exact reviewed text, order, and
+inert markup. Both books from the 2026-12-09 Windows Firefox 162 test passed
+W3C EPUBCheck 5.4.0 with no warnings or errors. Neither temporary package
+is a signed distribution or a production Firefox release.
+
+Firefox can also review a manually selected visible same-origin next link
+and preview its article after confirmation. The disposable Firefox 162
+fixture exercised the path both before and after a real temporary package
+update without adding any chapter automatically.

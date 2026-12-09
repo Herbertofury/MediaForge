@@ -168,7 +168,17 @@ async function verify() {
   await until(()=>chapterStatus.textContent.startsWith('Added to this tab'));
   doc.getElementById('chapter-download-html').click();
   await until(()=>chapterStatus.textContent.startsWith('Offline reader saved.'));
+  const offlineEpub=doc.getElementById('chapter-download-epub');
+  if(offlineEpub){
+    offlineEpub.click();
+    await until(()=>chapterStatus.textContent.startsWith('Offline EPUB saved.'));
+  }
   doc.getElementById('chapter-navigation').open=true;
+  const customNext=doc.getElementById('chapter-next-selector');
+  if(customNext){
+    customNext.value='a.fixture-next';
+    customNext.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+  }
   doc.getElementById('chapter-next-find').click();
   await until(()=>doc.getElementById('chapter-next-destination').textContent===next);
   if((await browser.tabs.get(sourceTab)).url!==start)throw Error('Preview navigated');
@@ -179,7 +189,7 @@ async function verify() {
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
   return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
-    ...(savedListings?{savedListings}:{})};
+    ...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
