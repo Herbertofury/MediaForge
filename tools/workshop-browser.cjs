@@ -874,6 +874,7 @@ let emittedBackupFiles=0;
       assert.equal(req.headers().referer,undefined);
       catalogRequests.push(q);
       if((q==='image viewer'||q==='Picviewer CE')&&process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      if(q==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1')return route.continue();
       if(q==='Picviewer CE')return route.fulfill({json:[{id:24204,name:'Picviewer CE+',url:'https://greasyfork.org/scripts/24204-picviewer-ce'}]});
       if(q==='waiting query') {staleRequested();await obsolete;}
       if(q==='no matching probe')return route.fulfill({json:[]});
@@ -1245,11 +1246,11 @@ let emittedBackupFiles=0;
       const req=route.request(),url=new URL(req.url());
       assert.equal(req.method(),'GET');assert.equal(req.headers().cookie,undefined);
       assert.equal(req.headers().referer,undefined);
-      assert.ok(['YouTube','both rate limit'].includes(url.searchParams.get('keyword')));
+      assert.ok(['YouTube','both rate limit','privacy browser'].includes(url.searchParams.get('keyword')));
       assert.equal(url.searchParams.get('size'),'12');
       catRequests.push(req.url());
       if(url.searchParams.get('keyword')==='both rate limit')return route.fulfill({status:429,body:'wait'});
-      if(process.env.MFGX_SCRIPTCAT_LIVE==='1')return route.continue();
+      if(process.env.MFGX_SCRIPTCAT_LIVE==='1'||(url.searchParams.get('keyword')==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1'))return route.continue();
       return route.fulfill({json:{code:0,data:{list:[
         {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
           script:{version:'1.1'},url:'https://never-load.invalid/script'}
@@ -1328,6 +1329,18 @@ let emittedBackupFiles=0;
     assert.equal(githubRequests.length,1);
     assert.deepEqual(attempts,[],'paired search only requests two public listing APIs');
     console.log('Workshop paired catalog: explicit disclosure, one request per provider, provider identities preserved, partial outage keeps results.');
+    if(process.env.MFGX_PAIRED_CATALOG_LIVE==='1'){
+      await bothQuery.fill('privacy browser');
+      await bothSubmit.click();
+      await remote.getByText(/^Greasy Fork: [1-9]\d* public listings?. ScriptCat: [1-9]\d* public listings?\./).waitFor({timeout:12500});
+      assert.ok(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count()>0);
+      assert.ok(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count()>0);
+      assert.equal(catRequests.length,4);
+      assert.equal(catalogRequests.length,savedGreasy+3);
+      assert.equal(githubRequests.length,1);
+      assert.deepEqual(attempts,[],'paired public APIs must not fetch script bodies or disclose to other hosts');
+      console.log('Workshop live paired catalog: both official listing APIs returned results with no extra requests.');
+    }
 
   } finally {
     await context?.close();
