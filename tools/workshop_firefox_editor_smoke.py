@@ -64,7 +64,8 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
             for _ in range(150):
                 files=list(downloads.glob('*.js'))
                 if any(f.read_bytes()==expected for f in files):
-                    print(f"Firefox {launch['capabilities']['browserVersion']}: draft wrote exact edited bytes including BOM and CRLF.",flush=True)
+                    assert any(r.get('stage')=='performance-verified' for r in receipts), receipts
+                    print(f"Firefox {launch['capabilities']['browserVersion']}: source performance hint cleared on edit and saved draft kept exact BOM and CRLF bytes.",flush=True)
                     break
                 time.sleep(.1)
             else: raise AssertionError(f'No exact saved draft. Receipts: {receipts}; files: {list(downloads.iterdir())}')
