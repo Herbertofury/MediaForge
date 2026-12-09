@@ -168,3 +168,31 @@ foreground long tasks. The active Workshop measured media discovery p50
 39.2 ms versus 30.8 ms in the media-only lane. These are same-machine fixture
 measurements, not proof of improvement over a script manager, field INP,
 or a hardware-independent performance threshold.
+
+## Gallery thumbnail request budget
+
+The near-viewport thumbnail queue starts at most six previews at once.
+Filtering retires queued previews of removed cards; an in-flight card
+retires its image request when it leaves the gallery. A stalled preview
+releases its slot after 12 seconds. No new request is sent until a card
+enters the existing near-viewport region. Browser-native lazy loading
+remains a fallback. The original file access, actions, selection and
+download bytes are unchanged.
+
+In six interleaved Windows Chromium pairs, the previous build issued
+12 to 24 initial held preview requests; the candidate issued 6 every time.
+All 24 previews could still load, and filtering did not start retired
+queued previews. The same gallery regression verified preserved keyboard focus and exact file
+bytes. Reproduce with tools/gallery-thumbnail-queue-browser.cjs and a
+packaged extension. This measures extension-gallery pressure, not website
+transfer speed or a network benchmark across all providers.
+
+## Settings do not rescan the page
+
+Saving export quality, download options or other ordinary settings does
+not trigger full media discovery. Content code reacts only where a
+setting actually changes a page UI control. Changing the X toolbar toggle
+updates the mounted posts' controls without a separate full media scan.
+Turning off automatic metadata probing stops sending more batches and
+discards outstanding results; already-issued browser requests may finish.
+An explicit deep rescan remains available.
