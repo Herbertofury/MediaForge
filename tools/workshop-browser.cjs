@@ -75,6 +75,22 @@ async function main() {
     await page.getByRole('button',{name:'Inspect metadata',exact:true}).click();
     await page.getByText('https://example.invalid/unused.js',{exact:true}).waitFor();
     assert.equal(await page.evaluate(() => window.workshopRanFixture), undefined);
+    const dependencies = fixture.replace('// ==/UserScript==', [
+      '// @require https://example.invalid/unused.js#sha256=review',
+      '// @require https://example.invalid/unused.js#sha256=review',
+      '// @resource icon https://example.invalid/one.png',
+      '// @resource icon https://example.invalid/two.png',
+      '// ==/UserScript=='
+    ].join('\n'));
+    await page.getByLabel('Userscript text',{exact:true}).fill(dependencies);
+    await page.getByRole('button',{name:'Inspect metadata',exact:true}).click();
+    await page.getByText('Line 5: same literal @require URL as line 4, but the URL fragments differ; review integrity declarations.',{exact:true}).waitFor();
+    await page.getByText('Line 6: identical @require declaration already appears on line 5.',{exact:true}).waitFor();
+    await page.getByText('Line 8: this @resource name has a different target on line 7; review which target your manager uses.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => window.workshopRanFixture), undefined);
+    assert.deepEqual(attempts, [], 'dependency review did not request any declared URL');
+    console.log('Workshop dependency review: repeated and conflicting declarations are shown by source line without executing or fetching.');
+
     assert.equal(await page.evaluate(() => localStorage.getItem('mediaforge.workshop.layout.v1')), 'list');
     await page.reload();
     await page.getByRole('heading',{name:'Picviewer CE+',exact:true}).waitFor();
