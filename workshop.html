@@ -225,6 +225,17 @@
       <p id="local-library-preview" class="hint"></p>
       <p id="local-library-status" class="inspection-state" role="status" tabindex="-1"></p>
       <p id="local-library-empty" class="hint">No inactive copies saved.</p>
+      <div id="local-library-view" class="rules-form" hidden>
+        <label for="local-library-query">Filter saved scripts</label>
+        <input id="local-library-query" type="search" maxlength="160" autocomplete="off" placeholder="Name, version or fingerprint">
+        <label for="local-library-order">Sort saved scripts</label>
+        <select id="local-library-order">
+          <option value="recent">Recently saved</option>
+          <option value="name">Name A to Z</option>
+          <option value="size">Largest file first</option>
+        </select>
+      </div>
+      <p id="local-library-filter-status" class="hint" role="status"></p>
       <ul id="local-library-rows" class="local-library-rows"></ul>
       <div class="inspect-actions" id="local-library-pages" role="group" aria-label="Saved script pages" hidden>
         <button type="button" class="button button-quiet" id="local-library-prev">Previous scripts</button>
