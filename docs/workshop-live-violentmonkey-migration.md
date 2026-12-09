@@ -23,6 +23,8 @@ To reproduce the missing-file case in ScriptCat 1.5.2, run `node tools/workshop-
 
 For any supported manager, add `--expected-sha256 ORIGINALS.sha256` to the converter command with `--inactive-backup NEW_JSON`. Put one 64-character SHA-256 fingerprint per line, without names, from known-good local originals **before** export. The file is read-only, accepts up to 120 fingerprints, and is order-independent. A same-count substitution reports how many are missing or unexpected, writes no output, and logs no fingerprints. A manifest derived from the backup itself cannot establish that the backup has the intended originals. This is optional and does not migrate settings, values, approvals or active registrations.
 
+The CLI stages complete bytes beside the requested output and publishes without replacing an existing name. A failed stage does not leave a partial file under the requested name. On POSIX, choose a local output filesystem that supports hard links; if creation is unsupported, use another folder. The converter does not fall back to a potentially partial write.
+
 ## Firefox package smoke
 
 To verify a synthetic archive in Firefox, run the disposable XPI harness with its Chromium WorkshopTest ZIP, a new output directory, geckodriver and Firefox binary, plus one or both **manager backup** arguments:
