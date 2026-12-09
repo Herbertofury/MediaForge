@@ -2964,6 +2964,7 @@ const performanceHints={
   'repeated-layout-read':'This loop or interval reads page layout repeatedly. Check whether reads can be grouped or reused without changing results.',
   'repeated-layout-write-read':'A layout-affecting style write is followed by a read on the same document element. Check whether grouping reads and writes preserves the result.',
   'repeated-fetch':'This loop or interval can repeat a request for the same literal URL. Check whether the data must refresh on each pass.',
+  'duplicate-parallel-fetch':'The same literal request appears twice in this parallel batch. Check whether the response can be shared without changing behavior.',
   'document-observer':'Subtree observation across the page: review its options and disconnect it when the work ends.',
   'repeated-inline-listener':'A new event handler can be added on each pass. Check whether it should be attached once and removed during cleanup.',
 };
