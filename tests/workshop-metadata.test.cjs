@@ -108,3 +108,32 @@ test('extracts only a valid complete header, preserving declarations and line en
   assert.equal(extract('secretFunction();\n' + header), '');
   assert.equal(extract(wrap(['// @name Ambiguous', '// @name Duplicate'])), '');
 });
+
+test('shows dependency evidence by source line without rewriting or guessing equivalent URLs', async () => {
+  const {inspectUserscriptMetadata: inspect, extractUserscriptHeader: extract} = await api;
+  const source = '/* License */\r\n' + wrap([
+    '// @name Dependencies',
+    '// @require https://example.invalid/a.js?a=1&b=2#sha256=old',
+    '// @require https://example.invalid/a.js?a=1&b=2#sha256=new',
+    '// @require https://example.invalid/a.js?a=1&b=2#sha256=new',
+    '// @require https://example.invalid/a.js?b=2&a=1#sha256=new',
+    '// @require https://example.invalid/A.js?a=1&b=2#sha256=new',
+    '// @resource icon https://example.invalid/old.png',
+    '// @resource icon https://example.invalid/new.png',
+    '// @resource icon    https://example.invalid/new.png',
+    '// @resource ICON https://example.invalid/older.png',
+    '// @resource missing-target',
+  ], '\r\n');
+  const report = inspect(source);
+  assert.equal(report.status, 'ok');
+  assert.deepEqual(report.warnings, [
+    'Line 5: same literal @require URL as line 4, but the URL fragments differ; review integrity declarations.',
+    'Line 6: identical @require declaration already appears on line 5.',
+    'Line 10: this @resource name has a different target on line 9; review which target your manager uses.',
+    'Line 11: identical @resource declaration already appears on line 10.',
+    'Line 13: @resource needs a name and a target to compare.',
+  ]);
+  assert.equal(extract(source), source.slice('/* License */\r\n'.length));
+  assert.equal(report.fields.require.length, 5);
+  assert.equal(report.fields.resource.length, 5);
+});

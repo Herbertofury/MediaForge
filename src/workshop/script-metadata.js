@@ -41,6 +41,42 @@ export function extractUserscriptHeader(source) {
   return result.status === 'ok' ? result.header : '';
 }
 
+// Declaration evidence only: no fetching, normalization of signed URLs,
+// manager-specific integrity evaluation, or claim of duplicate runtime work.
+function reviewDependency(key, value, line, seen, warnings) {
+  let name, target = value;
+  if (key === 'resource') {
+    const declaration = /^([^\s]+)\s+([^\s]+)$/.exec(value);
+    if (!declaration) {
+      warnings.push(`Line ${line}: @resource needs a name and a target to compare.`);
+      return;
+    }
+    [, name, target] = declaration;
+  } else if (!target || /\s/.test(target)) {
+    return;
+  }
+  const fragment = target.indexOf('#');
+  const request = fragment < 0 ? target : target.slice(0, fragment);
+  const absoluteWeb = /^https?:\/\/[^/?#\s]+(?:[/?]|$)/i.test(request);
+  const identity = key === 'resource' ? name : absoluteWeb ? request : target;
+  const entries = seen[key];
+  const previous = entries.get(identity);
+  if (!previous) {
+    entries.set(identity, {line, targets: new Map([[target, line]])});
+    return;
+  }
+  const same = previous.targets.get(target);
+  if (same !== undefined) {
+    warnings.push(`Line ${line}: identical @${key} declaration already appears on line ${same}.`);
+  } else if (key === 'resource') {
+    warnings.push(`Line ${line}: this @resource name has a different target on line ${previous.line}; review which target your manager uses.`);
+    previous.targets.set(target, line);
+  } else {
+    warnings.push(`Line ${line}: same literal @require URL as line ${previous.line}, but the URL fragments differ; review integrity declarations.`);
+    previous.targets.set(target, line);
+  }
+}
+
 function scanMetadata(source, captureHeader) {
   if (typeof source !== 'string') return empty('malformed', 'Paste userscript text to inspect it.');
   if (source.length > MAX_USERSCRIPT_LENGTH) {
@@ -56,6 +92,7 @@ function scanMetadata(source, captureHeader) {
   const fields = Object.create(null);
   const unknown = new Set();
   const warnings = [];
+  const dependencies = captureHeader ? null : {require: new Map(), resource: new Map()};
 
   // Inspect only the prefix and metadata block. Do not split, tokenize or
   // inspect the executable body. CRLF, LF, and CR are accepted line endings.
@@ -157,6 +194,9 @@ function scanMetadata(source, captureHeader) {
       if (values[0] !== value) malformed = true;
     }
     values.push(value); // preserve order and even conflicting declarations
+    if (dependencies && (key === 'require' || key === 'resource')) {
+      reviewDependency(key, value, lineNumber, dependencies, warnings);
+    }
   }
 
   if (opening < 0) return empty('missing', 'No leading userscript metadata block was found.');
