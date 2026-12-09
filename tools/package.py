@@ -62,6 +62,9 @@ _MODULE_SPECIFIER = re.compile(
     rb"""(?m)^[ \t]*(?:import[ \t]+(?:[^\r\n;'"()]+?[ \t]+from[ \t]+)?|"""
     rb"""export[ \t]+[^\r\n;'"()]+?[ \t]+from[ \t]+)(['"])([^'"\r\n]+)\1"""
 )
+_DYNAMIC_SPECIFIER = re.compile(
+    rb"""\bimport\s*\(\s*(['"])([^'"\r\n]+)\1\s*\)"""
+)
 _WORKER_SPECIFIER = re.compile(
     rb"""new\s+Worker\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"\r\n]+)\1\s*,\s*import\.meta\.url\s*\)"""
 )
@@ -73,11 +76,11 @@ def ensure_workshop_links(runtime, blob):
         if source != 'workshop.js' and not (source.startswith('src/workshop/') and source.endswith(('.mjs', '.js'))):
             continue
         body = blob(source)
-        for pattern in (_MODULE_SPECIFIER, _WORKER_SPECIFIER):
+        for pattern in (_MODULE_SPECIFIER, _DYNAMIC_SPECIFIER, _WORKER_SPECIFIER):
             for match in pattern.finditer(body):
                 specifier = match[2].decode('utf-8', errors='replace')
                 path = posixpath.normpath(posixpath.join(posixpath.dirname(source), specifier))
-                if (not specifier.startswith(('./', '../')) or not (path.startswith('src/workshop/') or path == 'vendor/acorn/acorn.mjs')
+                if (not specifier.startswith(('./', '../')) or not (path.startswith('src/workshop/') or path in ('vendor/acorn/acorn.mjs', 'src/zip-core.js'))
                         or not path.endswith(('.js', '.mjs')) or path not in available):
                     raise ValueError(f'Workshop package dependency in {source} is missing or not an allowed local module: {specifier}')
 
@@ -120,6 +123,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/operation-timing.mjs',)
     if workshop and b'id="local-library-form"' in blob('workshop.html'):
         runtime += ('src/workshop/local-library.mjs',)
+        if b'./scriptcat-zip.mjs' in blob('src/workshop/local-library.mjs'):
+            runtime += ('src/workshop/scriptcat-zip.mjs',)
     if workshop and b'id="backup-cancel"' in blob('workshop.html'):
         runtime += ('src/workshop/backup-preview-worker.mjs',)
     if workshop and b'id="catalog-remote-form"' in blob('workshop.html'):
