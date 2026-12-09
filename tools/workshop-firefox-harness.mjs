@@ -173,6 +173,25 @@ async function verify() {
     offlineEpub.click();
     await until(()=>chapterStatus.textContent.startsWith('Offline EPUB saved.'));
   }
+  const chapterProject=doc.getElementById('chapter-project');
+  if(chapterProject){
+    chapterProject.open=true;
+    doc.getElementById('chapter-project-save').click();
+    const pstatus=doc.getElementById('chapter-project-status');
+    await until(()=>pstatus.textContent.startsWith('Chapter project saved.'));
+    const project={format:'mediaforge-chapter-project',version:1,chapters:[
+      {name:'Firefox resumed chapter',host:'127.0.0.1',text:'Reviewed backup text <script>stays inert</script>.'}]};
+    const picker=doc.getElementById('chapter-project-file');
+    const files=new frame.contentWindow.DataTransfer();
+    files.items.add(new frame.contentWindow.File([JSON.stringify(project)],'project.json',{type:'application/json'}));
+    picker.files=files.files;
+    picker.dispatchEvent(new frame.contentWindow.Event('change',{bubbles:true}));
+    await until(()=>pstatus.textContent==='1 chapters ready to review. Nothing was added.');
+    if(doc.querySelectorAll('#chapter-rows > li').length!==1)throw Error('Project preview changed the draft');
+    doc.getElementById('chapter-project-add').click();
+    await until(()=>pstatus.textContent.startsWith('1 added, 0 exact duplicates skipped.'));
+    if(doc.querySelectorAll('#chapter-rows > li').length!==2)throw Error('Reviewed project did not merge');
+  }
   doc.getElementById('chapter-navigation').open=true;
   const customNext=doc.getElementById('chapter-next-selector');
   if(customNext){
@@ -189,7 +208,7 @@ async function verify() {
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
   return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
-    ...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
+    ...(chapterProject?{chapterProject:true}:{}),...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
