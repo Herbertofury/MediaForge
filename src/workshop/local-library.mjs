@@ -208,6 +208,40 @@ async function reviewTampermonkey(data) {
     throw Error('Choose a Tampermonkey File export version 1 with 1 to '+MAX_COPIES+' originals.');
   return reviewManagerOriginals(data.scripts.map(record=>decodeOriginal(record?.source)),'tampermonkey');
 }
+// FireMonkey 3.12 Settings export is a flat preference snapshot, with each
+// local script under '_' plus its logical name. Never treat app options,
+// URLs, styles, script values or enable flags as source or permissions.
+const fireRecord=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
+function isFireMonkeyBackup(data){
+  return fireRecord(data)&&!['format','files','scripts'].some(key=>Object.hasOwn(data,key))&&
+    typeof data.sync==='boolean'&&typeof data.counter==='boolean'&&
+    typeof data.globalExclude==='string'&&typeof data.cspExclude==='string'&&
+    Number.isInteger(data.autoUpdateInterval)&&fireRecord(data.template)&&
+    typeof data.template.js==='string'&&typeof data.template.css==='string';
+}
+async function reviewFireMonkey(data){
+  const records=Object.entries(data).filter(([key])=>key.startsWith('_'));
+  if(!records.length||records.length>MAX_COPIES)
+    throw Error('Choose a FireMonkey Settings export with 1 to '+MAX_COPIES+' entries.');
+  const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+  let omittedStyles=0;
+  const originals=[];
+  for(const [key,record] of records){
+    if(!fireRecord(record)||typeof record.name!=='string'||key!=='_'+record.name||
+       typeof record.enabled!=='boolean'||
+       !['js','css'].every(type=>!Object.hasOwn(record,type)||typeof record[type]==='string')||
+       Boolean(record.js)===Boolean(record.css))
+      throw Error('FireMonkey export has an ambiguous script or style entry. Nothing was restored.');
+    if(record.css){omittedStyles++;continue;}
+    if(record.js.length>MAX_LIBRARY_BYTES)throw Error('FireMonkey contains an oversized original.');
+    const bytes=encoder.encode(record.js);
+    if(bytes.byteLength>MAX_LIBRARY_BYTES||decoder.decode(bytes)!==record.js)
+      throw Error('FireMonkey contains an oversized or invalid Unicode original.');
+    originals.push(bytes.buffer);
+  }
+  if(!originals.length)throw Error('FireMonkey contains no userscript originals. Userstyles are not supported.');
+  return {...await reviewManagerOriginals(originals,'firemonkey'),omittedStyles};
+}
 async function reviewManagerOriginals(originals,source) {
   const identities=new Set(),copies=[];
   for(const bytes of originals){
@@ -237,6 +271,10 @@ export async function previewInactiveBackup(file) {
   if(!large&&data&&Object.hasOwn(data,'scripts')&&!Object.hasOwn(data,'format')&&!Object.hasOwn(data,'files')){
     if(bytes.byteLength>4*1024*1024)throw Error('Choose a Tampermonkey JSON backup of at most 4 MiB.');
     return reviewTampermonkey(data);
+  }
+  if(!large&&isFireMonkeyBackup(data)){
+    if(bytes.byteLength>4*1024*1024)throw Error('Choose a FireMonkey JSON export of at most 4 MiB.');
+    return reviewFireMonkey(data);
   }
   const limit=data?.version===2?MAX_COPIES:data?.version===1&&!large?MAX_BACKUP_COPIES:0;
   if(!limit||!data||data.format!==backupFormat||!Array.isArray(data.files)||

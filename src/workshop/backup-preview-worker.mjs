@@ -11,8 +11,8 @@ self.addEventListener('message',async ({data:file})=>{
     if (!(file instanceof File) || !file.size || file.size>MAX_LIBRARY_BACKUP_BYTES) {
       throw Error('Choose a Workshop backup within the local size limit.');
     }
-    const {copies,source}=await previewInactiveBackup(file);
-    self.postMessage({ok:true,copies,source,elapsedMs:performance.now()-start},copies.map(copy=>copy.bytes));
+    const {copies,source,omittedStyles}=await previewInactiveBackup(file);
+    self.postMessage({ok:true,copies,source,omittedStyles,elapsedMs:performance.now()-start},copies.map(copy=>copy.bytes));
   } catch (error) {
     self.postMessage({ok:false,message:String(error?.message||'Backup could not be reviewed locally.').slice(0,180),
       elapsedMs:performance.now()-start});

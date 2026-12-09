@@ -62,6 +62,19 @@ Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing
 backups, deduplication, and no partial restore when capacity is insufficient.
 
+### FireMonkey Settings export
+
+For FireMonkey 3.12, choose the Settings-export JSON from the
+[official Firefox add-on](https://addons.mozilla.org/en-US/firefox/addon/firemonkey/).
+Workshop reads original JavaScript text as UTF-8, previews the script
+count, and restores the exact encoded text only as inactive copies.
+It does not restore settings, script values, enable flags or active
+registrations. Userstyles are excluded with a visible count; only count
+the userscripts when confirming a restore. A style-only export, mixed
+script/style record, invalid Unicode or duplicate script identity is
+refused. This format is based on the publisher's 3.12 source and a
+controlled Workshop fixture, not a claim of complete FireMonkey migration.
+
 Backup **review** uses a temporary worker. Cancel finishes the old review
 without restoring anything; selecting a different file also ends the old
 worker. Review still returns every verified original to one explicit, atomic
