@@ -52,7 +52,9 @@ const body = '<title>Responsive source fixture</title><base href="/files/">' +
   '<track kind="captions" src="english.vtt?revision=1" srclang="en-US" label="English (CC)">' +
   '<track kind="subtitles" src="french.vtt" srclang="fr" label="Français">' +
   '<track kind="chapters" src="chapters.vtt"><track kind="invalid" src="ignored.vtt">' +
-  '</video></main><track src="orphan.vtt" srclang="es">';
+  '</video></main><track src="orphan.vtt" srclang="es">' +
+  '<iframe title="Inline media" srcdoc="<video preload=none><track src=embedded.vtt srclang=es label=Español></video>"></iframe>' +
+  '<iframe title="Private frame" sandbox srcdoc="<video preload=none><track src=opaque-frame.vtt srclang=es></video>"></iframe>';
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
 
@@ -117,14 +119,20 @@ const caption=Buffer.from('\uFEFFWEBVTT\r\n\r\nintro\r\n00:00:00.000 --> 00:00:0
         const [tab]=await chrome.tabs.query({url});
         return chrome.tabs.sendMessage(tab.id,{type:'mfgx:getFastPageState'},{frameId:0});
       },url);
-      for(const state of [fast,snapshot]){
-        assert.deepEqual(state.records.filter(row=>row.type==='subtitle').map(row=>[
+      for(const [deep,state] of [[false,fast],[true,snapshot]]){
+        const records=state.records.filter(row=>row.type==='subtitle');
+        const embedded=records.find(row=>row.source==='embedded-video-text-track');
+        if(deep){
+          assert.equal(new URL(embedded.url).pathname,'/files/embedded.vtt');
+          assert.equal(embedded.title,'Subtitles · Español · es');
+        }else assert.equal(embedded,undefined,'inline frames are read on the deep pass only');
+        assert.deepEqual(records.filter(row=>row!==embedded).map(row=>[
           new URL(row.url).pathname,row.title,row.mime,row.ext
         ]).sort(),[
           ['/files/english.vtt','Captions · English (CC) · en-US','text/vtt','vtt'],
           ['/files/french.vtt','Subtitles · Français · fr','text/vtt','vtt']
         ]);
-        assert.equal(state.records.some(row=>/orphan\.vtt|chapters\.vtt|ignored\.vtt/.test(row.url)),false);
+        assert.equal(state.records.some(row=>/orphan\.vtt|chapters\.vtt|ignored\.vtt|opaque-frame\.vtt/.test(row.url)),false);
       }
       assert.deepEqual(captionRequests,[]);
       const metadata=new Set(snapshot.records.filter(row=>row.source==='metadata').map(row=>new URL(row.url).pathname));
@@ -217,9 +225,9 @@ const caption=Buffer.from('\uFEFFWEBVTT\r\n\r\nintro\r\n00:00:00.000 --> 00:00:0
     await panel.locator('[data-quick=smart]').click();
     await panel.getByLabel('Type',{exact:true}).selectOption('subtitle');
     const cap=panel.locator('.media-card').filter({hasText:'English (CC)'});
-    await panel.waitForFunction(()=>document.querySelectorAll('.media-card').length===2);
+    await panel.waitForFunction(()=>document.querySelectorAll('.media-card').length===3);
     await cap.waitFor();
-    assert.equal(await panel.locator('.media-card').count(),2);
+    assert.equal(await panel.locator('.media-card').count(),3);
     assert.equal(await cap.locator('input[data-select]').isChecked(),false);
     assert.equal(await cap.getByRole('button',{name:'View',exact:true}).count(),0);
     assert.deepEqual(captionRequests,[],'opening the gallery and choosing captions must not request them');
@@ -258,6 +266,7 @@ const caption=Buffer.from('\uFEFFWEBVTT\r\n\r\nintro\r\n00:00:00.000 --> 00:00:0
     assert.deepEqual(method===0?entry:zlib.inflateRawSync(entry),caption);
     assert.deepEqual(captionRequests,[['GET','/files/english.vtt?revision=1'],['GET','/files/english.vtt?revision=1']]);
     console.log('Caption sidecars: exact WebVTT bytes, language labels, no preselection, no fetch during discovery, only the explicit track saved.');
+    console.log('Embedded caption discovery: same-origin inline frame found during deep scan; opaque sandbox ignored and nothing fetched.');
     console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true, typedStructuredUrlsOnly:true, opaqueFlacByteIdentical:true, opaqueHlsNotDirectFile:true }));
   } finally {
     await context?.close();

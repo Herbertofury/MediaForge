@@ -731,10 +731,12 @@
     return { width: video.videoWidth || 0, height: video.videoHeight || 0 };
   }
 
-  function declaredCaptions(video, add) {
+  function declaredCaptions(video, add, limit = 64, source = 'video-text-track') {
     // Only explicit WebVTT sidecars directly attached to this player.
     // Never enable a text track or fetch its URL during discovery.
-    for(const track of video.querySelectorAll(':scope > track[src]')){
+    const tracks=video.querySelectorAll(':scope > track[src]');
+    for(let i=0;i<Math.min(tracks.length,limit);i++){
+      const track=tracks[i];
       const kind=track.getAttribute('kind')?.toLowerCase()??'subtitles';
       if(kind!=='captions'&&kind!=='subtitles')continue;
       let url;
@@ -745,7 +747,33 @@
         /^[a-zA-Z0-9-]{1,35}$/u.test(language)?language:''].filter(Boolean).join(' · ');
       add({type:'subtitle',ext:'vtt',mime:'text/vtt',url:url.href,
         title:(kind==='captions'?'Captions':'Subtitles')+(detail?' · '+detail:''),
-        source:'video-text-track'},'video-text-track');
+        source},source);
+    }
+  }
+
+  async function collectEmbeddedCaptions(add,yieldCurrent) {
+    const frames=document.getElementsByTagName('iframe');
+    const limit=Math.min(frames.length,32);
+    const candidates=Array.from({length:limit},(_,index)=>frames[index]);
+    let inspected=0;
+    for(const frame of candidates){
+      if(!frame?.isConnected||!frame.hasAttribute('srcdoc'))continue;
+      // The parent can only read documents that the browser already exposes
+      // as same-origin. Do not enter opaque sandboxed or remote frames.
+      const child=frame.contentDocument;
+      if(child?.URL!=='about:srcdoc')continue;
+      const provisional=[];
+      const videos=child.getElementsByTagName('video');
+      const count=Math.min(videos.length,24);
+      for(let j=0;j<count&&inspected<96;j++,inspected++){
+        if(!videos[j])break;
+        declaredCaptions(videos[j],record=>provisional.push(record),16,'embedded-video-text-track');
+        if((inspected+1)%12===0)await yieldCurrent();
+      }
+      if(frame.isConnected&&frame.contentDocument===child){
+        for(const record of provisional)add(record,record.source);
+      }
+      if(inspected>=96)break;
     }
   }
 
@@ -1130,6 +1158,7 @@
     for (const rec of jsonLdMediaRecords()) add(rec, rec.source || 'jsonld');
 
     if (deep) {
+      await collectEmbeddedCaptions(add,yieldCurrent);
       const stylesheetRecords=await stylesheetMedia();
       // Freeze the resource input for this snapshot. New observations mark the
       // next revision; a constantly loading page cannot extend this loop.
