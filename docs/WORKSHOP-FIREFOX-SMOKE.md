@@ -8,7 +8,7 @@ exact-source packager while the Workshop is held:
     python -B tools/package.py NEW_OUTPUT EXACT_GIT_SHA --firefox-workshop
 
 Alongside the unchanged default artifacts it writes a held
-\`*-WorkshopTest-Firefox.xpi\` and includes it in the SHA-256 manifest. This
+`*-WorkshopTest-Firefox.xpi` and includes it in the SHA-256 manifest. This
 build uses Firefox's [background scripts](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background)
 and [sidebar manifest entry](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/sidebar_action).
 The public packager cannot emit this Firefox preview. No store signing,
