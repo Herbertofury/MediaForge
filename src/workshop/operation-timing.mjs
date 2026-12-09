@@ -22,6 +22,10 @@ export function createOperationTiming(now=()=>performance.now()) {
       };
     },
     recent:()=>recent.slice(),
+    report:()=>({
+      format:'mediaforge-workshop-operation-timings',version:1,scope:'this-tab-workshop-operations',
+      samples:recent.map(({kind,outcome,elapsedMs,workerMs})=>({kind,outcome,elapsedMs,workerMs})),
+    }),
     clear() { generation++; recent.length=0; }
   };
 }

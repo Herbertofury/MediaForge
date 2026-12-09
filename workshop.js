@@ -743,6 +743,9 @@ const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');
 const timingList=document.getElementById('operation-timing-rows');
 const timingState=document.getElementById('operation-timing-state');
+const saveTiming=document.getElementById('save-operation-timing');
+const timingSaveStatus=document.getElementById('save-operation-timing-status');
+let timingSaving=false;
 const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup','source-diff':'Compare source text',syntax:'Check draft syntax and patterns'};
 const workerLabels={rules:'rule','source-diff':'comparison',syntax:'parser',backup:'backup','backup-export':'backup'};
 const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
@@ -750,6 +753,7 @@ const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
 function renderTiming() {
   if(!timingPanel.open) return;
   const entries=timing.recent();
+  saveTiming.disabled=timingSaving||!entries.length;
   timingList.replaceChildren(...entries.map(entry=>{
     const row=element('li','');
     row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
@@ -763,7 +767,23 @@ function measured(kind) {
   return (result,workerMs)=>{complete(result,workerMs);renderTiming();};
 }
 timingPanel.addEventListener('toggle',renderTiming);
-document.getElementById('clear-operation-timing').addEventListener('click',()=>{timing.clear();renderTiming();});
+document.getElementById('clear-operation-timing').addEventListener('click',()=>{
+  timing.clear();if(!timingSaving)timingSaveStatus.textContent='';renderTiming();
+});
+saveTiming.addEventListener('click',async event=>{
+  if(!event.isTrusted||timingSaving)return;
+  const report=timing.report();
+  if(!report.samples.length)return;
+  timingSaving=true;renderTiming();
+  timingSaveStatus.textContent='Waiting for the browser to save the timing report.';
+  try {
+    await saveLocalBlob(new Blob([JSON.stringify(report,null,2)+'\n'],{type:'application/json'}),
+      'mediaforge-workshop-timings.json','Timing report');
+    timingSaveStatus.textContent='Timing report saved. It includes only Workshop operation measurements.';
+  } catch(error) {
+    timingSaveStatus.textContent=String(error?.message||'Timing report could not be saved. You can retry.').slice(0,140);
+  } finally {timingSaving=false;renderTiming();}
+});
 
 const startPageSample=document.getElementById('start-page-sample');
 const cancelPageSample=document.getElementById('cancel-page-sample');

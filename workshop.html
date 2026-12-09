@@ -415,7 +415,11 @@
       <p class="section-copy">See how long Workshop’s own operations took in this tab. Elapsed time includes work such as reading a file or starting a worker. This does not monitor other tabs or measure third-party scripts.</p>
       <p id="operation-timing-state" class="hint" role="status"></p>
       <ol class="operation-timing-rows" id="operation-timing-rows"></ol>
-      <button type="button" class="button button-quiet" id="clear-operation-timing">Clear timings</button>
+      <div class="inspect-actions">
+        <button type="button" class="button button-quiet" id="clear-operation-timing">Clear timings</button>
+        <button type="button" class="button button-quiet" id="save-operation-timing" disabled>Save timings as JSON</button>
+      </div>
+      <p id="save-operation-timing-status" class="hint" role="status"></p>
       <section aria-labelledby="page-sample-heading">
         <h4 id="page-sample-heading">Source tab sample</h4>
         <p class="hint">Sample browser-reported long tasks and input delays on the source page for three seconds. Switch back to the page and interact to measure input. This is not an INP score and does not identify a script. Nothing is stored or sent to a website.</p>

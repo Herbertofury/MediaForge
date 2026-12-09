@@ -20,5 +20,14 @@ test('Workshop measures only explicitly named first-party work and holds only ei
   assert.deepEqual(log.recent()[0],{kind:'source-diff',outcome:'canceled',elapsedMs:6,workerMs:null});
   const syntax=log.begin('syntax'); clock+=10; syntax('refused',3);
   assert.deepEqual(log.recent()[0],{kind:'syntax',outcome:'refused',elapsedMs:10,workerMs:3});
+  const report=log.report();
+  assert.deepEqual(Object.keys(report),['format','version','scope','samples']);
+  assert.equal(report.version,1);
+  assert.equal(report.format,'mediaforge-workshop-operation-timings');
+  assert.equal(report.scope,'this-tab-workshop-operations');
+  assert.deepEqual(report.samples,log.recent());
+  assert.deepEqual(Object.keys(report.samples[0]),['kind','outcome','elapsedMs','workerMs']);
   log.clear(); assert.equal(log.recent().length,0);
+  assert.equal(log.report().samples.length,0);
+  assert.equal(report.samples.length,8,'a deliberately saved snapshot is independent from later operations');
 });
