@@ -12,6 +12,11 @@ const {chromium}=require('playwright');
  const other=main(origin+'/@other/video/9999999999999999999','<a download href="'+cdn+'different-post.mp4">Other post download</a>');
  const preview='<video src="'+cdn+'playback-preview.mp4" preload="none"></video>';
  const exposed='<a download href="'+cdn+'declared-file.mp4?sig=unchanged">Save</a>';
+ const ambiguous=main(video,'<a href="'+origin+'/@other/video/9999999999999999999'+'">Another post</a>'+
+  '<a download href="'+cdn+'ambiguous.mp4">Ambiguous save</a>');
+ const overBudget=main(video,'<a href="/generic">Generic</a>'.repeat(32)+
+  '<a href="'+origin+'/@other/video/9999999999999999999'+'">Late other post</a>'+
+  '<a download href="'+cdn+'over-budget.mp4">Unreviewed save</a>');
  let context;
  try {
   context=await chromium.launchPersistentContext(path.join(temp,'profile'),{
@@ -23,6 +28,8 @@ const {chromium}=require('playwright');
    if(u.startsWith('chrome-extension://'))return route.continue();
    if(u===video+'?case=allowed')return route.fulfill({contentType:'text/html',body:'<title>Fixture</title>'+other+main(video,
     preview+exposed+'<a hidden download href="'+cdn+'hidden.mp4">Unavailable</a><a download href="https://tiktokcdn.com.evil.invalid/not.mp4">Not TikTok</a>')});
+   if(u===video+'?case=repeated')return route.fulfill({contentType:'text/html',body:'<title>Fixture</title>'+
+     ambiguous+overBudget+main(video,preview)+main(video,exposed)+main(video,exposed)});
    if(u===video+'?case=blocked')return route.fulfill({contentType:'text/html',body:'<title>Fixture</title>'+other+main(video,preview)});
    if(u===photo)return route.fulfill({contentType:'text/html',body:'<title>Fixture</title>'+other+main(photo,
     '<a download href="'+cdn+'one.jpg">Slide one</a><a download href="'+cdn+'two.webp">Slide two</a><a href="'+cdn+'preview.jpg">Preview</a>')});
@@ -32,6 +39,7 @@ const {chromium}=require('playwright');
   const page=await context.newPage();
   for(const [url,expected,canonical] of [
    [video+'?case=allowed',[cdn+'declared-file.mp4?sig=unchanged'],video],
+   [video+'?case=repeated',[cdn+'declared-file.mp4?sig=unchanged'],video],
    [video+'?case=blocked',[],video],
    [photo,[cdn+'one.jpg',cdn+'two.webp'],photo]
   ]){
@@ -49,7 +57,7 @@ const {chromium}=require('playwright');
     assert.ok(state.records.every(x=>!x.url.includes('playback-preview')&&!x.url.includes('different-post')));
    }
   }
-  console.log(JSON.stringify({tiktokExplicitSaveOnly:true,unrelatedPostExcluded:true,stableSlideOrder:true,previewIsNotFile:true,unmodifiedSignedUrl:true}));
+  console.log(JSON.stringify({tiktokExplicitSaveOnly:true,unrelatedPostExcluded:true,stableSlideOrder:true,previewIsNotFile:true,unmodifiedSignedUrl:true,repeatedPostCards:true,ambiguousCardsExcluded:true}));
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});
