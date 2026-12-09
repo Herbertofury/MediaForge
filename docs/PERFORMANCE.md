@@ -459,3 +459,15 @@ concurrent Opera GX discovery tail was slower on this small sample
 (90.4 ms versus 41.1 ms in the discovery-only lane), so these numbers
 are not a no-regression or website-speed claim. Reproduce with
 MFGX_WORKSHOP_BENCHMARK=source-diff and tools/workshop-page-performance-browser.cjs.
+
+
+### Compare unexpected movement on a source page
+
+Workshop's on-demand source-tab sample counts browser-reported layout shifts
+that occur during the three-second window without qualifying recent input.
+This is a count, not [Cumulative Layout Shift (CLS)](https://web.dev/articles/cls),
+and it cannot tell which script caused movement. A browser without the entry
+type reports unavailable rather than zero. A sample that exceeds the first
+128 qualifying entries reports a lower bound and leaves that measure out of
+the comparison. The local JSON report includes only comparable counts; the
+observer never collects the elements, geometry, page address, or timestamps.

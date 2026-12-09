@@ -906,6 +906,7 @@ function comparePageSample(scope,values){
     ['Slowest observed input','input','milliseconds',' ms'],
     ['Completed HTTP loads','loads','count',''],
     ['Transfer bytes for all observed loads','bytes','bytes',' bytes'],
+    ['Unexpected layout shifts','layoutShifts','count',''],
   ];
   const rows=[];
   for(const [label,key,unit,suffix] of metrics){
@@ -988,8 +989,16 @@ startPageSample.addEventListener('click',async event=>{
           if(r.sized===r.count)comparable.bytes=r.transferBytes;
         }
       }
+      const shifts=answer.layoutShifts;
+      let shiftText='Layout-shift timing unavailable.';
+      if(shifts&&Number.isInteger(shifts.count)&&shifts.count>=0&&shifts.count<=128&&
+         typeof shifts.truncated==='boolean'&&(!shifts.truncated||shifts.count===128)){
+        shiftText=(shifts.truncated?'At least ':'')+shifts.count+' unexpected layout '+
+          (shifts.count===1?'shift':'shifts')+' observed.';
+        if(!shifts.truncated)comparable.layoutShifts=shifts.count;
+      }
       comparePageSample(answer.comparisonScope,comparable);
-      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' Page-level only, no script attribution.');
+      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+' Page-level only, no script attribution.');
     }else {
       if(answer?.reason==='changed')clearPageComparison();
       finishPageSample(job,{
