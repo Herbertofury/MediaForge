@@ -14,7 +14,16 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
   const downloads=path.join(profile,'chapter-downloads');
   const previews=[];
+  let visibleResources=0,privateResources=0;
+  const secondOrigin=createServer((_req,res)=>{
+    privateResources++;
+    res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store'}).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
+  });
   const server = createServer((req,res)=>{
+    if(req.url.startsWith('/private-sample-visible')){
+      visibleResources++;res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('x'.repeat(2048));
+      return;
+    }
     if(req.url.startsWith('/preview/'))previews.push(req.url);
     if(req.url==='/preview/redirect'){
       res.writeHead(302,{Location:'/preview/unreviewed'}).end();
@@ -47,6 +56,8 @@ async function main() {
   try {
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
     const origin = 'http://127.0.0.1:'+server.address().port;
+    await new Promise((resolve,reject)=>secondOrigin.listen(0,'127.0.0.1',resolve).once('error',reject));
+    const privateOrigin='http://127.0.0.1:'+secondOrigin.address().port;
     await fs.mkdir(downloads);
     // Test native filename selection in this disposable profile, not CDP's override.
     const profileDefaults=path.join(profile,'Default');
@@ -110,6 +121,39 @@ async function main() {
     const aggregate=(await sampleState.textContent()).match(/([0-9]+) ms beyond the first 50 ms of each task during the sample/);
     assert.ok(aggregate&&Number(aggregate[1])>=110&&Number(aggregate[1])<=3000,'two real tasks should accumulate the portion above 50 ms');
     console.log('Workshop sampled task budget: reports accumulated time over 50 ms per observed task within the requested window.');
+    assert.equal(visibleResources,0);
+    assert.equal(privateResources,0);
+    await source.evaluate(()=>fetch('/private-sample-visible?before-window').then(r=>r.text()));
+    await sample.click();
+    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await source.evaluate(async(origin)=>{
+      await new Promise(resolve=>setTimeout(resolve,220));
+      await Promise.all([
+        fetch('/private-sample-visible?secret=hidden').then(r=>r.text()),
+        new Promise((resolve,reject)=>{
+          const img=new Image();
+          img.onload=resolve;img.onerror=reject;
+          img.src=origin+'/sensitive-cross-resource';
+        }),
+      ]);
+    },privateOrigin);
+    await sampleState.getByText(/Page-level only/).waitFor({timeout:6500});
+    assert.match(await sampleState.textContent(),/2 completed HTTP loads observed.*Browser reported [1-9][0-9]+ transfer bytes across 1 of those loads.*1 had a zero or unavailable transfer size/);
+    const networkReceipt=await sampleState.textContent();
+    assert.ok(Number(networkReceipt.match(/reported ([0-9]+) transfer bytes/)[1])>=2048);
+    assert.doesNotMatch(networkReceipt,/127\.0\.0\.1|private-sample-visible|sensitive-cross-resource|secret/);
+    assert.equal(visibleResources,2);
+    assert.equal(privateResources,1);
+    console.log('Workshop resource sample: two real loads, one visible size and one withheld, no URL exposed or requests initiated.');
+    await sample.click();
+    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await source.evaluate(async()=>{
+      await new Promise(resolve=>setTimeout(resolve,220));
+      await Promise.all(Array.from({length:129},(_,index)=>fetch('/private-sample-visible?cap='+index).then(r=>r.text())));
+    });
+    await sampleState.getByText(/First 128 completed HTTP loads observed/).waitFor({timeout:6500});
+    assert.equal(visibleResources,131);
+    console.log('Workshop resource sample budget: 129 completed loads reported as a bounded first 128.');
     await sample.click();
     await cancelSample.focus();
     await workshop.keyboard.press('Enter');
@@ -408,6 +452,8 @@ async function main() {
     console.log('Workshop selection search: explicit read, field/length limits, edited query handoff to one chosen provider, and no automatic requests.');
   } finally {
     await context?.close();
+    secondOrigin.closeAllConnections();
+    await new Promise(resolve=>secondOrigin.close(resolve));
     server.closeAllConnections();
     await new Promise(resolve=>server.close(resolve));
     assert.equal(path.dirname(await fs.realpath(profile)),parent);

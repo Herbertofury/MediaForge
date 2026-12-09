@@ -1814,7 +1814,7 @@
 
   // Explicit, bounded page-level observation. No monitoring when idle and no
   // entry attribution, URL or resource names shared with Workshop.
-  const pageSampleMs=3000,pageTaskLimit=128,longTaskFloorMs=50;
+  const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,longTaskFloorMs=50;
   let activePageSample=null;
   function isWorkshopSender(sender){
     return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
@@ -1825,7 +1825,8 @@
     if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
     const supported=globalThis.PerformanceObserver?.supportedEntryTypes??[];
     const start=performance.now(),url=location.href;
-    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,timer;
+    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,timer;
+    let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
     function receiveTasks(entries){
       for(const entry of entries){
@@ -1842,6 +1843,21 @@
         if(!within(entry)||entry.startTime+entry.duration>start+pageSampleMs||
            !Number.isInteger(entry.interactionId)||entry.interactionId<=0||entry.duration<16)continue;
         inputMax=Math.max(inputMax,entry.duration);
+      }
+    }
+    function receiveResources(entries){
+      for(const entry of entries){
+        if(resourceCapped)break;
+        if(!within(entry)||!/^https?:/u.test(entry.name)||
+           !Number.isFinite(entry.responseEnd)||entry.responseEnd<entry.startTime||entry.responseEnd>start+pageSampleMs)continue;
+        if(resourceCount===pageResourceLimit){resourceCapped=true;break;}
+        resourceCount++;
+        // A zero is not proof of a cache hit. The browser may withhold the
+        // size of a cross-origin transfer. Never return resource names.
+        const bytes=entry.transferSize;
+        if(Number.isSafeInteger(bytes)&&bytes>0&&Number.isSafeInteger(transfer+bytes)){
+          sizedResources++;transfer+=bytes;
+        }
       }
     }
     function observe(type,receive,options={}){
@@ -1861,16 +1877,19 @@
       if(!reason){
         if(taskObserver)receiveTasks(taskObserver.takeRecords());
         if(inputObserver)receiveInput(inputObserver.takeRecords());
+        if(resourceObserver)receiveResources(resourceObserver.takeRecords());
       }
-      taskObserver?.disconnect();inputObserver?.disconnect();
+      taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();
       sendResponse(reason?{ok:false,reason}:{ok:true,
         tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
-        inputMs:inputObserver?Math.round(inputMax):null});
+        inputMs:inputObserver?Math.round(inputMax):null,
+        resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped}:null});
     };
     const leave=()=>finish('changed');
     taskObserver=observe('longtask',receiveTasks);
     inputObserver=observe('event',receiveInput,{durationThreshold:16});
-    if(!taskObserver&&!inputObserver){
+    resourceObserver=observe('resource',receiveResources);
+    if(!taskObserver&&!inputObserver&&!resourceObserver){
       sendResponse({ok:false,reason:'unsupported'});return false;
     }
     activePageSample={token,finish};
