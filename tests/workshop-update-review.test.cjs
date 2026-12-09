@@ -25,3 +25,17 @@ test('update review rejects malformed and bounded inputs and reports literal ide
  assert.equal(compareUserscriptMetadata(valid,second).identityChanged,true);
  assert.deepEqual(compareUserscriptMetadata(valid,valid).changes,[]);
 });
+
+test('compares only literal declarations for different identities, without extending site scope',async()=>{
+ const {compareUserscriptMetadata}=await import('../src/workshop/script-metadata.js');
+ const first=header('@namespace first','@match https://example.invalid/*','@match https://example.invalid/*',
+  '@include https://example.invalid/docs/*','@require https://example.invalid/library.js#one',
+  '@require https://example.invalid/common.js','@exclude https://example.invalid/private/*');
+ const other=header('@namespace second','@match https://example.invalid/*',
+  '@match https://example.invalid/docs/*','@include https://example.invalid/docs/*','@require https://example.invalid/library.js#two',
+  '@require https://example.invalid/common.js','@exclude https://example.invalid/private/*');
+ const tested=compareUserscriptMetadata(first,other);
+ assert.equal(tested.identityChanged,true);
+ assert.deepEqual(tested.sharedDeclarations,{match:1,include:1,require:1});
+ assert.equal(compareUserscriptMetadata(first,first).sharedDeclarations,null);
+});
