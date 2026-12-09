@@ -556,14 +556,25 @@
     return urls[0] || null;
   }
 
-  function directMediaUrl(raw) {
+  function mediaUrlFromBase(raw, base) {
     if (!raw) return null;
     try {
-      const u = new URL(raw, location.href);
+      const u = new URL(raw, base);
       return /^(https?:|data:|blob:)$/.test(u.protocol) ? u.href : null;
     } catch (_) {
       return null;
     }
+  }
+
+  // Retain a unary wrapper: URL arrays also use this as a map callback.
+  function directMediaUrl(raw) {
+    return mediaUrlFromBase(raw, location.href);
+  }
+
+  function cssMediaUrl(raw, base = document.baseURI) {
+    // Filter/SVG fragment references point into the document, not to a file.
+    if (!raw?.trim() || raw.trimStart().startsWith('#')) return null;
+    return mediaUrlFromBase(raw, base);
   }
 
   function fileNameFromUrl(raw) {
@@ -867,17 +878,27 @@
     if (!stylesheetCacheDirty) return stylesheetCache;
     const found = [];
     let seen = 0;
-    for (const sheet of document.styleSheets || []) {
+    const sheets = [...(document.styleSheets || [])];
+    const visitedSheets = new Set();
+    for (const sheet of sheets) {
+      if (!sheet || visitedSheets.has(sheet)) continue;
+      visitedSheets.add(sheet);
       let rules;
       try { rules = sheet.cssRules; } catch (_) { continue; }
+      const base = sheet.href || document.baseURI;
       const stack = [...(rules || [])];
       while (stack.length) {
         const rule = stack.pop();
+        if (rule?.type === CSSRule.IMPORT_RULE) {
+          if (rule.styleSheet) sheets.push(rule.styleSheet);
+          if (++seen % 220 === 0) await cooperativeYield();
+          continue;
+        }
         if (rule?.cssRules) stack.push(...rule.cssRules);
         const cssText = rule?.cssText || '';
         if (!/@font-face/i.test(cssText)) {
           for (const raw of extractCssUrls(cssText)) {
-            const url = directMediaUrl(raw);
+            const url = cssMediaUrl(raw, base);
             if (url) found.push({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: document.title, thumb: url, source: 'stylesheet' });
           }
         }
@@ -1061,7 +1082,7 @@
         }
         if (deep && node.getAttribute?.('style')?.includes('url(')) {
           for (const raw of extractCssUrls(node.getAttribute('style') || '')) {
-            const url = directMediaUrl(raw);
+            const url = cssMediaUrl(raw);
             if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: node.getAttribute?.('aria-label') || node.getAttribute?.('title') || document.title, thumb: url, source: 'inline-css' }, 'inline-css');
           }
         }
