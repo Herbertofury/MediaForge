@@ -28,9 +28,19 @@
             finish('The server returned a web page instead of media. Check Downloads before retrying.');
           }else finish('');
         }
-        else if(item.state==='interrupted')finish(item.error==='USER_CANCELED'?
-          (canceledMessage||'Download canceled. You can retry from the media card.'):
-          'The browser interrupted the download. No complete save was verified.');
+        else if(item.state==='interrupted'){
+          const reason=item.error;
+          if(reason==='USER_CANCELED')finish(canceledMessage||'Download canceled. You can retry from the media card.');
+          else if(reason==='SERVER_UNAUTHORIZED'||reason==='SERVER_FORBIDDEN'){
+            finish('The site denied this download. Open the source page and check your access.');
+          }else if(reason==='SERVER_BAD_CONTENT'){
+            finish('The site could not deliver this file. Refresh the source page and select an available copy.');
+          }else if(reason==='FILE_NO_SPACE'){
+            finish('The destination is out of space. Free space or choose another destination before retrying.');
+          }else if(reason==='FILE_VIRUS_INFECTED'||reason==='FILE_BLOCKED'||reason==='FILE_SECURITY_CHECK_FAILED'){
+            finish('The browser blocked this file for safety. No complete save was verified.');
+          }else finish('The browser interrupted the download. No complete save was verified.');
+        }
       }).catch(()=>finish('Check browser Downloads for the result before retrying.'));
       const change=event=>{if(event.id===id&&event.state?.current)inspect();};
       const abandon=()=>finish('No longer watching this download.');

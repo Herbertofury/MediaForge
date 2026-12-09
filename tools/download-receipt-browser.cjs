@@ -6,11 +6,18 @@ const {chromium}=require('playwright');
  const temp=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-download-receipt-'));
  const extension=process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname,'..');
  const exact=Buffer.from('verified media fixture bytes');
- let context,server,held=null;
+ let context,server,held=null,denied=0,missing=0,renewed=0;
  try{
   server=http.createServer((req,res)=>{
    if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
     '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-html.mp4"></video></main>');
+   if(req.url==='/aged-media'||req.url==='/renewed-media'){
+    const src=req.url==='/aged-media'?'<video preload="none" src="/gone-old.mp4"></video><video preload="none" src="/access-refused.mp4"></video>':'<video preload="none" src="/renewed-original.mp4"></video>';
+    return res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Expiring media fixture</title><main>'+src+'</main>');
+   }
+   if(req.url==='/gone-old.mp4'){missing++;return res.writeHead(404,{'Content-Type':'text/plain'}).end('not available');}
+   if(req.url==='/access-refused.mp4'){denied++;return res.writeHead(403,{'Content-Type':'text/plain'}).end('no access');}
+   if(req.url==='/renewed-original.mp4'){renewed++;return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);}
    if(req.url==='/single-html.mp4')return res.writeHead(200,{'Content-Type':'text/html; charset=UTF-8'}).end('<title>Media unavailable</title>');
    if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'){
     held=res;
@@ -97,6 +104,35 @@ const {chromium}=require('playwright');
   assert.deepEqual(await fs.readFile(completed.filename),exact);
   await panel.getByRole('button',{name:'Dismiss file status'}).click();
   await single.waitFor({state:'hidden'});
+  await sourceTab.goto(source+'/aged-media');
+  await sourceTab.bringToFront();
+  await panel.getByText('Expiring media fixture',{exact:true}).waitFor({timeout:12000});
+  await button('access-refused.mp4').click({timeout:12000});
+  await panel.getByText(/access-refused\.mp4: The site denied this download/).waitFor({timeout:12000});
+  const [refused]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/access-refused.mp4');
+  assert.equal(refused?.state,'interrupted');
+  assert.equal(refused.error,'SERVER_FORBIDDEN');
+  await button('gone-old.mp4').click({timeout:12000});
+  await panel.getByText(/gone-old\.mp4: The site could not deliver this file/).waitFor({timeout:12000});
+  const [gone]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/gone-old.mp4');
+  assert.equal(gone?.state,'interrupted');
+  assert.equal(gone.error,'SERVER_BAD_CONTENT');
+  const counts=[denied,missing,renewed];
+  assert.ok(denied>=1&&missing>=1);
+  assert.equal(renewed,0);
+  await sourceTab.goto(source+'/renewed-media');
+  await sourceTab.bringToFront();
+  await panel.getByText('renewed-original.mp4',{exact:true}).waitFor({timeout:12000});
+  assert.deepEqual([denied,missing,renewed],counts,'No hidden download retried either stale URL');
+  await button('renewed-original.mp4').click({timeout:12000});
+  await panel.getByText(/renewed-original\.mp4: Saved\./).waitFor({timeout:12000});
+  const [fresh]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/renewed-original.mp4');
+  assert.equal(fresh.state,'complete');
+  assert.deepEqual(await fs.readFile(fresh.filename),exact);
+  console.log('Direct download receipts: denied and unavailable URLs explain next steps; the explicit new source saved exact bytes.');
+  await sourceTab.goto(source+'/single');
+  await sourceTab.bringToFront();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
   await panel.evaluate(()=>chrome.storage.local.set({saveAs:true}));
   await panel.reload();
   await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
