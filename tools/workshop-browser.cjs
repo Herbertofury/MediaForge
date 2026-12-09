@@ -1516,11 +1516,17 @@ let emittedBackupFiles=0;
     await editorText.fill(compatSource.replace('GM_log','GM_setValue'));
     console.log('Workshop companion refusal: exact unsupported API and declaration labels without source URLs or requests.');
     const editDownload=editor.getByRole('button',{name:'Download edited copy',exact:true});
-    const denyEdit=await context.newCDPSession(page);
-    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'deny'});
+    const beforeRefusal=await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id));
+    await page.evaluate(()=>{
+      const api=chrome.downloads, original=api.download;
+      api.download=()=>{
+        api.download=original;
+        return Promise.reject(new Error('Fixture browser refused this draft download.'));
+      };
+    });
     await editDownload.click();
-    await editor.getByText(/^Script draft save not confirmed.*draft remains/).waitFor();
-    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:path.join(owner,'playwright-downloads'),eventsEnabled:true});
+    await editor.getByText(/^Script draft save not confirmed.*Fixture browser refused this draft download.*draft remains/).waitFor();
+    assert.deepEqual(await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id)),beforeRefusal);
     const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
     await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
     assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(compatSource.replace('GM_log','GM_setValue')));
