@@ -646,6 +646,40 @@ let emittedBackupFiles=0;
       assert.ok(await remote.locator('ol li').count()>0);
       console.log('Workshop live Greasy Fork catalog returned public listings for image viewer through its official API.');
     }
+
+    await page.getByText('Compare two local script files',{exact:true}).click();
+    const diff=page.locator('#source-diff');
+    const oldFile=diff.getByLabel('Current script file');
+    const newFile=diff.getByLabel('Proposed script file');
+    const compareSource=diff.getByRole('button',{name:'Compare local files',exact:true});
+    const cancelSource=diff.getByRole('button',{name:'Cancel source comparison',exact:true});
+    const rawFixture='<img src=https://never-load.invalid/none><script>window.workshopDiffExecuted=true</script>';
+    const input=(name,text)=>({name,mimeType:'text/javascript',buffer:Buffer.from(text)});
+    const header='// ==UserScript==\r\n// @name Diff fixture\r\n// ==/UserScript==\r\n';
+    await oldFile.setInputFiles(input('before.user.js',header+'const old=1;\nkeep\n'));
+    await newFile.setInputFiles(input('after.user.js',header+rawFixture+'\nkeep\n'));
+    assert.equal(await diff.locator('li').count(),0);
+    await compareSource.click();
+    await diff.getByText('1 added line, 1 removed line.',{exact:true}).waitFor();
+    assert.deepEqual(await diff.locator('pre').allTextContents(),['const old=1;',rawFixture]);
+    assert.equal(await diff.locator('img,script').count(),0);
+    assert.equal(await page.evaluate(()=>window.workshopDiffExecuted),undefined);
+    assert.deepEqual(attempts,[],'reading local files cannot connect to any website');
+    // A user cancellation on the same dispatched activation stack beats worker replies.
+    await diff.evaluate(root=>{
+      root.querySelector('#source-diff-form').requestSubmit();
+      root.querySelector('#source-diff-cancel').click();
+    });
+    await diff.getByText('Comparison canceled. No files were saved.',{exact:true}).waitFor();
+    assert.equal(await cancelSource.isVisible(),false);
+    assert.equal(await diff.locator('li').count(),0);
+    await compareSource.click();
+    await diff.getByText('1 added line, 1 removed line.',{exact:true}).waitFor();
+    await newFile.setInputFiles(input('same.user.js',header+'const old=1;\nkeep\n'));
+    assert.equal(await diff.locator('li').count(),0);
+    await compareSource.click();
+    await diff.getByText('No differences in the two UTF-8 files.',{exact:true}).waitFor();
+    console.log('Workshop source comparison: exact off-thread changed lines, literal code, cancel and retry, no script execution or network.');
 const historyRequests=[]; let madeNewRevision=false;
     const slug='24204-picviewer-ce';
     await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{

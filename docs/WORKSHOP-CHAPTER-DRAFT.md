@@ -43,3 +43,13 @@ followed the declared next link on the [official Python tutorial](https://docs.p
 only after separate review and confirmation. Set MFGX_NEXT_LIVE=1
 for this optional live check. Automatic infinite scrolling, running
 Pagetual's script, and custom site rules are not part of this route.
+
+## Read reviewed chapters offline
+
+Choose **Download offline reader** to save a self-contained HTML file in
+the draft's current order, or keep using the unchanged UTF-8 text download.
+The reader has keyboard-friendly contents and return links and uses the
+browser's light or dark preference. Only reviewed text, chapter titles and
+plain-text source hostnames are copied. Source markup is literal text;
+the reader has no scripts, remote links, images, embedded pages or network
+dependencies. This does not mirror a site or download unreviewed chapters.

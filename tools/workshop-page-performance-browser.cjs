@@ -7,6 +7,10 @@ const path = require('node:path');
 const {chromium} = require('playwright');
 
 const lanes = ['bare', 'media', 'workshop'];
+const operation=process.env.MFGX_WORKSHOP_BENCHMARK||'rules';
+assert.ok(['rules','source-diff'].includes(operation),'Use rules or source-diff.');
+const sourcePair=['current','proposed'].map(kind=>Buffer.from(
+  Array.from({length:980},(_,i)=>'// fixture '+kind+' '+i+' '+kind.repeat(8)).join(String.fromCharCode(10))+String.fromCharCode(10)));
 const rounds = 6; // two runs in each ordinal position, after one warm-up per lane
 const expected = ['feature.svg', 'linked.svg', 'poster.svg'];
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="512" height="288"/>';
@@ -35,9 +39,17 @@ async function measure(context, mode, origin) {
       });
       await workshop.route(/^https?:/, route => route.abort());
       await workshop.goto(new URL('/workshop.html', worker.url()).href);
-      await workshop.getByText('Review a Pagetual rule collection',{exact:true}).click();
-      await workshop.getByLabel('Rule collection JSON',{exact:true})
-        .setInputFiles({name:'loopback-rules.json', mimeType:'application/json', buffer:rules});
+      if(operation==='source-diff'){
+        await workshop.getByText('Compare two local script files',{exact:true}).click();
+        await workshop.getByLabel('Current script file',{exact:true})
+          .setInputFiles({name:'current.user.js',mimeType:'text/javascript',buffer:sourcePair[0]});
+        await workshop.getByLabel('Proposed script file',{exact:true})
+          .setInputFiles({name:'proposed.user.js',mimeType:'text/javascript',buffer:sourcePair[1]});
+      } else {
+        await workshop.getByText('Review a Pagetual rule collection',{exact:true}).click();
+        await workshop.getByLabel('Rule collection JSON',{exact:true})
+          .setInputFiles({name:'loopback-rules.json', mimeType:'application/json', buffer:rules});
+      }
     }
 
     const pagePath = origin + '/';
@@ -72,9 +84,15 @@ async function measure(context, mode, origin) {
     // focus off the page receiving real keyboard events.
     const review = workshop ? (async () => {
       const start = performance.now();
-      const button = workshop.getByRole('button',{name:'Review rules',exact:true});
+      const label=operation==='source-diff'?'Compare local files':'Review rules';
+      const button = workshop.getByRole('button',{name:label,exact:true});
       await button.evaluate(node => node.click());
-      await workshop.getByText(/Data shape only: 979 .* Declares script hooks: 1 .* Needs review: 0 .* Invalid shape: 0/).waitFor();
+      if(operation==='source-diff'){
+        await workshop.getByText('980 added lines, 980 removed lines. Showing the first 80 changed lines; 1880 more omitted.',{exact:true}).waitFor();
+        assert.equal(await workshop.locator('#source-diff-rows li').count(),80);
+      } else {
+        await workshop.getByText(/Data shape only: 979 .* Declares script hooks: 1 .* Needs review: 0 .* Invalid shape: 0/).waitFor();
+      }
       return performance.now()-start;
     })().finally(() => { reviewing = false; }) : Promise.resolve(null);
     const queuedDuring = {scan:0, review:0, both:0};
@@ -94,7 +112,7 @@ async function measure(context, mode, origin) {
     const page = await site.evaluate(() => window.finishFixture());
     assert.equal(await site.getByRole('textbox').inputValue(), 'a'.repeat(24));
     assert.equal(page.input.length, 24, 'need 24 actual Chromium key events');
-    assert.deepEqual(networkAttempts, [], 'local Workshop rule review must not reach a provider');
+    assert.deepEqual(networkAttempts, [], 'local Workshop work must not reach a provider');
     const files = scanResult ? [...new Set(scanResult.files)].sort() : null;
     if (files) assert.deepEqual(files, expected.map(file=>origin+'/'+file), 'exact fixture discovery');
     return {input:page.input, host, longTasks:page.longTasks, discoveryMs:scanResult?.ms ?? null, reviewMs, files, queuedDuring};
@@ -147,7 +165,7 @@ async function main() {
     }
     console.log(JSON.stringify({
       scope:'Loopback Chromium fixture; evidence only, not field INP, equivalent original-script comparison, or a hardware-independent latency threshold.',
-      platform:process.platform, rounds, inputPerLane:rounds*24, nativeDiscoverySet:exactMediaSet.map(url=>new URL(url).pathname),
+      platform:process.platform, operation, rounds, inputPerLane:rounds*24, nativeDiscoverySet:exactMediaSet.map(url=>new URL(url).pathname),
       measurements:Object.fromEntries(lanes.map(mode=>{
         const runs=samples[mode];
         const timings = key => runs[0][key] === null ? null : summary(runs.map(run=>run[key]));
@@ -155,7 +173,7 @@ async function main() {
           keyStartDelayMs:summary(runs.flatMap(run=>run.input)),
           keyRoundTripMs:summary(runs.flatMap(run=>run.host)),
           pageLongTasksMs:runs.flatMap(run=>run.longTasks),
-          discoveryMs:timings('discoveryMs'),ruleReviewMs:timings('reviewMs'),
+          discoveryMs:timings('discoveryMs'),[operation==='source-diff'?'sourceDiffMs':'ruleReviewMs']:timings('reviewMs'),
           keysQueuedWhileOperationsPending:Object.fromEntries(['scan','review','both'].map(key=>
             [key,runs.reduce((count,run)=>count+run.queuedDuring[key],0)]))
         }];

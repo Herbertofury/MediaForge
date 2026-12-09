@@ -20,6 +20,30 @@ gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gate)
 
 
+
+class WorkshopPackageDependencyTests(unittest.TestCase):
+    def test_static_imports_reexports_and_literal_workers_must_be_packaged(self):
+        sources = {
+            'workshop.js': b"import { start } from './src/workshop/start.mjs';\n"
+                           b"new Worker(new URL('./src/workshop/worker.mjs', import.meta.url), {type: 'module'});",
+            'src/workshop/start.mjs': b"export { start } from './shared.mjs';",
+            'src/workshop/worker.mjs': b"import './shared.mjs';",
+            'src/workshop/shared.mjs': b"export const start=1;",
+        }
+        packager.ensure_workshop_links(sources.keys(), sources.__getitem__)
+        for target in ('src/workshop/start.mjs', 'src/workshop/worker.mjs', 'src/workshop/shared.mjs'):
+            with self.subTest(target=target), self.assertRaisesRegex(ValueError, 'missing or not an allowed local module'):
+                packager.ensure_workshop_links(sources.keys() - {target}, sources.__getitem__)
+
+    def test_unknown_or_remote_workshop_reference_is_never_packaged(self):
+        for reference in ('https://user.example/file.js', './sidepanel.js', '../outside.mjs'):
+            with self.subTest(reference=reference), self.assertRaisesRegex(ValueError, 'not an allowed local module'):
+                packager.ensure_workshop_links(
+                    ('workshop.js', 'sidepanel.js'),
+                    lambda name: f"import '{reference}';".encode() if name == 'workshop.js' else b'',
+                )
+
+
 class ReleaseGateTests(unittest.TestCase):
     def setUp(self):
         self.policy = json.loads((root / "docs/workshop-release-gate.json").read_text(encoding="utf-8"))
