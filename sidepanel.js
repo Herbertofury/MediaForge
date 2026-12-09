@@ -278,33 +278,37 @@ function passesFilters(rec, filters) {
   return true;
 }
 
+const numericSortKeys={
+  'size-desc':'sizeBytes','size-asc':'sizeBytes','pixels-desc':'_pixels',
+  'width-desc':'width','height-desc':'height'
+};
 function sortRecords(items) {
+  // render() passes its own filtered array. ES2019 sort preserves input
+  // order for ties, so no per-record wrapper or result array is needed.
   const mode=$('#sortSelect').value;
-  const withIndex=items.map((r,i)=>({r,i}));
-  const unknownLast=(a,b,va,vb,desc=false)=>{
-    if(!va&&!vb)return a.i-b.i; if(!va)return 1; if(!vb)return -1;
-    return desc ? vb-va : va-vb;
-  };
-  withIndex.sort((a,b)=>{
-    const A=a.r,B=b.r;
-    if(mode==='content-desc') return (Number(B._class?.score)||0)-(Number(A._class?.score)||0) || a.i-b.i;
-    if(mode==='size-desc') return unknownLast(a,b,Number(A.sizeBytes)||0,Number(B.sizeBytes)||0,true);
-    if(mode==='size-asc') return unknownLast(a,b,Number(A.sizeBytes)||0,Number(B.sizeBytes)||0,false);
-    if(mode==='pixels-desc') return unknownLast(a,b,A._pixels||0,B._pixels||0,true);
-    if(mode==='width-desc') return unknownLast(a,b,Number(A.width)||0,Number(B.width)||0,true);
-    if(mode==='height-desc') return unknownLast(a,b,Number(A.height)||0,Number(B.height)||0,true);
-    if(mode==='type') return String(A.type||'').localeCompare(String(B.type||'')) || a.i-b.i;
-    if(mode==='name') return NAME_COLLATOR.compare(A._file||'',B._file||'') || a.i-b.i;
-    if(mode==='url') return String(A.url||'').localeCompare(String(B.url||'')) || a.i-b.i;
-    if(quickMode==='smart') {
-      const ap=Number(A.contentPriority)||0,bp=Number(B.contentPriority)||0;
+  if(mode==='content-desc')return items.sort((a,b)=>(Number(b._class?.score)||0)-(Number(a._class?.score)||0));
+  const field=Object.hasOwn(numericSortKeys,mode)?numericSortKeys[mode]:null;
+  if(field){
+    const direction=mode==='size-asc'?1:-1;
+    return items.sort((a,b)=>{
+      const first=Number(a[field])||0,second=Number(b[field])||0;
+      if(!first)return second?1:0;
+      if(!second)return -1;
+      return direction*(first-second);
+    });
+  }
+  if(mode==='type'||mode==='url')return items.sort((a,b)=>String(a[mode]||'').localeCompare(String(b[mode]||'')));
+  if(mode==='name')return items.sort((a,b)=>NAME_COLLATOR.compare(a._file||'',b._file||''));
+  const smart=quickMode==='smart';
+  return items.sort((a,b)=>{
+    if(smart){
+      const ap=Number(a.contentPriority)||0,bp=Number(b.contentPriority)||0;
       if(ap!==bp)return bp-ap;
-      const ad=Number(A.viewportDistance)||0,bd=Number(B.viewportDistance)||0;
+      const ad=Number(a.viewportDistance)||0,bd=Number(b.viewportDistance)||0;
       if(ad!==bd)return ad-bd;
     }
-    return (Number(A.globalPosition ?? A.position)||0)-(Number(B.globalPosition ?? B.position)||0) || a.i-b.i;
+    return (Number(a.globalPosition ?? a.position)||0)-(Number(b.globalPosition ?? b.position)||0);
   });
-  return withIndex.map(x=>x.r);
 }
 
 function currentSelection() {
