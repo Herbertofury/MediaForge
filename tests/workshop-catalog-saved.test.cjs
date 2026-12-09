@@ -80,3 +80,40 @@ test('Codeberg manual bookmarks reject account settings, raw files and encoded p
    assert.throws(()=>manualSavedListing('Unverified',url),/canonical listing/);
  }
 });
+
+test('local backup includes exact named links in order; restore skips duplicates without overwriting',async()=>{
+ const {buildSavedBackup,previewSavedBackup,restoreSavedBackup,manualSavedListing,setSaved,readSaved}=await core;
+ const source=memory(),target=memory();
+ const first=manualSavedListing('図書館','https://openuserjs.org/scripts/Example/Media_Helper');
+ const second=entry('github','https://github.com/x/reader','Second');
+ setSaved(source,second,true);setSaved(source,first,true);
+ const bytes=Buffer.from(buildSavedBackup(source));
+ const reviewed=previewSavedBackup(bytes);
+ assert.deepEqual(reviewed,[first,second]);
+ assert.deepEqual(readSaved(target),[]);
+ setSaved(target,{...second,name:'Local name'},true);
+ const result=restoreSavedBackup(target,reviewed);
+ assert.deepEqual(result,{rows:[{...second,name:'Local name'},first],added:1,skipped:1});
+ const before=target.writes;
+ assert.equal(restoreSavedBackup(target,reviewed).added,0);
+ assert.equal(target.writes,before);
+ assert.doesNotMatch(bytes.toString(),/permissions|sourceCode|metadata/);
+});
+
+test('ambiguous, foreign, oversized or over-capacity backups cannot partially restore',async()=>{
+ const {MAX_SAVED,SAVED_BACKUP_BYTES,previewSavedBackup,restoreSavedBackup,setSaved}=await core;
+ const row=n=>entry('greasyfork','https://greasyfork.org/en/scripts/'+n);
+ const encode=listings=>Buffer.from(JSON.stringify({format:'mediaforge-saved-listings',version:1,listings}));
+ for(const bytes of [
+   encode([row(1),row(1)]),encode([{...row(1),body:'not supported'}]),
+   encode([{...row(1),url:row(1).url+'?query=invalid'}]),
+   Buffer.from(encode([row(1)]).toString().replace('"version":1','"version":1,"version":1')),
+   Buffer.alloc(SAVED_BACKUP_BYTES+1),Buffer.from([255,255]),encode([]),
+ ])assert.throws(()=>previewSavedBackup(bytes));
+ const target=memory();
+ for(let i=1;i<MAX_SAVED;i++)setSaved(target,row(i),true);
+ const before=target.value;
+ assert.throws(()=>restoreSavedBackup(target,[row(MAX_SAVED),row(MAX_SAVED+1)]),/Nothing was added/);
+ assert.equal(target.value,before);
+ assert.equal(target.writes,MAX_SAVED-1);
+});

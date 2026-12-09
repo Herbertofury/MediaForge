@@ -1,8 +1,13 @@
 import {codebergOrigin,isCodebergRepositoryPath} from './codeberg-listing.mjs';
+import {parseStrictJSON} from './strict-json.mjs';
 
 // Workshop bookmarks store listing identities only, never script content.
 export const SAVED_KEY='mediaforge.workshop.saved-listings.v1';
 export const MAX_SAVED=48;
+export const SAVED_BACKUP_BYTES=150_000;
+const backupFormat='mediaforge-saved-listings';
+const exactKeys=(value,keys)=>value!==null&&typeof value==='object'&&!Array.isArray(value)&&
+  Object.keys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
 const providers={
   codeberg:{origin:codebergOrigin,accept:isCodebergRepositoryPath},
   greasyfork:{origin:'https://greasyfork.org',path:/^\/en\/scripts\/[1-9]\d{0,15}$/u},
@@ -63,4 +68,51 @@ export function setSaved(storage,record,save){
     storage.setItem(SAVED_KEY,JSON.stringify(rows));
   }
   return {rows,saved:Boolean(save),changed};
+}
+
+function verifiedBackupRows(rows){
+  if(!Array.isArray(rows)||!rows.length||rows.length>MAX_SAVED)
+    throw Error('A saved-listings backup must contain one to 48 listings.');
+  const seen=new Set();
+  return rows.map(row=>{
+    const keys=['source','name','url'];
+    if(row?.manual===true)keys.push('manual');
+    const listing=exactKeys(row,keys)&&allowed(row);
+    if(!listing||seen.has(listing.url))
+      throw Error('The backup contains an invalid or repeated listing. Nothing was added.');
+    seen.add(listing.url);
+    return listing;
+  });
+}
+
+export function buildSavedBackup(storage){
+  const listings=verifiedBackupRows(readSaved(storage));
+  const json=JSON.stringify({format:backupFormat,version:1,listings})+'\n';
+  if(new TextEncoder().encode(json).byteLength>SAVED_BACKUP_BYTES)
+    throw Error('The saved-listings backup is too large.');
+  return json;
+}
+
+export function previewSavedBackup(bytes){
+  if(!ArrayBuffer.isView(bytes)||!bytes.byteLength||bytes.byteLength>SAVED_BACKUP_BYTES)
+    throw Error('Choose a saved-listings backup under 150 KB.');
+  const backup=parseStrictJSON(bytes,{
+    invalid:'The saved-listings backup is not valid UTF-8 JSON.',
+    tooDeep:'The saved-listings backup has too many nested sections.',
+    duplicate:'The saved-listings backup contains duplicate JSON fields.',
+  });
+  if(!exactKeys(backup,['format','version','listings'])||backup.format!==backupFormat||backup.version!==1)
+    throw Error('This is not a supported saved-listings backup.');
+  return verifiedBackupRows(backup.listings);
+}
+
+export function restoreSavedBackup(storage,reviewed){
+  const incoming=verifiedBackupRows(reviewed);
+  const rows=readSaved(storage),existing=new Set(rows.map(row=>row.url));
+  const newRows=incoming.filter(row=>!existing.has(row.url));
+  if(rows.length+newRows.length>MAX_SAVED)
+    throw Error('This backup would exceed 48 saved listings. Nothing was added.');
+  const merged=[...rows,...newRows];
+  if(newRows.length)storage.setItem(SAVED_KEY,JSON.stringify(merged));
+  return {rows:merged,added:newRows.length,skipped:incoming.length-newRows.length};
 }

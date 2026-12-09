@@ -131,6 +131,14 @@ listings and is separate from the inactive script library and its backups.
 not the script source. Filtering is local to the current tab: it does not
 change your bookmarks, cancel a metadata check, or send any requests.
 
+**Back up or restore saved listings** saves all bookmarks, including those
+hidden by a filter, in a local JSON file. Treat it as private if your own
+labels are sensitive. It contains listing addresses, names and providers,
+not scripts, provider receipts, or permissions. Opening a backup previews
+its entries as text. **Add reviewed listings** keeps existing names and
+order, skips repeat URLs, and appends new entries in backup order. If the
+full import cannot fit, it adds nothing. No provider is contacted.
+
 ### Paste a listing link
 
 Use **Saved listings > Add a listing link** to bookmark a known page with
