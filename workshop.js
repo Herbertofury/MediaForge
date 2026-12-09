@@ -6,6 +6,7 @@ import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
 import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
+import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
 import { entries, findEntries } from './src/workshop/source-catalog.mjs';
@@ -128,7 +129,7 @@ try {
 
 for (const option of layouts) option.addEventListener('change', () => {
   setLayout(option.value);
-  try { localStorage.setItem(modeKey, option.value); } catch { /* layout still works */ }
+  storeButtonView();
 });
 const density=document.getElementById('catalog-compact');
 const densityKey='mediaforge.workshop.catalog-compact.v1';
@@ -140,10 +141,7 @@ function setDensity(compact){
 try {setDensity(localStorage.getItem(densityKey)==='1');}catch {setDensity(false);}
 density.addEventListener('change',()=>{
   setDensity(density.checked);
-  try {localStorage.setItem(densityKey,density.checked?'1':'0');}catch {}
-});
-window.addEventListener('storage',event=>{
-  if(event.key===densityKey||event.key===null)setDensity(event.newValue==='1');
+  storeButtonView();
 });
 search.addEventListener('input', renderCatalog);
 document.getElementById('reset-search').addEventListener('click', () => {
@@ -165,7 +163,83 @@ try { setCatalogShortcut(localStorage.getItem(shortcutStorageKey) !== 'off'); }
 catch { setCatalogShortcut(true); }
 shortcutOption.addEventListener('change', () => {
   setCatalogShortcut(shortcutOption.checked);
-  try { localStorage.setItem(shortcutStorageKey, shortcutOption.checked ? 'on' : 'off'); } catch { /* applies until reload */ }
+  storeButtonView();
+});
+function currentView(){
+  return {layout:catalog.dataset.layout,compact:density.checked,catalogShortcut:shortcutOption.checked};
+}
+function displayView(view){
+  setLayout(view.layout);setDensity(view.compact);setCatalogShortcut(view.catalogShortcut);
+}
+function storeButtonView(){
+  try {localStorage.setItem(VIEW_SETTINGS_KEY,JSON.stringify(currentView()));}catch { /* applies until reload */ }
+}
+const viewPanel=document.getElementById('view-profile');
+const viewInput=document.getElementById('view-profile-file');
+const applyView=document.getElementById('view-profile-apply');
+const saveView=document.getElementById('view-profile-save');
+const viewStatus=document.getElementById('view-profile-status');
+let reviewedView=null,viewReview=0,viewSaving=false;
+try {
+  const saved=localStorage.getItem(VIEW_SETTINGS_KEY);
+  if(saved!==null)displayView(viewSettings(JSON.parse(saved)));
+}catch {
+  viewStatus.textContent='Saved view settings could not be read. Choose a layout to replace them.';
+}
+window.addEventListener('storage',event=>{
+  if(event.key!==VIEW_SETTINGS_KEY||event.newValue===null)return;
+  try {displayView(viewSettings(JSON.parse(event.newValue)));}catch {}
+});
+function clearViewReview(){
+  viewReview++;reviewedView=null;applyView.hidden=true;
+}
+viewInput.addEventListener('change',async()=>{
+  clearViewReview();
+  viewStatus.textContent='';
+  const file=viewInput.files[0],revision=viewReview;
+  if(!file)return;
+  if(!file.size||file.size>MAX_VIEW_PROFILE_BYTES){
+    viewStatus.textContent='Choose a Workshop view profile no larger than 4 KiB.';
+    return;
+  }
+  try {
+    const view=readViewProfile(await file.arrayBuffer());
+    if(revision!==viewReview)return;
+    reviewedView=view;
+    viewStatus.textContent='Review: '+(view.layout==='list'?'List':'Gallery')+', '+(view.compact?'compact':'comfortable')+
+      ', shortcut '+(view.catalogShortcut?'on':'off')+'. Nothing has changed.';
+    applyView.hidden=false;
+  }catch(error){
+    if(revision===viewReview)viewStatus.textContent=String(error?.message||'Profile could not be read.').slice(0,160);
+  }
+});
+viewPanel.addEventListener('toggle',()=>{
+  if(!viewPanel.open){
+    clearViewReview();viewInput.value='';
+  }
+});
+applyView.addEventListener('click',()=>{
+  if(!reviewedView)return;
+  try {
+    localStorage.setItem(VIEW_SETTINGS_KEY,JSON.stringify(reviewedView));
+  }catch {
+    viewStatus.textContent='View settings could not be saved. Nothing changed; you can retry.';
+    return;
+  }
+  displayView(reviewedView);
+  clearViewReview();viewInput.value='';viewStatus.textContent='View settings applied. Scripts and permissions were not changed.';
+  viewInput.focus();
+});
+saveView.addEventListener('click',async()=>{
+  if(viewSaving)return;
+  viewSaving=true;saveView.disabled=true;
+  try {
+    await saveLocalBlob(new Blob([encodeViewProfile(currentView())],{type:'application/json'}),
+      'mediaforge-workshop-view.json','View settings');
+    viewStatus.textContent='View settings saved.';
+  }catch(error){
+    viewStatus.textContent=String(error?.message||'View settings could not be saved.').slice(0,160);
+  }finally {viewSaving=false;saveView.disabled=false;}
 });
 for (const link of document.querySelectorAll('nav [data-jump-panel]')) {
   link.addEventListener('click', event => {

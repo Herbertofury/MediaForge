@@ -14,6 +14,7 @@ async function main() {
   try {
     context = await chromium.launchPersistentContext(owner, {
       headless: true, viewport: {width: 1120, height: 840}, reducedMotion: 'reduce',
+      downloadsPath:path.join(owner,'playwright-downloads'),
       ...(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {channel: 'chromium'}),
       args: ['--disable-extensions-except='+extension, '--load-extension='+extension]
     });
@@ -71,6 +72,62 @@ async function main() {
     await page.keyboard.press('Space');
     assert.equal(await density.isChecked(),false);
     console.log('Workshop catalog density: true-black default, smaller cards at 320 px, all listings and keyboard access retained across reload.');
+
+    const prefs=page.locator('#view-profile');
+    const label=prefs.getByText('Portable view settings',{exact:true});
+    await label.click();
+    const viewInput=prefs.getByLabel('Review a saved view profile',{exact:true});
+    const sendProfile=record=>viewInput.setInputFiles({name:'prefs.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(record))});
+    const profile={format:'mediaforge-workshop-view',version:1,settings:{layout:'list',compact:true,catalogShortcut:false}};
+    const apply=prefs.getByRole('button',{name:'Apply view settings',exact:true});
+    await sendProfile({...profile,scripts:[]});
+    await prefs.getByText('Choose a Workshop view profile version 1.',{exact:true}).waitFor();
+    assert.equal(await apply.isVisible(),false);
+    await sendProfile(profile);
+    await prefs.getByText('Review: List, compact, shortcut off. Nothing has changed.',{exact:true}).waitFor();
+    assert.equal(await density.isChecked(),false);
+    assert.equal(await page.locator('.catalog').getAttribute('data-layout'),'gallery');
+    await page.evaluate(()=>{
+      const original=Storage.prototype.setItem;
+      globalThis.restoreWriteView=()=>{Storage.prototype.setItem=original;delete globalThis.restoreWriteView;};
+      Storage.prototype.setItem=function(key,value){
+        if(key==='mediaforge.workshop.view-profile.v1')throw new DOMException('Fixture storage refused','QuotaExceededError');
+        return original.call(this,key,value);
+      };
+    });
+    await apply.click();
+    await prefs.getByText('View settings could not be saved. Nothing changed; you can retry.',{exact:true}).waitFor();
+    assert.equal(await page.locator('.catalog').getAttribute('data-layout'),'gallery');
+    assert.equal(await density.isChecked(),false);
+    await page.evaluate(()=>globalThis.restoreWriteView());
+    await apply.click();
+    await prefs.getByText('View settings applied. Scripts and permissions were not changed.',{exact:true}).waitFor();
+    await page.reload();
+    await density.waitFor();
+    assert.equal(await page.locator('.catalog').getAttribute('data-layout'),'list');
+    assert.equal(await density.isChecked(),true);
+    assert.equal(await page.getByRole('checkbox',{name:'Enable / shortcut for catalog search',exact:true}).isChecked(),false);
+    await label.click();
+    const viewDownloadDir=path.join(owner,'playwright-downloads');
+    const beforeView=await page.evaluate(async()=> (await chrome.downloads.search({})).map(item=>item.id));
+    await prefs.getByRole('button',{name:'Save view settings',exact:true}).click();
+    await prefs.getByText('View settings saved.',{exact:true}).waitFor();
+    const views=await page.evaluate(async before=>(await chrome.downloads.search({state:'complete'}))
+      .filter(item=>!before.includes(item.id)).map(({filename,fileSize})=>({filename,fileSize})),beforeView);
+    assert.equal(views.length,1);
+    assert.ok(views[0].fileSize>0);
+    const viewFiles=(await fs.readdir(viewDownloadDir,{withFileTypes:true})).filter(entry=>entry.isFile());
+    assert.equal(viewFiles.length,1,'expected one file in the fixture-owned download folder');
+    const savedView=await fs.readFile(path.join(viewDownloadDir,viewFiles[0].name));
+    assert.equal(savedView.length,views[0].fileSize);
+    assert.deepEqual(JSON.parse(savedView.toString('utf8')),profile);
+    await sendProfile({...profile,settings:{layout:'gallery',compact:false,catalogShortcut:true}});
+    await prefs.getByText('Review: Gallery, comfortable, shortcut on. Nothing has changed.',{exact:true}).waitFor();
+    await apply.click();
+    await prefs.getByText('View settings applied. Scripts and permissions were not changed.',{exact:true}).waitFor();
+    await label.click();
+    console.log('Workshop view profiles: rejects foreign settings, reviews before applying, recovers failed storage, preserves all three preferences, and saves exact JSON.');
+
     const workshopNav=page.getByRole('navigation',{name:'Workshop',exact:true});
     for(const [label,id] of [['Library','local-library'],['Studio','source-editor'],['Performance','performance']]){
       const link=workshopNav.getByRole('link',{name:label,exact:true});
@@ -149,7 +206,7 @@ async function main() {
     assert.deepEqual(attempts, [], 'dependency review did not request any declared URL');
     console.log('Workshop dependency review: repeated and conflicting declarations are shown by source line without executing or fetching.');
 
-    assert.equal(await page.evaluate(() => localStorage.getItem('mediaforge.workshop.layout.v1')), 'list');
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('mediaforge.workshop.view-profile.v1')).layout), 'list');
     await page.reload();
     await page.getByRole('heading',{name:'Picviewer CE+',exact:true}).waitFor();
     assert.ok(await page.getByRole('radio',{name:'List',exact:true}).isChecked());

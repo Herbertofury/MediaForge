@@ -72,6 +72,17 @@
           <label class="shortcut-option"><input id="catalog-shortcut-enabled" type="checkbox" checked> Enable / shortcut for catalog search</label>
           <label class="shortcut-option"><input id="catalog-compact" type="checkbox"> Compact catalog</label>
         </div>
+        <details id="view-profile" class="view-profile">
+          <summary>Portable view settings</summary>
+          <p class="hint">Keep your catalog layout, spacing, and / shortcut. This does not include scripts, bookmarks, accounts, or permissions.</p>
+          <div class="inspect-actions">
+            <button type="button" id="view-profile-save" class="button button-quiet">Save view settings</button>
+          </div>
+          <label for="view-profile-file">Review a saved view profile</label>
+          <input type="file" id="view-profile-file" accept=".json,application/json">
+          <p id="view-profile-status" class="inspection-state" role="status"></p>
+          <button type="button" id="view-profile-apply" class="button button-primary" hidden>Apply view settings</button>
+        </details>
         <p id="result-count" class="result-count" role="status"></p>
         <div class="catalog" data-layout="gallery">
           <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>

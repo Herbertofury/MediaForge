@@ -86,3 +86,22 @@ movement and resize). It also pinpoints a new inline event handler defined
 inside repeated code. Findings are source hints, not measured overhead or
 proof that a callback runs; named and dynamic callbacks are not inferred.
 The checker never executes the draft or reports its request destinations.
+
+
+## Portable catalog view
+
+Open **Portable view settings** under Discover to save a lightweight JSON
+file covering catalog layout, compact spacing, and the search shortcut.
+A file preview lists those three settings before an explicit apply action.
+It never activates or imports scripts, bookmarks, accounts, or grants.
+Older local view preferences are read when there is no new profile record;
+an import replaces the three settings together or leaves the view unchanged
+if the browser cannot save them.
+
+
+The Windows Chromium candidate had no automated axe-core 4.14.1 violations
+among 27 applicable tagged WCAG 2.0/2.1 A/AA checks at both 320 and 1120 px,
+with the view profile and public catalog panes open. This isolated check
+complements the real keyboard, storage-failure, and file-save fixtures; it
+does not establish page-wide accessibility conformance or screen-reader
+coverage. The audit library is not distributed with MediaForge.
