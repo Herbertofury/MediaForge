@@ -29,3 +29,20 @@ as a paired copy. Ordinary standalone library save remains available.
 
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.
+
+## Portable inactive-library backup
+
+From **My inactive scripts**, open **Back up or restore inactive copies**.
+The version-1 JSON backup contains original bytes and SHA-256 for each copy,
+not manager settings, permissions, approvals, or installation state. Backups
+are unencrypted local files. Treat them as private if scripts contain private
+data. Fingerprints detect damage; they do not prove who wrote a script.
+
+A restore previews names and versions parsed from the actual file bytes. It
+requires a separate action, skips exact copies, and adds every new copy in one
+transaction or none if the library is full. Nothing runs on restore. This is
+not a cross-manager backup importer or a full browser settings restore.
+
+Windows packaged Chromium and Opera GX verified exact-byte recovery, no
+requests or script execution, rejection of damaged or approval-bearing
+backups, deduplication, and no partial restore when capacity is insufficient.
