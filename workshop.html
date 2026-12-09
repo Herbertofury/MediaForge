@@ -336,6 +336,12 @@
                  aria-describedby="backup-count-hint backup-count-status">
           <p id="backup-count-hint" class="hint">Enter the number of scripts you expected to export. This checks the total, not identities.</p>
           <p id="backup-count-status" class="hint" role="status"></p>
+          <fieldset id="backup-restore-preview" hidden>
+            <legend>Originals to restore</legend>
+            <label><input id="backup-restore-all" type="checkbox"> All verified originals</label>
+            <ul id="backup-restore-choices" class="local-library-rows"></ul>
+            <p id="backup-restore-choice-status" class="hint" role="status"></p>
+          </fieldset>
           <button type="button" class="button button-quiet" id="backup-cancel" hidden>Cancel backup review</button>
           <button type="submit" class="button button-primary" id="backup-restore" disabled>Restore inactive copies</button>
         </form>
