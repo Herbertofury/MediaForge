@@ -2109,7 +2109,7 @@ nextFind.addEventListener('click',async()=>{
   const selector=nextSelector.value.trim();
   const expectedExample=nextRuleExample;
   clearNextPage();nextFind.disabled=true;
-  nextStatus.textContent=selector?'Checking for one visible link matching your selector.':'Checking the declared next link on the source page.';
+  nextStatus.textContent=selector?'Checking whether the visible links share one destination.':'Checking the declared next link on the source page.';
   try {
     const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage',selector,
       ...(expectedExample?{expectedExample}:{})},{frameId:0});
@@ -2119,7 +2119,7 @@ nextFind.addEventListener('click',async()=>{
         'no-next':'This page has no declared next link.',
         'invalid-selector':'Use one simple link ID or class, like #next or a.chapter-next.',
         'selector-not-found':'No visible link matched this selector.',
-        'ambiguous-selector':'More than one visible link matches this selector. Nothing was opened.',
+        'ambiguous-selector':'Visible links match this selector but lead to different addresses. Nothing was opened.',
         'ambiguous':'This page declares more than one next destination. Nothing was opened.',
         'unsupported':'This next link is not an exact, same-site browser destination.',
         'same-page':'The declared next link stays on this page.',
