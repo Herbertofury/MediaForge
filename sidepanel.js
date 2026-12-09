@@ -62,15 +62,68 @@ function postTask(task, priority = 'background', delay = 0) {
   });
 }
 
+
+const MAX_THUMBNAIL_REQUESTS = 6;
+const nearbyThumbnails = new Set();
+const loadingThumbnails = new Map();
+let thumbnailDrainPending = false;
+
+function scheduleThumbnailDrain() {
+  if (thumbnailDrainPending || !nearbyThumbnails.size) return;
+  thumbnailDrainPending = true;
+  queueMicrotask(() => {
+    thumbnailDrainPending = false;
+    while (loadingThumbnails.size < MAX_THUMBNAIL_REQUESTS && nearbyThumbnails.size) {
+      const img = nearbyThumbnails.values().next().value;
+      nearbyThumbnails.delete(img);
+      if (!img.isConnected || !img.dataset.src || img.hasAttribute('src')) continue;
+      thumbObserver?.unobserve(img);
+      const finish = () => finishThumbnail(img, false);
+      const timeout = setTimeout(() => {
+        img.closest('.thumb')?.classList.add('noimg');
+        finishThumbnail(img, true);
+      }, 12000);
+      loadingThumbnails.set(img, {finish, timeout});
+      img.addEventListener('load', finish, {once:true});
+      img.addEventListener('error', finish, {once:true});
+      img.src = img.dataset.src;
+    }
+  });
+}
+
+function finishThumbnail(img, cancel) {
+  const active = loadingThumbnails.get(img);
+  if (!active) return;
+  loadingThumbnails.delete(img);
+  clearTimeout(active.timeout);
+  img.removeEventListener('load', active.finish);
+  img.removeEventListener('error', active.finish);
+  if (cancel) img.removeAttribute('src');
+  scheduleThumbnailDrain();
+}
+
+function retireThumbnails(card) {
+  const image=card.querySelector('img[data-src]');
+  if(!image)return;
+  thumbObserver?.unobserve(image);
+  nearbyThumbnails.delete(image);
+  finishThumbnail(image, true);
+}
+
 const thumbObserver = typeof IntersectionObserver === 'function' ? new IntersectionObserver((entries) => {
-  for (const entry of entries) {
-    if (!entry.isIntersecting) continue;
-    const img = entry.target;
-    const src = img.dataset.src;
-    if (src && !img.src) img.src = src;
-    thumbObserver.unobserve(img);
+  for (const {isIntersecting,target} of entries) {
+    if (isIntersecting && target.isConnected && !target.hasAttribute('src')) nearbyThumbnails.add(target);
+    else nearbyThumbnails.delete(target);
   }
+  scheduleThumbnailDrain();
 }, { root: null, rootMargin: '600px 0px' }) : null;
+
+window.addEventListener('pagehide', event => {
+  if (event.persisted) return;
+  thumbObserver?.disconnect();
+  nearbyThumbnails.clear();
+  for (const img of loadingThumbnails.keys()) finishThumbnail(img, true);
+});
 
 let loadMoreObserver = null;
 
@@ -437,8 +490,7 @@ function reconcileRenderedCards(count){
     cursor=node.nextElementSibling;
   }
   for(const outdated of mounted.values()){
-    const image=outdated.querySelector('img[data-src]');
-    if(image)thumbObserver?.unobserve(image);
+    retireThumbnails(outdated);
     outdated.remove();
   }
   renderCursor=limit;
