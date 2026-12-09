@@ -44,16 +44,19 @@ async function importViolentmonkeyBatch(page,dashboard,out,fixtures) {
     '    for item in json.load(sys.stdin): archive.writestr(item["title"] + ".user.js", item["source"].encode("utf-8"))',
   ].join('\n');
   execFileSync(python,['-B','-c',script,seed],{input:JSON.stringify(fixtures)});
+  await importViolentmonkeyZip(page,dashboard,seed,fixtures.length,fixtures[0].title,fixtures.at(-1).title);
+}
+async function importViolentmonkeyZip(page,dashboard,input,count,first,last) {
   const settings=new URL(dashboard);
   settings.hash='#settings';
   await page.goto(settings.href);
   const [picker]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),
     page.getByRole('button',{name:'Import from zip',exact:true}).click({timeout:8000})]);
-  await picker.setFiles(seed);
-  await page.getByText(fixtures.length+' item(s) are imported.',{exact:true}).waitFor({timeout:30000});
+  await picker.setFiles(input);
+  await page.getByText(count+' item(s) are imported.',{exact:true}).waitFor({timeout:60000});
   await page.goto(dashboard);
-  await page.getByText(fixtures[0].title,{exact:true}).waitFor({timeout:8000});
-  await page.getByText(fixtures.at(-1).title,{exact:true}).waitFor({timeout:8000});
+  await page.getByText(first,{exact:true}).waitFor({timeout:8000});
+  await page.getByText(last,{exact:true}).waitFor({timeout:8000});
 }
 async function addScriptCat(page,name,source) {
   await page.getByRole('heading',{name:'Installed Scripts',exact:true}).waitFor({timeout:8000});
@@ -72,6 +75,18 @@ async function replaceEditor(page,editor,source) {
   await editor.focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.insertText(source);
+}
+function sourceZipHashes(zip,{whole=false}={}){
+  const script=[
+    'import json, hashlib, re, sys, zipfile',
+    'with zipfile.ZipFile(sys.argv[1]) as z:',
+    '    rows=z.infolist()',
+    '    assert len(rows)<=512 and len({i.filename for i in rows})==len(rows)',
+    '    assert sum(i.file_size for i in rows)<=33*1024*1024 and all(i.file_size<=1024*1024 for i in rows)',
+    '    if sys.argv[2]=="whole": assert len(rows)==120 and all(re.fullmatch(r"script-Archive-fixture-\\d+-[0-9a-f]{64}\\.user\\.js",i.filename) for i in rows)',
+    '    print(json.dumps(sorted(hashlib.sha256(z.read(i)).hexdigest() for i in rows if i.filename.endswith(".user.js"))))',
+  ].join('\n');
+  return JSON.parse(execFileSync(python,['-B','-c',script,zip,whole?'whole':'originals'],{timeout:20000}));
 }
 async function exportViolentmonkey(page,dashboard) {
   const settings=new URL(dashboard);
@@ -93,10 +108,11 @@ async function main() {
   const [name='violentmonkey', scenario,...extra]=process.argv.slice(2);
   assert.ok(Object.hasOwn(managers,name),'Choose violentmonkey or scriptcat');
   const sameTitle=scenario==='--same-title'&&name==='scriptcat';
+  const sourceRoundTrip=scenario==='--source-zip'&&name==='violentmonkey'&&extra.length===1;
   const count=scenario==='--count'&&extra.length===1&&/^\d{1,3}$/.test(extra[0])?Number(extra[0]):2;
-  assert.ok((!extra.length&&(scenario===undefined||sameTitle))||
+  assert.ok(sourceRoundTrip||(!extra.length&&(scenario===undefined||sameTitle))||
     (scenario==='--count'&&extra.length===1&&count>=13&&count<=120),
-  'Choose --same-title (ScriptCat only), or --count 13..120 for a full-count review.');
+  'Choose --same-title (ScriptCat only), --count 13..120, or --source-zip SYNTHETIC_ZIP (Violentmonkey only).');
   const manager=managers[name];
   const {MFGX_MANAGER_ZIP, MFGX_TEMP_ROOT, MFGX_EXTENSION_DIR, CHROMIUM} = process.env;
   assert.ok(MFGX_MANAGER_ZIP && MFGX_TEMP_ROOT && MFGX_EXTENSION_DIR,
@@ -114,11 +130,27 @@ async function main() {
     download:{default_directory:out,prompt_for_download:false},
   }));
   const exported = path.join(out,'ui-export.zip');
+  let sourceZip;
+  const expected = [];
+  if(sourceRoundTrip){
+    const fixture=await fs.realpath(extra[0]);
+    const stat=await fs.stat(fixture);
+    assert.ok(stat.isFile()&&stat.size<32*1024*1024,'Expected the bounded synthetic Workshop source ZIP');
+    sourceZip=path.join(out,'validated-workshop-source.zip');
+    await fs.copyFile(fixture,sourceZip,require('node:fs').constants.COPYFILE_EXCL);
+    const hashes=sourceZipHashes(sourceZip,{whole:true});
+    const build=size=>Array.from({length:120},(_,i)=>{
+      const header='// ==UserScript==\r\n// @name Archive fixture '+i+'\r\n// ==/UserScript==\r\n// ';
+      return hash(header+String.fromCharCode(65+i%26).repeat(size-header.length));
+    }).sort();
+    const accepted=[build(40*1024),build(256*1024)].find(set=>set.every((value,i)=>value===hashes[i]));
+    assert.ok(accepted,'This test only imports the generated 120 comment-only synthetic files');
+    expected.push(...accepted);
+  }
   const context = await chromium.launchPersistentContext(profile,{
     headless:true,...(CHROMIUM?{executablePath:CHROMIUM}:{channel:'chromium'}),
     args:['--disable-extensions-except='+extension,'--load-extension='+extension],
   });
-  const expected = [];
   try {
     await context.route(/^https?:/,route=>route.abort());
     const relevant = worker=>worker.url().endsWith(manager.worker);
@@ -128,7 +160,7 @@ async function main() {
     let page = await context.newPage();
     await page.goto(dashboard);
     await manager.prepare(page);
-    const notes=count===2?['one \u2603','two \u00e9']:Array.from({length:count},(_,index)=>'official fixture '+index);
+    const notes=sourceRoundTrip?[]:count===2?['one \u2603','two \u00e9']:Array.from({length:count},(_,index)=>'official fixture '+index);
     const fixtures=notes.map((note,index)=>{
       const title=sameTitle?'MediaForge Same Title':'MediaForge Export Fixture '+(index+1);
       const namespace=sameTitle?'workshop-test-'+(index+1):'workshop-test';
@@ -138,7 +170,10 @@ async function main() {
       expected.push(hash(source));
       return {title,source};
     });
-    if(name==='violentmonkey'&&count>12)await importViolentmonkeyBatch(page,dashboard,out,fixtures);
+    if(sourceRoundTrip){
+      await page.getByRole('link',{name:/^Please enable "Allow User Scripts"/}).waitFor({timeout:8000});
+      await importViolentmonkeyZip(page,dashboard,sourceZip,120,'Archive fixture 0','Archive fixture 119');
+    }else if(name==='violentmonkey'&&count>12)await importViolentmonkeyBatch(page,dashboard,out,fixtures);
     else for(const [index,{title,source}] of fixtures.entries()){
       await manager.add(page,title,source);
       if(sameTitle&&index===1){
@@ -157,6 +192,15 @@ async function main() {
     assert.equal(await download.failure(),null);
   } finally {
     await context.close();
+  }
+  if(sourceRoundTrip){
+    assert.deepEqual(sourceZipHashes(exported),expected);
+    const owned=await fs.realpath(out);
+    assert.equal(path.dirname(owned),await fs.realpath(MFGX_TEMP_ROOT));
+    assert.match(path.basename(owned),/^violentmonkey-live-[a-z0-9]+$/iu);
+    await fs.rm(owned,{recursive:true,force:false,maxRetries:3});
+    console.log('Official Violentmonkey '+manager.version+' imported and re-exported all 120 Workshop originals byte for byte.');
+    return;
   }
   const converted=path.join(out,'converted.json');
   const inventory=path.join(out,'synthetic-originals.sha256');
