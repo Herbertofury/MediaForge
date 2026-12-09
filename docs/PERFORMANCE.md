@@ -318,3 +318,22 @@ failed save; **Clear timings** clears the displayed log, not existing
 downloaded reports. The JSON includes no source-page sample, site or file
 names, scripts, account data, timestamps, profile identity or hardware data.
 It is not browser-wide telemetry or a claim about third-party script speed.
+
+## Source comparison under concurrent page work
+
+A packaged Windows Chromium/Opera GX comparison used candidate
+8c1edfb1758cae78100a39e92d98ffb7e9f3ff56, six interleaved rounds per lane,
+and 144 trusted key events per lane. The lanes were no extension,
+extension media discovery, and concurrent discovery plus an off-thread
+980-line source comparison. Both extension lanes preserved the same
+three file identities; the comparison had the expected exact change
+counts. All 144 input events were dispatched while the two Workshop
+operations were pending and no page long task was observed.
+
+Key-start p95 across the three lanes was 1.4 / 0.8 / 0.4 ms in
+Chromium and 0.3 / 1.9 / 0.5 ms in Opera GX. The concurrent lane's
+source comparison median was 42.48 and 43.96 ms, respectively. The
+concurrent Opera GX discovery tail was slower on this small sample
+(90.4 ms versus 41.1 ms in the discovery-only lane), so these numbers
+are not a no-regression or website-speed claim. Reproduce with
+MFGX_WORKSHOP_BENCHMARK=source-diff and tools/workshop-page-performance-browser.cjs.
