@@ -990,6 +990,40 @@ let emittedBackupFiles=0;
     assert.ok(await timing.getByText(/elapsed/).count()>0);
     assert.ok(await timing.getByText('Compare declarations',{exact:true}).count()>0);
     assert.equal(await timing.getByText(/fixture|never-load|example\.invalid/).count(),0);
+    const saveTimings=page.getByRole('button',{name:'Save timings as JSON',exact:true});
+    await page.evaluate(()=>{
+      const previous=chrome.downloads.download;
+      window.restoreTimingSave=()=>{chrome.downloads.download=previous;delete window.restoreTimingSave;};
+      chrome.downloads.download=async()=>{throw Error('Timing report save denied. You can retry.');};
+    });
+    await saveTimings.click();
+    await page.getByText('Timing report save denied. You can retry.',{exact:true}).waitFor();
+    assert.ok(await timing.locator('li').count()>0);
+    await page.evaluate(()=>window.restoreTimingSave());
+    await saveTimings.focus();await page.keyboard.press('Enter');
+    await page.getByText('Timing report saved. It includes only Workshop operation measurements.',{exact:true}).waitFor();
+    const timingDir=path.join(owner,'playwright-downloads');
+    // Playwright may assign its own disk filename, so cross-check the completed
+    // browser-reported file by parsing only bounded JSON in the fixture folder.
+    const completedTiming=await page.evaluate(async()=> (await chrome.downloads.search({state:'complete'}))
+      .filter(row=>row.filename.replaceAll('\\','/').endsWith('/mediaforge-workshop-timings.json')));
+    assert.equal(completedTiming.length,1);
+    assert.ok(completedTiming[0].fileSize>0&&completedTiming[0].fileSize<4096);
+    const reportCandidates=[];
+    for(const file of await fs.readdir(timingDir,{withFileTypes:true})){
+      if(!file.isFile())continue;
+      const full=path.join(timingDir,file.name);
+      if((await fs.stat(full)).size!==completedTiming[0].fileSize)continue;
+      try {reportCandidates.push(JSON.parse(await fs.readFile(full,'utf8')));} catch {}
+    }
+    const [report]=reportCandidates.filter(value=>value?.format==='mediaforge-workshop-operation-timings');
+    assert.deepEqual(Object.keys(report),['format','version','scope','samples']);
+    assert.equal(report.scope,'this-tab-workshop-operations');
+    assert.equal(report.samples.length,await timing.locator('li').count());
+    assert.ok(report.samples.some(row=>row.kind==='rules'&&row.workerMs>=0));
+    assert.ok(report.samples.every(row=>Object.keys(row).join(',')==='kind,outcome,elapsedMs,workerMs'));
+    assert.doesNotMatch(JSON.stringify(report),/example\.invalid|never-load|fixture/);
+    console.log('Workshop timing receipt: real local JSON save, retry after denial, no URLs or scripts.');
     await page.getByRole('button',{name:'Clear timings',exact:true}).click();
     assert.equal(await timing.locator('li').count(),0);
     await page.getByText('No Workshop operations recorded in this tab.',{exact:true}).waitFor();
