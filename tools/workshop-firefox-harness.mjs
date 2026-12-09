@@ -16,7 +16,10 @@ async function verify() {
   const embedded=await new Promise(resolve=>chrome.runtime.sendMessage({type:'mfgx:download',
     record:{url:RECEIPT+'/original.png'}},resolve));
   if(embedded?.ok!==false || embedded?.error!=='Untrusted sender.')throw Error('Wrong document was not refused');
-  await load(link.href);
+  const sourceTab=Number(new URL(location.href).searchParams.get('sourceTab'));
+  const workshopUrl=new URL(link.href);
+  workshopUrl.searchParams.set('sourceTab',String(sourceTab));
+  await load(workshopUrl.href);
   const doc=frame.contentDocument;
   if(doc.querySelectorAll('.catalog .listing').length!==7) throw Error('Catalog missing');
   const status=doc.getElementById('preset-status');
@@ -87,7 +90,21 @@ async function verify() {
     new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
     JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
   await acceptText('Backup download requested.',()=>doc.getElementById('backup-download').click());
-  return {verified:true,settings:true,catalog:7,presetRows:3,inactiveBackup:phase==='update'?'retained':'restored'};
+  const start=RECEIPT+'/fixture-start', next=RECEIPT+'/fixture-next';
+  const statusNext=doc.getElementById('chapter-next-status');
+  const until=async (check)=>{
+    for(let i=0;i<80;i++){if(await check())return;await new Promise(r=>setTimeout(r,30));}
+    throw Error('Next link could not be verified: '+statusNext.textContent);
+  };
+  await until(async()=>(await browser.tabs.get(sourceTab)).status==='complete');
+  doc.getElementById('chapter-export').open=true;
+  doc.getElementById('chapter-navigation').open=true;
+  doc.getElementById('chapter-next-find').click();
+  await until(()=>doc.getElementById('chapter-next-destination').textContent===next);
+  if((await browser.tabs.get(sourceTab)).url!==start)throw Error('Preview navigated');
+  doc.getElementById('chapter-next-open').click();
+  await until(async()=>(await browser.tabs.get(sourceTab)).url===next);
+  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
