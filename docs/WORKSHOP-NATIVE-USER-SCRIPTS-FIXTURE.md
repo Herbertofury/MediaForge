@@ -17,13 +17,13 @@ harmless DOM marker in the isolated userscripts world, and checks permitted
 and out-of-scope pages. Unregistering the script and turning off the browser
 switch both stop fresh injection. A successful run qualifies the browser
 mechanism only. It does not qualify a MediaForge execution engine, storage,
-third-party scripts, GM APIs, or another browser.
+third-party scripts or a complete userscript API in any browser.
 
 The fixture now uses Workshop's small registration component, verifies that
 changed bytes cannot reuse a prior approval digest, and exercises a declared
 exclusion through the real browser. The component supports one exact HTTPS
-host (or the loopback fixture), a bounded UTF-8 source, explicit no-grant
-scripts, and the native isolated world. It refuses other matching semantics
+host (or the loopback fixture), a bounded UTF-8 source, explicit grants,
+and the native isolated world. It refuses other matching semantics
 and unsupported directives rather than approximating them. The trusted caller
 must collect separate explicit user consent and request the site grant.
 Neither that caller nor this component is included in a MediaForge installable
@@ -49,7 +49,19 @@ checks that the browser actually retained it. A replacement keeps the original
 slot's world. The loopback browser test registers two distinct scripts on the
 same page and verifies both the page and the second script cannot read the
 first script's global. This isolates JavaScript globals, not the shared DOM
-or main-thread CPU. No messaging or GM permission was added.
+or main-thread CPU. No extension messaging or site permission was added.
+
+The companion accepts either `@grant none` or the explicitly declared
+`GM_addStyle` (immediate style element) and `GM.addStyle` (Promise) at document
+end or idle. No other manager APIs are enabled. Styles use a standard style element in the approved browser userscript
+world. The companion never changes response headers, site policy, or
+the page world's permissions. Browsers can treat extension-added styles
+differently from the page's own styles.
+The compatibility target is the two spellings in the
+[Violentmonkey API reference](https://violentmonkey.github.io/api/gm/), not the
+manager's entire API. The companion rechecks the exact bundled helper and
+approved source in browser readback; an export contains the original only.
+Changes to declared APIs need a fresh approval rather than a version update.
 
 A legacy registration using a shared default world is not treated as a
 verified dedicated-world registration. Remove it explicitly in the developer
@@ -78,9 +90,9 @@ Use an exact HTTPS origin, without trailing slash, port or wildcard. The
 developer build targets Chromium 138+ with the browser's per-extension
 Allow User Scripts switch. Review a local file before you request the
 optional host grant. A grant alone does not register anything. Only
-explicit no-grant same-site declarations are accepted. The browser runs
-the approved script in its isolated userscripts world, without MediaForge
-messaging, remote dependencies, GM APIs, or fallback injection.
+the same-site declarations and explicit grants described above are accepted.
+The browser runs the approved script in its isolated userscripts world,
+without MediaForge messaging, remote dependencies, or fallback injection.
 
 Removing or pausing a registration doesn't undo changes already made to an
 open page. **Pause script** keeps one exact reviewed copy in this companion's

@@ -7,6 +7,18 @@ const descriptive = new Set([
   'match','exclude-match','grant','run-at','noframes',
 ]);
 const schedules = new Set(['document-start','document-end','document-idle']);
+const styleBridge=Object.freeze({
+  GM_addStyle:`var GM_addStyle = (css) => {
+  const style = document.createElement('style');
+  style.textContent = css;
+  return (document.head || document.documentElement).appendChild(style);
+};`,
+  'GM.addStyle':`var GM = Object.freeze({addStyle: async (css) => {
+  const style = document.createElement('style');
+  style.textContent = css;
+  return (document.head || document.documentElement).appendChild(style);
+}});`
+});
 
 function scope(origin) {
   const parsed = new URL(origin);
@@ -41,8 +53,12 @@ export async function reviewNativeScript(buffer, site) {
       Object.keys(rules.fields).some(key => !descriptive.has(key) && !/^(name|description):/.test(key))) {
     throw Error('This preview cannot honor one or more script declarations');
   }
-  if (rules.fields.grant?.length !== 1 || rules.fields.grant[0] !== 'none') {
-    throw Error('This preview requires an explicit @grant none');
+  const requestedGrants=rules.fields.grant??[];
+  const grants=[...new Set(requestedGrants)].sort();
+  const noApis=grants.length===1 && grants[0]==='none';
+  if(!grants.length||grants.length!==requestedGrants.length||
+     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)))) {
+    throw Error('Declare @grant none or only the supported GM_addStyle and GM.addStyle APIs');
   }
   const matches = patterns(rules.fields.match ?? [], origin);
   if (!matches.length) throw Error('Declare at least one exact-site @match');
@@ -50,14 +66,16 @@ export async function reviewNativeScript(buffer, site) {
   const requested = rules.fields['run-at'] ?? [];
   const timing = requested[0] ?? 'document-idle';
   if (requested.length > 1 || !schedules.has(timing)) throw Error('Unsupported startup timing');
+  if(!noApis&&timing==='document-start')throw Error('Style APIs require document-end or document-idle in this companion');
   const runAt = timing.replace('-', '_');
+  const helpers=noApis?[]:grants.map(grant=>({code:styleBridge[grant]}));
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map(n => n.toString(16).padStart(2,'0')).join('');
   return {
-    name:rules.fields.name[0], origin, digest,
+    name:rules.fields.name[0], origin, digest, grants,
     registration:{
       id:idPrefix + digest, world:'USER_SCRIPT', worldId:idPrefix + digest, allFrames:false, matches, excludeMatches, runAt,
-      js:[{code}],
+      js:[...helpers,{code}],
     }
   };
 }
@@ -116,11 +134,20 @@ function sameScope(a,b) {
 async function readSlot(api,id,origin) {
   const entries=await api.getScripts({ids:[id]});
   const current=Array.isArray(entries)&&entries.length===1?entries[0]:null;
-  if(current?.id!==id || current.js?.length!==1 || typeof current.js[0].code!=='string' || current.js[0].file!==undefined) {
+  if(current?.id!==id)throw Error('The existing registration could not be verified');
+  return inspectReviewedNativeRegistration(current,origin);
+}
+
+export async function inspectReviewedNativeRegistration(current,origin) {
+  const sources=current?.js;
+  if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(current?.id)||
+     !Array.isArray(sources)||sources.length<1||sources.length>3||
+     sources.some(source=>typeof source?.code!=='string'||source.code.length>MAX_NATIVE_SCRIPT_BYTES||source.file!==undefined))
     throw Error('The existing registration could not be verified');
-  }
-  const old=await reviewNativeScript(new TextEncoder().encode(current.js[0].code).buffer,origin);
-  if(!sameScope(current,old.registration) || current.worldId!==id)
+  const old=await reviewNativeScript(new TextEncoder().encode(sources.at(-1).code).buffer,origin);
+  if(!sameScope(current,old.registration)||current.worldId!==current.id||
+     sources.length!==old.registration.js.length||
+     sources.some((source,index)=>source.code!==old.registration.js[index].code))
     throw Error('The existing browser settings differ from the reviewed source or its execution world');
   return old;
 }
@@ -131,7 +158,8 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   if(next.digest!==expectedDigest) throw Error('The reviewed script bytes changed');
   const current=await readSlot(api,id,origin);
   if(current.digest!==expectedCurrentDigest) throw Error('The registered version changed before this review');
-  if(!sameScope(current.registration,next.registration)) throw Error('This update changes the approved scope or startup timing');
+  if(!sameScope(current.registration,next.registration)||current.grants.join(',')!==next.grants.join(','))
+    throw Error('This update changes the approved scope, startup timing or script APIs');
   if(!await permissions.contains({origins:[next.origin+'/*']})) throw Error('Site access has not been granted');
   if(next.digest===current.digest) return {id,digest:next.digest,changed:false};
   // Normal updates are atomic. After an uncertain result, keep only a
@@ -188,7 +216,7 @@ export async function readReviewedNativeOriginal({api,id,origin,expectedDigest})
   const site=scope(origin);
   const current=await readSlot(api,id,site);
   if(current.digest!==expectedDigest)throw Error('The registered version changed. Refresh its review before downloading.');
-  return {digest:current.digest,bytes:new TextEncoder().encode(current.registration.js[0].code)};
+  return {digest:current.digest,bytes:new TextEncoder().encode(current.registration.js.at(-1).code)};
 }
 
 // Caller must hold the companion lock. Read back first and last so withdrawing

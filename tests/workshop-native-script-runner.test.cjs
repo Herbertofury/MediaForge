@@ -201,3 +201,24 @@ test('registered-original read detects stale bytes, scope and unrelated IDs with
  current={...registration,allFrames:true};
  await assert.rejects(readReviewedNativeOriginal(args),/browser settings differ/);
 });
+
+
+test('stylesheet APIs are explicit and every injected source is inspected before original export', async()=>{
+ const {reviewNativeScript,readReviewedNativeOriginal}=await engine;
+ const styleBytes=(grants,extra='')=>new TextEncoder().encode(new TextDecoder().decode(bytes())
+   .replace('// @grant none',grants.map(grant=>'// @grant '+grant).join('\r\n')+extra)).buffer;
+ const input=styleBytes(['GM_addStyle','GM.addStyle']);
+ const plan=await reviewNativeScript(input,origin);
+ assert.deepEqual(plan.grants,['GM.addStyle','GM_addStyle']);
+ assert.equal(plan.registration.js.length,3);
+ assert.equal(plan.registration.js.at(-1).code,new TextDecoder().decode(input));
+ for(const entries of [['GM_addStyle','none'],['GM_addStyle','GM_xmlhttpRequest'],['constructor'],['GM_addStyle','GM_addStyle']])
+   await assert.rejects(reviewNativeScript(styleBytes(entries),origin),/supported|cannot honor/);
+ await assert.rejects(reviewNativeScript(styleBytes(['GM_addStyle'],'\r\n// @run-at document-start'),origin),/require document-end/);
+ const api={getScripts:async()=>[plan.registration]};
+ const args={api,id:plan.registration.id,origin,expectedDigest:plan.digest};
+ assert.deepEqual((await readReviewedNativeOriginal(args)).bytes,new Uint8Array(input));
+ const bad=[...plan.registration.js];
+ bad[0]={code:'/* Unexpected helper */'};
+ await assert.rejects(readReviewedNativeOriginal({...args,api:{getScripts:async()=>[{...plan.registration,js:bad}]}}),/differ/);
+});

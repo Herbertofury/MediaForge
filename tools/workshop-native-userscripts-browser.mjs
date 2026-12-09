@@ -33,7 +33,9 @@ const server=http.createServer((req,res)=>{
    'document.documentElement.dataset.parserProbe="passed";</script><body>'+
    (child?'':'<iframe src="/lifecycle?frame=1"></iframe>')+'<p id="parser-tail">Ready</p>':
    '<!doctype html><title>Local fixture</title>';
- res.writeHead(200,{'content-type':'text/html'}).end(lifecycle?'<!doctype html>'+html:html);
+ const headers={'content-type':'text/html'};
+ if(url.searchParams.has('block-style'))headers['content-security-policy']="style-src 'none'";
+ res.writeHead(200,headers).end(lifecycle?'<!doctype html>'+html:html);
 });
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 let context;
@@ -126,6 +128,66 @@ try{
  await inert.locator('#parser-tail').waitFor({state:'attached'});
  for(const [name] of lifecycleScripts)assert.equal(await inert.locator('html').getAttribute('data-'+name),null);
  console.log('Native Workshop lifecycle: document-start observes the first inline page event; document-end and document-idle see parsed DOM; matching iframe stays inactive.');
+
+ const styleSource=['// ==UserScript==','// @name Local style compatibility fixture',
+   '// @match http://127.0.0.1/lifecycle*','// @grant GM_addStyle','// @grant GM.addStyle','// @run-at document-end',
+   '// ==/UserScript==','"use strict";',
+   `(async () => {
+     const style=GM_addStyle('#parser-tail{color:rgb(11, 22, 33)}');
+     const modern = GM.addStyle('#parser-tail{font-weight:800}');
+     document.documentElement.dataset.stylesReady=String(style instanceof HTMLStyleElement &&
+       modern instanceof Promise && await modern instanceof HTMLStyleElement);
+   })();`,''].join('\r\n');
+ const stylePreview=await context.newPage();
+ await stylePreview.goto('chrome-extension://'+id+'/preview.html');
+ await stylePreview.getByLabel('Choose a local userscript',{exact:true}).setInputFiles({
+   name:'style.user.js',mimeType:'text/javascript',buffer:Buffer.from(styleSource)});
+ await stylePreview.getByText('GM.addStyle, GM_addStyle (page styles only)',{exact:true}).waitFor();
+ await inert.goto(lifecycleURL);
+ assert.equal(await inert.locator('html').getAttribute('data-styles-ready'),null,'grant preview is not activation');
+ await stylePreview.getByRole('button',{name:'Register reviewed script',exact:true}).click();
+ await stylePreview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
+ const [originalStyles]=await Promise.all([stylePreview.waitForEvent('download'),
+   stylePreview.getByRole('button',{name:'Download registered original',exact:true}).click()]);
+ assert.deepEqual(await fs.readFile(await originalStyles.path()),Buffer.from(styleSource),
+   'only original bytes, not helper code, round-trip');
+ const styleSlot=await control.evaluate(async source=>{
+   const {reviewNativeScript,replaceReviewedNativeScript}=await import('/runner.mjs');
+   const origin='http://127.0.0.1',api=chrome.userScripts,permissions=chrome.permissions;
+   const plan=await reviewNativeScript(new TextEncoder().encode(source).buffer,origin);
+   const {id}=plan.registration;
+   const nextBytes=new TextEncoder().encode(source.replace('// @grant GM.addStyle\r\n','')).buffer;
+   const next=await reviewNativeScript(nextBytes,origin);
+   let rejected=false;
+   try{await replaceReviewedNativeScript({api,permissions,id,origin,bytes:nextBytes,
+     expectedCurrentDigest:plan.digest,expectedDigest:next.digest});}
+   catch(error){rejected=error.message.includes('changes the approved scope');}
+   return {id,rejected};
+ },styleSource);
+ assert.equal(styleSlot.rejected,true,'grant changes cannot reuse approved slot update');
+ await stylePreview.close();
+ await inert.goto(lifecycleURL);
+ await inert.locator('html[data-styles-ready=true]').waitFor({state:'attached',timeout:3500});
+ const styleResult=await inert.locator('#parser-tail').evaluate(node=>[getComputedStyle(node).color,getComputedStyle(node).fontWeight,
+   typeof globalThis.GM_addStyle,typeof globalThis.GM]);
+ assert.deepEqual(styleResult,['rgb(11, 22, 33)','800','undefined','undefined'],'style APIs stay in the approved script world');
+ assert.equal(await frame.getAttribute('data-styles-ready'),null,'iframe is not styled');
+ const restricted=await inert.goto(lifecycleURL+'?block-style=1');
+ assert.equal(restricted.headers()['content-security-policy'],"style-src 'none'");
+ await inert.locator('html[data-styles-ready=true]').waitFor({state:'attached',timeout:3500});
+ const pageStyle=await inert.locator('#parser-tail').evaluate(node=>{
+   const style=document.createElement('style');
+   style.textContent='#parser-tail{background-color:rgb(55, 66, 77)!important}';
+   document.head.append(style);
+   return getComputedStyle(node).backgroundColor;
+ });
+ assert.notEqual(pageStyle,'rgb(55, 66, 77)','the normal page world still has its original style policy');
+ await inert.goto(target);
+ assert.equal(await inert.locator('html').getAttribute('data-styles-ready'),null,'different path is not styled');
+ await control.evaluate(id=>chrome.userScripts.unregister({ids:[id]}),styleSlot.id);
+ await inert.goto(lifecycleURL);
+ assert.equal(await inert.locator('html').getAttribute('data-styles-ready'),null,'removal stops styling on new loads');
+ console.log('Native Workshop style APIs: both GM spellings style the real page, remain unavailable to page JavaScript, leave page-world CSP enforcement unchanged, skip frames and other paths, and preserve exact original bytes.');
  await assert.rejects(register(code+'\n// changed after review'),/reviewed script bytes changed/);
  const scriptId=await register();
  await positive();

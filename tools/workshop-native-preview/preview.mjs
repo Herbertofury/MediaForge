@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,revokeReviewedSite,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,revokeReviewedSite,reviewNativeScript,inspectReviewedNativeRegistration,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 import {site as origin,target} from './companion-site.mjs';
@@ -28,7 +28,7 @@ function state() {
 function clearReview() {
   generation++;
   pending=null;
-  for(const id of ['name','matches','excludes','digest','prior-digest'])status(id,'');
+  for(const id of ['name','matches','excludes','grants','digest','prior-digest'])status(id,'');
   ui('receipt').hidden=true;
   state();
 }
@@ -37,6 +37,7 @@ function showReview(plan,bytes,prior,pausedRecord=null) {
   status('name',plan.name);
   status('matches',plan.registration.matches.join('\n'));
   status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
+  status('grants',plan.grants[0]==='none'?'None':plan.grants.join(', ')+' (page styles only)');
   status('digest',plan.digest);
   status('prior-digest',prior?.digest||'No registered version');
   ui('receipt').hidden=false;
@@ -69,16 +70,16 @@ async function refresh() {
     ready=true;
     const entries=scripts.filter(s=>typeof s.id==='string'&&s.id.startsWith(prefix));
     registered=entries.length;
-    if(entries.length===1 && typeof entries[0].js?.[0]?.code==='string') {
+    if(entries.length===1) {
       try {
-        const stored=await reviewNativeScript(new TextEncoder().encode(entries[0].js[0].code).buffer,origin);
+        const stored=await inspectReviewedNativeRegistration(entries[0],origin);
         active={id:entries[0].id,digest:stored.digest,name:stored.name};
       } catch { /* Existing opaque registrations can only be removed. */ }
     }
     for(const entry of entries) {
       const row=document.createElement('li');
       const scope=document.createElement('span');
-      scope.textContent=entry.matches.join(', ');
+      scope.textContent=Array.isArray(entry.matches)?entry.matches.join(', '):'Unverified scope';
       const remove=document.createElement('button');
       remove.className='secondary';
       remove.textContent='Remove registration';
@@ -128,7 +129,8 @@ async function refresh() {
       ui('registrations').append(row);
     }
     status('consent-status',!siteGranted?'No site access for '+origin+'. Review a file before asking the browser.':
-      registered?'A reviewed script is registered for '+origin+'.':
+      active?'A reviewed script is registered for '+origin+'.':
+      registered?'Browser registration could not be verified. It can be removed, but not reused as reviewed.':
       paused?'The script is paused. Review your saved copy before resuming.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
