@@ -2,6 +2,7 @@
 import argparse
 import base64
 import hashlib
+from io import BytesIO
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -20,7 +21,30 @@ ADDON = 'mediaforge-workshop-fixture@example.invalid'
 IMAGE = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S0AAAAASUVORK5CYII=')
 
 
-def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None):
+def greasemonkey_fixture():
+    buffer = BytesIO()
+    expected = []
+    with ZipFile(buffer, 'w', ZIP_DEFLATED) as archive:
+        for number in (1, 2):
+            name = f'Firefox Greasemonkey {number}'
+            source = f'// ==UserScript==\r\n// @name {name}\r\n// @namespace example.invalid/fixture\r\n// ==/UserScript==\r\n// caf\u00e9\r\n'.encode()
+            archive.mkdir(name)
+            filename = name + '.user.js'
+            url = None
+            if number == 2:
+                filename = filename.replace(' ', '%20')
+                url = 'https://example.invalid/'+filename+'?version=2'
+                companion = name+'/dependency.user.js'
+                archive.writestr(companion, 'This is not an original.')
+                archive.writestr(name+'/.files.json', json.dumps({'https://example.invalid/dependency.user.js':companion}))
+            archive.writestr(name+'/'+filename, source)
+            archive.writestr(name+'/.gm.json', json.dumps({'downloadUrl':url,'enabled':False,'iconFilename':None}))
+            archive.writestr(name+'/.stored.json', 'not parsed')
+            expected.append({'sha256':hashlib.sha256(source).hexdigest(),'base64':base64.b64encode(source).decode('ascii')})
+    return {'archive':base64.b64encode(buffer.getvalue()).decode('ascii'),'expected':expected}
+
+
+def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None, manager_zip=None):
     if not re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Chromium\.zip', chromium_zip.name):
         raise ValueError('Expected the held, nonpublic Workshop Chromium test ZIP')
     with ZipFile(chromium_zip) as source:
@@ -61,7 +85,7 @@ browser.runtime.onInstalled.addListener(async event=>{
 '''.replace('RECEIPT',json.dumps(receipt)))
             out.writestr('firefox-smoke.html', '<!doctype html><html><body><script type="module" src="firefox-smoke-run.mjs"></script></body></html>')
             harness = Path(__file__).with_name('workshop-firefox-harness.mjs').read_text(encoding='utf-8')
-            out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\n'+harness)
+            out.writestr('firefox-smoke-run.mjs', 'const RECEIPT='+json.dumps(receipt)+';\nconst MANAGER_ZIP='+json.dumps(manager_zip)+';\n'+harness)
             download = Path(__file__).with_name('workshop-firefox-download-probe.mjs').read_text(encoding='utf-8')
             out.writestr('firefox-smoke-download.mjs','const RECEIPT='+json.dumps(receipt)+';\n'+download)
 
@@ -118,14 +142,15 @@ def qualify(args):
             self.end_headers()
 
     with HTTPServer(('127.0.0.1', 0), Receipt) as receipt_server:
-        temporary_xpi(args.chromium_zip, xpi, f'http://127.0.0.1:{receipt_server.server_port}'+token)
+        manager = greasemonkey_fixture() if args.verify_greasemonkey else None
+        temporary_xpi(args.chromium_zip, xpi, f'http://127.0.0.1:{receipt_server.server_port}'+token, manager_zip=manager)
         upgrade = None
         with ZipFile(xpi) as initial:
             version = json.loads(initial.read('manifest.json'))['version']
         if args.verify_upgrade:
             major,minor,patch=map(int,version.split('.'))
             upgrade=(args.output/'MediaForge-Workshop-Firefox-Upgrade-Test.xpi',f'{major}.{minor}.{patch+1}')
-            temporary_xpi(args.chromium_zip,upgrade[0],f'http://127.0.0.1:{receipt_server.server_port}'+token,upgrade[1])
+            temporary_xpi(args.chromium_zip,upgrade[0],f'http://127.0.0.1:{receipt_server.server_port}'+token,upgrade[1],manager_zip=manager)
         serving = Thread(target=receipt_server.serve_forever, daemon=True)
         serving.start()
         try:
@@ -178,7 +203,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     time.sleep(.1)
                 assert len(rows)==3,rows
                 assert {'verified':True,'settings':True,'catalog':7,'presetRows':3,
-                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,'offlineReader':True} in rows,rows
+                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,'offlineReader':True,'managerZip':args.verify_greasemonkey} in rows,rows
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
             install(xpi,initial_version,'install',None)
@@ -209,6 +234,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
             print('Firefox inactive backup: corrupt bytes refused; explicit restore preserved exact inactive originals.')
+            if args.verify_greasemonkey:
+                print('Firefox Greasemonkey 4 direct ZIP: two exact inactive originals, no companion import or preview writes.')
             print('Firefox direct download: one complete, byte-exact PNG per candidate; unusable input refused.')
             if upgrade:
                 print('Firefox inactive backup upgrade: exact draft retained and duplicate skipped.')
@@ -233,6 +260,7 @@ if __name__ == '__main__':
     for name in ('chromium_zip','output','geckodriver','firefox'):
         parser.add_argument(name,type=lambda value:Path(value).resolve())
     parser.add_argument('--verify-upgrade',action='store_true')
+    parser.add_argument('--verify-greasemonkey',action='store_true')
     args = parser.parse_args()
     args.output.mkdir()
     qualify(args)
