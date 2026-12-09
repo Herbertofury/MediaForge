@@ -1,6 +1,7 @@
 """Review a Violentmonkey ZIP, or convert manager originals into an inactive backup."""
 import argparse
 from base64 import b64decode, b64encode
+from collections import Counter
 from contextlib import contextmanager
 from hashlib import sha256
 import io
@@ -362,6 +363,23 @@ def inactive_backup(path, manager="violentmonkey", *, notices=None):
     version = 2 if len(copies) > VERSION_ONE_MAX_COPIES else 1
     return {"format": "mediaforge-inactive-library", "version": version, "files": copies}
 
+def expected_inventory(path):
+    """Read a bounded, filename-free manifest of exact original bytes."""
+    limit = WORKSHOP_MAX_COPIES * 66  # 64 ASCII hex bytes plus optional CRLF.
+    with path.open("rb") as file:
+        data = file.read(limit + 1)
+    if not data or len(data) > limit:
+        raise ValueError(f"Choose an inventory with 1 to {WORKSHOP_MAX_COPIES} SHA-256 fingerprints")
+    lines = data.replace(b"\r\n", b"\n").removesuffix(b"\n").split(b"\n")
+    if not 1 <= len(lines) <= WORKSHOP_MAX_COPIES or any(
+            not re.fullmatch(rb"[a-fA-F0-9]{64}", line) for line in lines):
+        raise ValueError("Inventory must contain one SHA-256 fingerprint per line, with no filenames")
+    hashes = Counter(line.decode("ascii").lower() for line in lines)
+    if len(hashes) != len(lines):
+        raise ValueError("Inventory contains duplicate fingerprints")
+    return hashes
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
@@ -370,26 +388,39 @@ def main():
                         help="write a new scripts-only Workshop backup with no settings or values")
     parser.add_argument("--expected-count", type=int, choices=range(1, WORKSHOP_MAX_COPIES + 1),
                         metavar=f"1..{WORKSHOP_MAX_COPIES}", help="require this many exported scripts before creating any output")
+    parser.add_argument("--expected-sha256", type=Path, metavar="INVENTORY",
+                        help="require exact original bytes from an independent one-SHA-256-per-line inventory")
     args = parser.parse_args()
     if args.expected_count is not None and args.inactive_backup is None:
         parser.error("--expected-count requires --inactive-backup")
+    if args.expected_sha256 is not None and args.inactive_backup is None:
+        parser.error("--expected-sha256 requires --inactive-backup")
     if args.manager != "violentmonkey" and not args.inactive_backup:
         parser.error("This manager is supported only with --inactive-backup")
     try:
         if args.inactive_backup:
+            inventory = expected_inventory(args.expected_sha256) if args.expected_sha256 is not None else None
             notices = []
             backup = inactive_backup(args.backup, args.manager, notices=notices)
             count = len(backup["files"])
             if args.expected_count is not None and count != args.expected_count:
                 raise ValueError(f"Expected {args.expected_count} scripts, found {count}. "
                                  "Check the source manager and export again. No output was written")
+            if inventory is not None:
+                found = Counter(row["sha256"] for row in backup["files"])
+                if inventory != found:
+                    missing, unexpected = (inventory - found).total(), (found - inventory).total()
+                    raise ValueError(f"Originals do not match the inventory: {missing} missing, "
+                                     f"{unexpected} unexpected. No output was written")
             output = json.dumps(backup, separators=(",", ":")).encode("ascii")
             with args.inactive_backup.open("xb") as target:
                 target.write(output)
             print(f"Wrote {count} inactive originals to {args.inactive_backup}.")
             for notice in notices:
                 print(notice)
-            if args.manager == "scriptcat" and args.expected_count is None:
+            if inventory is not None:
+                print(f"Verified all {count} SHA-256 fingerprints against the supplied inventory.")
+            if args.manager == "scriptcat" and args.expected_count is None and inventory is None:
                 print("Compare the count with ScriptCat before migrating: some exports omit same-name scripts.")
         else:
             print(json.dumps(dry_run(args.backup), ensure_ascii=True, indent=2))

@@ -159,8 +159,10 @@ async function main() {
     await context.close();
   }
   const converted=path.join(out,'converted.json');
+  const inventory=path.join(out,'synthetic-originals.sha256');
+  await fs.writeFile(inventory,expected.join('\n')+'\n',{flag:'wx'});
   const converter=['-B',path.join(__dirname,'workshop_vm_backup.py'),exported,'--manager',name,
-    '--expected-count',String(expected.length),'--inactive-backup',converted];
+    '--expected-count',String(expected.length),'--expected-sha256',inventory,'--inactive-backup',converted];
   if(sameTitle){
     assert.throws(()=>execFileSync(python,converter,{cwd:root,encoding:'utf8'}),error=>{
       assert.equal(error.status,2);

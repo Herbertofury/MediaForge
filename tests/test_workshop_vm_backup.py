@@ -110,6 +110,44 @@ class TestBackupDryRun(unittest.TestCase):
             self.assertEqual(source.read_bytes(), before)
             self.assertNotIn(b"fixture-secret", dest.read_bytes())
 
+    def test_inventory_rejects_same_count_changed_source_without_any_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = self.build(root)
+            before = source.read_bytes()
+            dest = root / "reviewed.json"
+            inventory = root / "independent.sha256"
+            good_a = hashlib.sha256(code("alpha")).hexdigest()
+            good_b = hashlib.sha256(code("beta")).hexdigest()
+            changed = hashlib.sha256(code("different")).hexdigest()
+            base = [sys.executable, "-B", str(Path(__file__).resolve().parents[1]
+                    / "tools/workshop_vm_backup.py"), str(source)]
+            command = base + ["--inactive-backup", str(dest), "--expected-count", "2",
+                              "--expected-sha256", str(inventory)]
+            for invalid, expected in (
+                (f"{good_a}\n{changed}\n", "1 missing, 1 unexpected"),
+                (f"{good_a}\n{good_a.upper()}\n", "duplicate fingerprints"),
+                (f"{good_a} private-name.user.js\n", "with no filenames"),
+                ((good_a + "\r\n") * 121, "1 to 120"),
+            ):
+                inventory.write_bytes(invalid.encode("ascii"))
+                refused = subprocess.run(command, capture_output=True, text=True, timeout=20)
+                self.assertEqual(refused.returncode, 2)
+                self.assertIn(expected, refused.stderr)
+                self.assertNotIn("private-name.user.js", refused.stderr)
+                self.assertFalse(dest.exists())
+            exact = f"{good_b.upper()}\r\n{good_a}\r\n".encode("ascii")
+            inventory.write_bytes(exact)
+            unbound = subprocess.run(base + ["--expected-sha256", str(inventory)],
+                                     capture_output=True, text=True, timeout=20)
+            self.assertEqual(unbound.returncode, 2)
+            self.assertIn("requires --inactive-backup", unbound.stderr)
+            accepted = subprocess.run(command, check=True, capture_output=True, text=True, timeout=20)
+            self.assertIn("Verified all 2 SHA-256", accepted.stdout)
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual(inventory.read_bytes(), exact)
+            self.assertEqual({r["sha256"] for r in json.loads(dest.read_bytes())["files"]}, {good_a, good_b})
+
     def test_scriptcat_migrates_two_originals_without_reading_private_companions(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scriptcat.zip"

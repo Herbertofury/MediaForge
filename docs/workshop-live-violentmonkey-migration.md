@@ -19,6 +19,10 @@ The December 9 Windows run used the official v2.50.0 manager ZIP above and a Wor
 
 To reproduce the missing-file case in ScriptCat 1.5.2, run `node tools/workshop-manager-live-export.cjs scriptcat --same-title`. Two distinct installed scripts share a title; the upstream ZIP contains only one. The check must refuse conversion and leave no output.
 
+## Refuse a backup with the right count but wrong bytes
+
+For any supported manager, add `--expected-sha256 ORIGINALS.sha256` to the converter command with `--inactive-backup NEW_JSON`. Put one 64-character SHA-256 fingerprint per line, without names, from known-good local originals **before** export. The file is read-only, accepts up to 120 fingerprints, and is order-independent. A same-count substitution reports how many are missing or unexpected, writes no output, and logs no fingerprints. A manifest derived from the backup itself cannot establish that the backup has the intended originals. This is optional and does not migrate settings, values, approvals or active registrations.
+
 ## Firefox package smoke
 
 To verify a synthetic archive in Firefox, run the disposable XPI harness with its Chromium WorkshopTest ZIP, a new output directory, geckodriver and Firefox binary, plus one or both **manager backup** arguments:
