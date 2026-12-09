@@ -78,6 +78,36 @@ class TestBackupDryRun(unittest.TestCase):
                 self.assertEqual(record["sha256"], hashlib.sha256(code(ns)).hexdigest())
             self.assertNotIn("fixture-secret", json.dumps(backup))
 
+    def test_scriptcat_migrates_two_originals_without_reading_private_companions(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scriptcat.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("scriptcat-config.json", b"private fixture, not parsed")
+                for title, ns in (("Example a", "alpha"), ("Example b", "beta")):
+                    archive.writestr(title + ".user.js", code(ns))
+                    archive.writestr(title + ".storage.json", b"fixture-secret")
+                    archive.writestr(title + ".options.json", b"private option, not parsed")
+                archive.writestr("Extra.user.sub.js", b"never migrated")
+            backup = inactive_backup(path, "scriptcat")
+            self.assertEqual([b64decode(row["base64"]) for row in backup["files"]],
+                             [code("alpha"), code("beta")])
+            self.assertNotIn("fixture-secret", json.dumps(backup))
+
+    def test_scriptcat_refuses_missing_companions_and_mixed_manager_markers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "scriptcat.zip"
+            with zipfile.ZipFile(path, "w") as archive:
+                archive.writestr("scriptcat-config.json", b"{}")
+                archive.writestr("Example.user.js", code("alpha"))
+                archive.writestr("Example.options.json", b"{}")
+            with self.assertRaisesRegex(ValueError, "matching options and storage"):
+                inactive_backup(path, "scriptcat")
+            with zipfile.ZipFile(path, "a") as archive:
+                archive.writestr("Example.storage.json", b"{}")
+                archive.writestr("violentmonkey", b"{}")
+            with self.assertRaisesRegex(ValueError, "unambiguous ScriptCat"):
+                inactive_backup(path, "scriptcat")
+
     def test_ambiguous_and_oversized_archives_are_refused(self):
         cases = [
             ({"extra": ("../outside.txt", b"not read")}, "regular root"),

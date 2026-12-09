@@ -185,8 +185,10 @@ async function main() {
     await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
-    if(process.env.MFGX_VM_CONVERTED_BACKUP) {
-      const imported=JSON.parse(await fs.readFile(process.env.MFGX_VM_CONVERTED_BACKUP,'utf8'));
+    for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
+      ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP]]) {
+      if(!backupPath) continue;
+      const imported=JSON.parse(await fs.readFile(backupPath,'utf8'));
       assert.equal(imported.files.length,2);
       await uploadBackup(imported);
       await page.getByText('2 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
@@ -202,7 +204,7 @@ async function main() {
       }
       assert.equal(await libraryRows.count(),1);
       assert.equal(attempts.length,networkBeforeBackup);
-      console.log('Workshop restored converted Violentmonkey originals as exact inactive bytes.');
+      console.log('Workshop restored converted '+manager+' originals as exact inactive bytes.');
     }
     const otherTab = await context.newPage();
     await otherTab.goto(prefix+'/workshop.html');

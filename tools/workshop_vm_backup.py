@@ -1,6 +1,7 @@
-"""Review a Violentmonkey ZIP, or convert its original scripts into an inactive backup."""
+"""Review a Violentmonkey ZIP, or convert manager originals into an inactive backup."""
 import argparse
 from base64 import b64encode
+from contextlib import contextmanager
 from hashlib import sha256
 import io
 import json
@@ -65,7 +66,8 @@ def read_entry(archive, item):
     return data
 
 
-def inspect_backup(path):
+@contextmanager
+def reviewed_archive(path):
     with path.open("rb") as source:
         raw = source.read(ARCHIVE_LIMIT + 1)
     if not raw or len(raw) > ARCHIVE_LIMIT:
@@ -92,6 +94,23 @@ def inspect_backup(path):
             total += item.file_size
             if item.file_size > ENTRY_LIMIT or total > TOTAL_LIMIT:
                 raise ValueError("Backup exceeds the expanded dry-run budget")
+        yield raw, archive, index
+
+
+def review_headers(code):
+    headers = subprocess.run(
+        ["node", "--input-type=module", "-e", HEADER_HELPER], cwd=ROOT,
+        input=json.dumps([entry.decode("utf-8-sig") for entry in code]).encode("ascii"),
+        capture_output=True, check=True, timeout=12,
+    )
+    parsed = json.loads(headers.stdout)
+    if len(parsed) != len(code) or any(not item for item in parsed):
+        raise ValueError("A script header is missing or ambiguous")
+    return parsed
+
+
+def inspect_backup(path):
+    with reviewed_archive(path) as (raw, archive, index):
         marker = index.get("violentmonkey")
         if marker is None:
             raise ValueError("No Violentmonkey backup manifest")
@@ -106,14 +125,7 @@ def inspect_backup(path):
             raise ValueError("Script files do not match manifest records exactly")
         other_entries = len(index) - len(filenames) - 1
         code = [read_entry(archive, index[n]) for n in filenames]
-        headers = subprocess.run(
-            ["node", "--input-type=module", "-e", HEADER_HELPER], cwd=ROOT,
-            input=json.dumps([entry.decode("utf-8-sig") for entry in code]).encode("ascii"),
-            capture_output=True, check=True, timeout=12,
-        )
-        parsed = json.loads(headers.stdout)
-        if len(parsed) != len(filenames) or any(not item for item in parsed):
-            raise ValueError("A script header is missing or ambiguous")
+        parsed = review_headers(code)
         records = []
         seen_uri = set()
         for filename, code_bytes, (ns, name, version) in zip(filenames, code, parsed):
@@ -161,28 +173,58 @@ def dry_run(path):
     return inspect_backup(path)[0]
 
 
-def inactive_backup(path):
-    report, originals = inspect_backup(path)
-    if len(originals) > WORKSHOP_MAX_COPIES:
-        raise ValueError("The Workshop can hold up to 12 scripts; no partial backup was converted")
-    copies = [{"sha256": row["sourceSha256"],
-               "base64": b64encode(originals[row["filename"]]).decode("ascii")}
-              for row in report["scripts"]]
-    return {"format": "mediaforge-inactive-library", "version": 1, "files": copies}
+def scriptcat_originals(path):
+    with reviewed_archive(path) as (_, archive, index):
+        if "scriptcat-config.json" not in index or "violentmonkey" in index:
+            raise ValueError("Choose an unambiguous ScriptCat local backup with its config marker")
+        source_names = sorted(name for name in index if name.endswith(".user.js"))
+        if not 1 <= len(source_names) <= WORKSHOP_MAX_COPIES:
+            raise ValueError("Choose a ScriptCat backup with between 1 and 12 scripts")
+        for name in source_names:
+            prefix = name[:-8]
+            if not prefix or prefix + ".options.json" not in index or prefix + ".storage.json" not in index:
+                raise ValueError("A ScriptCat script does not have matching options and storage entries")
+        # The companion filenames identify the layout. Their contents, config,
+        # subscriptions, resources and stored values are never read.
+        originals = [read_entry(archive, index[name]) for name in source_names]
+        identities = [(namespace, name) for namespace, name, _ in review_headers(originals)]
+        if len(set(identities)) != len(identities):
+            raise ValueError("Duplicate script identity")
+        return originals
 
+
+def inactive_backup(path, manager="violentmonkey"):
+    if manager == "scriptcat":
+        code = scriptcat_originals(path)
+    elif manager == "violentmonkey":
+        report, originals = inspect_backup(path)
+        code = [originals[row["filename"]] for row in report["scripts"]]
+    else:
+        raise ValueError("Unknown manager backup format")
+    if len(code) > WORKSHOP_MAX_COPIES:
+        raise ValueError("The Workshop can hold up to 12 scripts; no partial backup was converted")
+    copies = [{"sha256": sha256(source).hexdigest(),
+               "base64": b64encode(source).decode("ascii")} for source in code]
+    return {"format": "mediaforge-inactive-library", "version": 1, "files": copies}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
+    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat"), default="violentmonkey")
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
     args = parser.parse_args()
+    if args.manager == "scriptcat" and not args.inactive_backup:
+        parser.error("ScriptCat support is limited to --inactive-backup")
     try:
         if args.inactive_backup:
-            output = json.dumps(inactive_backup(args.backup), separators=(",", ":")).encode("ascii")
+            backup = inactive_backup(args.backup, args.manager)
+            output = json.dumps(backup, separators=(",", ":")).encode("ascii")
             with args.inactive_backup.open("xb") as target:
                 target.write(output)
-            print(f"Wrote {args.inactive_backup}. No scripts were installed.")
+            print(f"Wrote {len(backup['files'])} inactive originals to {args.inactive_backup}.")
+            if args.manager == "scriptcat":
+                print("Compare the count with ScriptCat before migrating: some exports omit same-name scripts.")
         else:
             print(json.dumps(dry_run(args.backup), ensure_ascii=True, indent=2))
     except (OSError, ValueError, RecursionError, RuntimeError, zipfile.BadZipFile,

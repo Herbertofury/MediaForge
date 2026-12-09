@@ -50,3 +50,27 @@ the original archive for those settings. Neither file is encrypted.
 
 The scripts-only conversion and Chromium restore were verified using an
 actual Violentmonkey 2.50.0 ZIP exported with data in a disposable profile.
+
+## ScriptCat local backups
+
+```text
+python -B tools/workshop_vm_backup.py scriptcat-backup.zip --manager scriptcat --inactive-backup NEW-workshop-backup.json
+```
+
+Use **Tools → Local Backup → Export File** in ScriptCat. The converter
+recognizes the 1.5.2 local ZIP layout, requires the package marker and a
+matching options/storage pair for each script, and reads only script
+bodies. Restore the resulting JSON using the same Workshop flow. No
+ScriptCat settings, values, subscriptions, resources or permissions import.
+
+**Compare the script count before switching.** ScriptCat 1.5.2 names
+backup entries from the script display metadata without including the
+namespace. In the tested build, two differently namespaced scripts with
+the same declared name appeared in the installed list, but only one
+original appeared in the exported ZIP. Save any missing originals
+individually before migrating; no importer can recover bytes absent
+from the ZIP.
+
+Two distinctly named scripts exported through the official 1.5.2 local
+backup UI and restored in packaged Windows Chromium matched the exact
+source bytes from that ZIP. See the [pinned ScriptCat exporter](https://github.com/scriptscat/scriptcat/blob/v1.5.2/src/pkg/backup/export.ts).
