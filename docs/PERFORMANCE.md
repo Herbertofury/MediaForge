@@ -21,15 +21,20 @@ comparison, or proof of site/browser-wide responsiveness.
 ### Native versus original-manager runtime pilot
 
 Use the official [Violentmonkey 2.50.0 MV3 ZIP](https://github.com/violentmonkey/violentmonkey/releases/tag/v2.50.0)
-as `MFGX_MANAGER_ZIP`, a disposable artifact parent as `MFGX_TEMP_ROOT`,
-and optionally set `CHROMIUM` to the desired executable. Run
+as `MFGX_MANAGER_ZIP`, an exact unpacked test package as
+`MFGX_MEDIA_EXTENSION`, and a disposable artifact parent as `MFGX_TEMP_ROOT`.
+Optionally set `CHROMIUM` to the desired executable. Run
 `node tools/workshop-native-runtime-bench.cjs`.
 The harness checks the vendor ZIP digest, uses the browser's visible consent
 control in fresh profiles, and runs the same inert `@grant none` source in
 the manager and in the native development fixture. Both must mark the
 same 600 rows in order without changing their text or running outside the
-approved route. A bare profile has no script. Twelve measured runs per
-lane follow warm-up and rotate all orders twice.
+approved route. The bare and MediaForge-only profiles leave the same rows
+untouched. The MediaForge-only profile verifies the real backend is running,
+does not open Workshop, and records hashes of the tested runtime files.
+Twelve measured runs per lane follow a separately reported first visit
+after setup and use balanced interleaving. Navigation is the DOMContentLoaded
+timestamp; the initial visit is not a measurement of browser process startup.
 
 Windows pilot, milliseconds from navigation start to exact result:
 
@@ -44,6 +49,23 @@ make the DOM loop itself faster: measured median work was 0.9 ms native
 versus 0.5–0.6 ms in the manager. Input is measured only after the script
 finishes. This is not field INP, a statistical speed guarantee, proof for
 arbitrary userscripts or GM APIs, or a public-release gate pass.
+
+The four-lane Windows check additionally measured the packaged extension with
+Workshop unopened. The exact candidate runtime tree fingerprint was
+`51ecbdccf491df837187256859cd971601319e5096256677f9d4a8925fed1d68`
+(source `78568cec1475d9a354346dbb6e4799da83ea32c5`). Warm page
+DOMContentLoaded p50 / p95 in milliseconds:
+
+| Browser | Bare | Packaged MediaForge, no Workshop |
+| --- | ---: | ---: |
+| Playwright Chromium | 5.7 / 17.7 | 21.2 / 23.6 |
+| Opera GX 140.0.6074.73 | 25.2 / 27.5 | 20.2 / 28.4 |
+
+Both lanes preserved the same test page and keyboard input. The direction
+of the median difference varied by browser; these observations do not show
+no overhead or prove a general speedup. On both, the native fixture still
+reached the same scripted result earlier than the manager, without making
+its DOM work faster.
 
 ### On-demand source-tab sample
 
