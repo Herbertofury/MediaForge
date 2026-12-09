@@ -82,6 +82,12 @@ it restores just the missing bytes without changing the existing library
 entry or replacing any existing source. If the selected restore does not
 fit, neither new entries nor missing originals are written.
 
+Use **Check saved originals** in the backup panel for a read-only integrity
+check of the current library. A local worker checks stored sizes and SHA-256
+fingerprints and reports missing or mismatched originals by name and short
+fingerprint. It never contacts a site, rewrites the library or decides
+whether a script is safe to run.
+
 Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing
 backups, deduplication, and no partial restore when capacity is insufficient.

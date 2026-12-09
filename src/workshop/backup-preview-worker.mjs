@@ -1,8 +1,12 @@
-import {MAX_LIBRARY_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup,exportSourceArchive} from './local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup,exportSourceArchive,auditInactiveLibrary} from './local-library.mjs';
 
 self.addEventListener('message',async ({data:file})=>{
   const start=performance.now();
   try {
+    if(file?.kind==='audit'){
+      self.postMessage({ok:true,audit:await auditInactiveLibrary()});
+      return;
+    }
     if(file?.kind==='export-source') {
       const archive=await exportSourceArchive(file.selected);
       self.postMessage({ok:true,archive,elapsedMs:performance.now()-start});

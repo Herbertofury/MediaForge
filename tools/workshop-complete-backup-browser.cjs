@@ -105,7 +105,7 @@ const {chromium}=require('playwright');
     assert.deepEqual(await readSourceArchive('Download selected scripts ZIP'),[await choice.getAttribute('data-backup-copy')]);
     await page.getByRole('button',{name:'Clear backup selection',exact:true}).click();
     const missing=ids[0];
-    const removeFixtureBody=id=>page.evaluate(async id=>{
+    const changeFixtureBody=({id,base64=null})=>page.evaluate(async ({id,base64})=>{
       const db=await new Promise((resolve,reject)=>{
         const request=indexedDB.open('mediaforge-workshop-inactive-v1',1);
         request.onsuccess=()=>resolve(request.result);
@@ -117,19 +117,35 @@ const {chromium}=require('playwright');
           tx.oncomplete=()=>resolve();
           tx.onabort=()=>reject(tx.error);
           // Fixture-owned data only; leave the matching metadata row.
-          tx.objectStore('originals').delete(id);
+          const files=tx.objectStore('originals');
+          if(base64===null)files.delete(id);
+          else files.put(Uint8Array.from(atob(base64),c=>c.charCodeAt(0)).buffer,id);
         });
       }finally{db.close();}
-    },id);
+    },{id,base64});
     const stored=id=>page.evaluate(async id=>{
       const lib=await import('/src/workshop/local-library.mjs');
       const result=await lib.readLocalCopy(id);
       return result instanceof ArrayBuffer?Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',result)),b=>b.toString(16).padStart(2,'0')).join(''):null;
     },id);
-    await removeFixtureBody(missing);
+    await changeFixtureBody({id:missing});
     assert.equal(await stored(missing),null);
     const metadataBefore=await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()));
     assert.equal(metadataBefore.length,120);
+    const mismatched=exportRow.files[1];
+    const changed=Buffer.from(mismatched.base64,'base64');
+    changed[changed.length-1]^=1;
+    await changeFixtureBody({id:mismatched.sha256,base64:changed.toString('base64')});
+    const audit=page.getByRole('button',{name:'Check saved originals',exact:true});
+    await audit.click();
+    await page.getByText('118 of 120 originals matched their saved fingerprints. See the affected copies below. Nothing changed.',{exact:true}).waitFor();
+    const issueText=await page.locator('#library-audit-issues li').allTextContents();
+    assert.equal(issueText.length,2);
+    assert.ok(issueText.some(text=>text.includes(missing.slice(0,12))&&text.includes('Original file missing.')));
+    assert.ok(issueText.some(text=>text.includes(mismatched.sha256.slice(0,12))&&text.includes('Stored bytes do not match.')));
+    assert.equal(await stored(missing),null);
+    assert.equal(await stored(mismatched.sha256),digest(changed),'the audit never repairs or replaces data');
+    await changeFixtureBody({id:mismatched.sha256,base64:mismatched.base64});
     const extra=Buffer.from('// ==UserScript==\n// @name Capacity guard\n// ==/UserScript==\n');
     const impossible=Buffer.from(JSON.stringify({format:'mediaforge-inactive-library',version:1,files:[
       exportRow.files.find(entry=>entry.sha256===missing),{sha256:digest(extra),base64:extra.toString('base64')},
@@ -145,6 +161,10 @@ const {chromium}=require('playwright');
     await page.getByText('0 restored inactive; 119 already saved. 1 missing original recovered. No scripts were installed.',{exact:true}).waitFor();
     assert.equal(await stored(missing),missing);
     assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);
+    await audit.click();
+    await page.getByText('120 of 120 originals matched their saved fingerprints.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#library-audit-issues').isVisible(),false);
+    console.log('Workshop library integrity: missing and same-size modified originals identified off-thread; audit made no writes; restored library all matched.');
     console.log('Workshop full library recovery: capacity refusal made no writes; a verified backup recovered only the missing exact source and preserved all metadata.');
     if(process.env.MFGX_FULL_MANAGER==='1'){
       const {buildStoredZip}=require('../src/zip-core.js');
