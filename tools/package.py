@@ -77,7 +77,7 @@ def ensure_workshop_links(runtime, blob):
             for match in pattern.finditer(body):
                 specifier = match[2].decode('utf-8', errors='replace')
                 path = posixpath.normpath(posixpath.join(posixpath.dirname(source), specifier))
-                if (not specifier.startswith(('./', '../')) or not path.startswith('src/workshop/')
+                if (not specifier.startswith(('./', '../')) or not (path.startswith('src/workshop/') or path == 'vendor/acorn/acorn.mjs')
                         or not path.endswith(('.js', '.mjs')) or path not in available):
                     raise ValueError(f'Workshop package dependency in {source} is missing or not an allowed local module: {specifier}')
 
@@ -101,7 +101,15 @@ def package(out, revision, *, public=False):
     if workshop and b'id="rule-form"' in blob('workshop.html'):
         runtime += ('src/workshop/pagetual-rule-review.mjs', 'src/workshop/pagetual-review-worker.mjs')
     if workshop and b'id="source-editor"' in blob('workshop.html'):
-        runtime += ('src/workshop/source-editor.mjs',)
+        runtime += ('src/workshop/source-editor.mjs', 'src/workshop/source-syntax-worker.mjs',
+                    'vendor/acorn/acorn.mjs', 'vendor/acorn/LICENSE')
+
+        for item, expected in (
+            ('vendor/acorn/acorn.mjs','76254fc76529713b4dfd2532972d17a991ffd9aafeebb1f977445b5506b9fb0b'),
+            ('vendor/acorn/LICENSE','76a876cf886ff9be2a8b5e2e86514fed06223c8c9f0c1e9ee9606e93841e00b7'),
+        ):
+            if hashlib.sha256(blob(item)).hexdigest() != expected:
+                raise ValueError(f'Workshop syntax parser integrity mismatch: {item}')
     if workshop and b'id="source-diff-form"' in blob('workshop.html'):
         runtime += ('src/workshop/source-diff.mjs', 'src/workshop/source-diff-worker.mjs')
     if workshop and b'id="preset-preview"' in blob('workshop.html'):
