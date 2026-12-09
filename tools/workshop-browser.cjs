@@ -342,7 +342,8 @@ async function main() {
     }
     for(const [manager,archive,converted] of [
       ['ScriptCat',process.env.MFGX_SC_DIRECT_BACKUP,process.env.MFGX_SC_CONVERTED_BACKUP],
-      ['Violentmonkey',process.env.MFGX_VM_DIRECT_BACKUP,process.env.MFGX_VM_CONVERTED_BACKUP]
+      ['Violentmonkey',process.env.MFGX_VM_DIRECT_BACKUP,process.env.MFGX_VM_CONVERTED_BACKUP],
+      ['Greasemonkey 4',process.env.MFGX_GM_DIRECT_BACKUP,process.env.MFGX_GM_CONVERTED_BACKUP]
     ]){
       if(!archive)continue;
       const source=await fs.readFile(archive);

@@ -3,7 +3,7 @@ import '../zip-core.js';
 const ZIP_LIMIT=4*1024*1024, ENTRY_LIMIT=256*1024, TOTAL_LIMIT=6*1024*1024;
 const MAX_ENTRIES=48;
 const refuse=()=>Error('Unsupported ZIP layout. Use the local backup converter for this archive.');
-function parseRootEntries(buffer){
+function parseZipEntries(buffer){
   if(!(buffer instanceof ArrayBuffer)||buffer.byteLength<22||buffer.byteLength>ZIP_LIMIT)
     throw Error('Choose a script backup ZIP of at most 4 MiB.');
   const bytes=new Uint8Array(buffer),view=new DataView(buffer);
@@ -19,29 +19,33 @@ function parseRootEntries(buffer){
   if(count<2||count>MAX_ENTRIES||u16(end+8)!==count||central+centralSize!==end)throw refuse();
 
   let offset=central,total=0;
-  const entries=new Map(),folded=new Set(),ranges=[];
+  const entries=new Map(),folders=new Set(),folded=new Set(),ranges=[];
   const decode=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
   for(let i=0;i<count;i++){
     if(offset+46>end||u32(offset)!==0x02014b50)throw refuse();
     const flag=u16(offset+8),method=u16(offset+10),checksum=u32(offset+16);
     const compressed=u32(offset+20),plain=u32(offset+24),nameLength=u16(offset+28);
-    const attr=u32(offset+38),kind=(attr>>>16)&0xf000;
+    const attr=u32(offset+38),kind=(attr>>>16)&0xf000,directory=!!(attr&0x10);
     const local=u32(offset+42),next=offset+46+nameLength+u16(offset+30)+u16(offset+32);
     if(!nameLength||nameLength>240||next>end||u16(offset+34)||(flag&~0x0800)||
        (method!==0&&method!==8)||(method===0&&compressed!==plain)||
-       (attr&0x10)||(kind!==0&&kind!==0x8000)||plain>ENTRY_LIMIT||
+       (directory?(kind!==0&&kind!==0x4000)||method!==0||plain!==0||checksum!==0:(kind!==0&&kind!==0x8000))||plain>ENTRY_LIMIT||
        (total+=plain)>TOTAL_LIMIT||local+30>central||u32(local)!==0x04034b50)throw refuse();
     const nameBytes=bytes.subarray(offset+46,offset+46+nameLength);
     if(!(flag&0x0800)&&nameBytes.some(b=>b>=0x80))throw refuse();
     const name=decode.decode(nameBytes),key=name.normalize('NFKC').toLowerCase();
-    if(key==='.'||key==='..'||folded.has(key)||/[/\\:\u0000-\u001f\u007f-\u009f\ufeff]/u.test(key))
-      throw refuse();
+    const segments=key.split('/');
+    if(directory){if(segments.length!==2||segments.pop()!=='')throw refuse();}
+    else if(segments.length>2)throw refuse();
+    if(folded.has(segments.join('/'))||segments.some(part=>!part||part==='.'||part==='..'||
+       /[/\\:\u0000-\u001f\u007f-\u009f\ufeff]/u.test(part)))throw refuse();
     const start=local+30+nameLength+u16(local+28),stop=start+compressed;
     if(u16(local+6)!==flag||u16(local+8)!==method||u32(local+14)!==checksum||
        u32(local+18)!==compressed||u32(local+22)!==plain||u16(local+26)!==nameLength||
        stop>central||!nameBytes.every((b,j)=>bytes[local+30+j]===b))throw refuse();
-    entries.set(name,{start,stop,plain,checksum,method});
-    ranges.push([local,stop]);folded.add(key);offset=next;
+    if(directory)folders.add(name.slice(0,-1));
+    else entries.set(name,{start,stop,plain,checksum,method});
+    ranges.push([local,stop]);folded.add(segments.join('/'));offset=next;
   }
   if(offset!==end)throw refuse();
   ranges.sort((a,b)=>a[0]-b[0]);
@@ -51,7 +55,7 @@ function parseRootEntries(buffer){
     expected=stop;
   }
   if(expected!==central)throw refuse();
-  return {bytes,entries};
+  return {bytes,entries,folders};
 }
 
 async function readOriginal(bytes,{start,stop,plain,checksum,method}){
@@ -89,10 +93,55 @@ async function readOriginal(bytes,{start,stop,plain,checksum,method}){
   return accepted.buffer;
 }
 
-export async function managerZipOriginals(buffer,maxCopies,parseManifest){
-  const {entries,bytes}=parseRootEntries(buffer);
+async function greasemonkeyZipOriginals(bytes,entries,dirs,maxCopies,parseManifest,inspectSource){
+  if(!dirs.size||dirs.size>maxCopies||[...entries].some(([name])=>!name.includes('/')||!dirs.has(name.split('/')[0])))
+    throw refuse();
+  const originals=[];
+  for(const folder of dirs){
+    const prefix=folder+'/';
+    const marker=entries.get(prefix+'.gm.json');
+    if(!marker||marker.plain>16384)throw Error('Missing or oversized Greasemonkey script details.');
+    const details=parseManifest(await readOriginal(bytes,marker));
+    if(!details||Array.isArray(details)||typeof details.enabled!=='boolean')
+      throw Error('Invalid Greasemonkey script details.');
+    const candidates=[...entries.keys()].filter(name=>name.startsWith(prefix)&&name.endsWith('.user.js'));
+    const linked=details.downloadUrl!==null;
+    let path;
+    if(linked){
+      if(typeof details.downloadUrl!=='string'||/[\u0000-\u0020\u007f]/u.test(details.downloadUrl))throw refuse();
+      const url=new URL(details.downloadUrl);
+      if(!['https:','http:'].includes(url.protocol)||url.username||url.password)throw refuse();
+      path=prefix+url.pathname.split('/').at(-1);
+      if(!candidates.includes(path))throw Error('Greasemonkey source file does not match its recorded URL.');
+    }else{
+      if(candidates.length!==1)throw Error('A local Greasemonkey primary script is ambiguous.');
+      [path]=candidates;
+    }
+    const map=entries.get(prefix+'.files.json');
+    if(map){
+      if(map.plain>16384)throw refuse();
+      const names=parseManifest(await readOriginal(bytes,map));
+      if(!names||typeof names!=='object'||Array.isArray(names)||
+         Object.values(names).some(name=>typeof name!=='string'||name===path))
+        throw Error('Greasemonkey resource map overlaps a primary file or is invalid.');
+    }
+    if(details.iconFilename===path)throw Error('Greasemonkey icon overlaps a primary file.');
+    const original=await readOriginal(bytes,entries.get(path));
+    if(!linked&&path!==prefix+inspectSource(original).name[0]+'.user.js')
+      throw Error('Local Greasemonkey filename does not match the declared script name.');
+    originals.push(original);
+  }
+  return {originals,source:'greasemonkey'};
+}
+
+export async function managerZipOriginals(buffer,maxCopies,parseManifest,inspectSource){
+  const {entries,bytes,folders}=parseZipEntries(buffer);
   const sc=entries.has('scriptcat-config.json'),vm=entries.has('violentmonkey');
-  if(sc===vm)throw Error('Choose a ScriptCat or Violentmonkey local backup ZIP. Other ZIPs need conversion.');
+  if(folders.size||[...entries.keys()].some(name=>name.includes('/'))){
+    if(sc||vm||!parseManifest||!inspectSource)throw refuse();
+    return greasemonkeyZipOriginals(bytes,entries,folders,maxCopies,parseManifest,inspectSource);
+  }
+  if(sc===vm)throw Error('Choose a ScriptCat or Violentmonkey local backup ZIP, or a Greasemonkey 4 export.');
   const names=[...entries.keys()].filter(name=>name.endsWith('.user.js')).sort();
   if(!names.length||names.length>maxCopies)throw Error('Choose a manager backup with 1 to '+maxCopies+' originals.');
   if(sc){

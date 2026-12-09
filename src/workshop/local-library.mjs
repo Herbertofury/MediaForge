@@ -244,7 +244,7 @@ export async function previewInactiveBackup(file) {
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
   if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
     const {managerZipOriginals}=await import('./manager-backup-zip.mjs');
-    const {originals,source}=await managerZipOriginals(bytes,MAX_BACKUP_COPIES,parseBackupJSON);
+    const {originals,source}=await managerZipOriginals(bytes,MAX_BACKUP_COPIES,parseBackupJSON,inspectLibrarySource);
     return reviewManagerOriginals(originals,source);
   }
   const data=parseBackupJSON(bytes);
