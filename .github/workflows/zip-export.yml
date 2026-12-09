@@ -56,15 +56,8 @@ jobs:
             python3 -B tools/workshop_release_gate.py --matrix
           fi
       - run: npm install --no-save --package-lock=false playwright@1.56.1
-      - name: Use the official Ubuntu archive on EC2 runners
-        run: |
-          # Route direct and mirror+file defaults to the signed Ubuntu archive.
-          for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
-            if test -f "$source"; then
-              sudo sed -Ei '/^(URIs:|deb )/s@(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?)([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\2@g' "$source"
-            fi
-          done
-      - run: npx playwright install --with-deps chromium
+      - name: Prepare and boot the pinned Chromium and FFmpeg fixtures
+        run: bash tools/prepare-ci-browser.sh
       - name: Verify Chromium native userscripts consent on a disposable fixture
         run: MFGX_TEMP_ROOT="$(mktemp -d)" node tools/workshop-native-userscripts-browser.mjs
       - run: node tools/zip-worker-browser.mjs
@@ -76,12 +69,6 @@ jobs:
           cd artifacts/release
           sha256sum -c *-SHA256.txt
           for archive in *.zip; do unzip -tqq "$archive"; done
-      - name: Prepare local FFmpeg fixture support
-        run: |
-          if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-            sudo apt-get update -q
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
       - name: Verify adaptive media and short loops from the packaged Chromium extension
         run: |
           runtime="$(mktemp -d)"
