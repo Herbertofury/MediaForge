@@ -76,6 +76,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/operation-timing.mjs',)
     if workshop and b'id="local-library-form"' in blob('workshop.html'):
         runtime += ('src/workshop/local-library.mjs',)
+    if workshop and b'id="backup-cancel"' in blob('workshop.html'):
+        runtime += ('src/workshop/backup-preview-worker.mjs',)
     suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
     prefix = f'MediaForge-GX-v{version}{suffix}'
     out.mkdir(parents=True, exist_ok=True)

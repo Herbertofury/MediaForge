@@ -1,6 +1,6 @@
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
-import {exportInactiveBackup, previewInactiveBackup, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {exportInactiveBackup, MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -90,7 +90,7 @@ const cards = new Map(entries.map(entry => {
   if (entry.extra) {
     extra.href = entry.extra;
     if (entry.extra.startsWith('#')) {
-      extra.textContent = entry.extra==='#selection-search' ? 'Search selected text' : 'Review a local rule collection';
+      extra.textContent = ({'#selection-search':'Search selected text','#chapter-export':'Save selected chapters','#rules':'Review a local rule collection'})[entry.extra];
       extra.addEventListener('click', () => { document.getElementById(entry.extra.slice(1)).open = true; });
     } else {
       extra.textContent = 'Original project documentation';
@@ -610,7 +610,7 @@ const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');
 const timingList=document.getElementById('operation-timing-rows');
 const timingState=document.getElementById('operation-timing-state');
-const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules'};
+const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup'};
 const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
 const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
 function renderTiming() {
@@ -619,7 +619,7 @@ function renderTiming() {
   timingList.replaceChildren(...entries.map(entry=>{
     const row=element('li','');
     row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
-    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+' in the rule worker'));
+    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='backup'?' in the backup worker':' in the rule worker')));
     return row;
   }));
   timingState.textContent=entries.length ? entries.length+' recorded in this tab.' : 'No Workshop operations recorded in this tab.';
@@ -764,10 +764,12 @@ const backupDownload=document.getElementById('backup-download');
 const backupInput=document.getElementById('backup-file');
 const backupRestore=document.getElementById('backup-restore');
 const backupStatus=document.getElementById('backup-status');
-let backupGeneration=0, backupPreview;
+const backupCancel=document.getElementById('backup-cancel');
+let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
 backupDownload.addEventListener('click',async()=>{
-  backupDownload.disabled=true;
+  const canRestore=!backupRestore.disabled;
+  backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
   try {
     const data=await exportInactiveBackup();
     const href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
@@ -778,33 +780,88 @@ backupDownload.addEventListener('click',async()=>{
     setTimeout(()=>URL.revokeObjectURL(href),1000);
     sayBackup('Backup download requested. No approvals or settings included.');
   } catch(error) {sayBackup(error.message);}
-  finally {backupDownload.disabled=false;}
+  finally {
+    backupDownload.disabled=backupInput.disabled=false;
+    backupRestore.disabled=!canRestore;
+  }
 });
-backupInput.addEventListener('change',async()=>{
-  const turn=++backupGeneration;
+function cancelBackupReview(clearFile=false) {
+  if(!backupJob)return;
+  const job=backupJob;
+  backupJob=null;
+  job.worker.terminate();
+  job.complete('canceled');
+  backupCancel.hidden=true;
+  backupDownload.disabled=false;
+  if(clearFile)backupInput.value='';
+}
+backupCancel.addEventListener('click',()=>{
+  cancelBackupReview(true);
+  sayBackup('Backup review canceled. No copies were restored.');
+  backupInput.focus();
+});
+window.addEventListener('pagehide',()=>cancelBackupReview());
+backupInput.addEventListener('change',()=>{
+  cancelBackupReview();
   backupPreview=undefined;
   backupRestore.disabled=true;
   const file=backupInput.files[0];
-  if(!file) {sayBackup('');return;}
+  if(!file){sayBackup('');return;}
+  const complete=measured('backup');
+  if(!file.size || file.size>MAX_BACKUP_BYTES){
+    sayBackup('Choose a Workshop backup under 4.01 MiB.');
+    complete('refused');
+    return;
+  }
   sayBackup('Checking all file fingerprints locally.');
+  let worker;
   try {
-    const copies=await previewInactiveBackup(file);
-    if(turn!==backupGeneration)return;
+    worker=new Worker(new URL('./src/workshop/backup-preview-worker.mjs',import.meta.url),{type:'module'});
+  } catch {
+    sayBackup('Could not start local backup review. Choose the file again to retry.');
+    complete('refused');
+    backupInput.value='';
+    return;
+  }
+  const job=backupJob={worker,complete};
+  backupCancel.hidden=false;
+  backupDownload.disabled=true;
+  function finish(result) {
+    if(backupJob!==job)return;
+    const canceledFocus=document.activeElement===backupCancel;
+    backupJob=null;
+    worker.terminate();
+    backupCancel.hidden=true;
+    backupDownload.disabled=false;
+    if(result?.ok!==true || !Array.isArray(result.copies)){
+      sayBackup(result?.message || 'Could not review the local backup. Choose the file again to retry.');
+      complete('refused',result?.elapsedMs);
+      backupInput.value='';
+      if(canceledFocus)backupInput.focus();
+      return;
+    }
+    const copies=result.copies;
     backupPreview=copies;
     backupRestore.disabled=!copies.length;
     sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
     if(copies.length){
       const names=element('ul','');
-      for(const {entry} of copies) names.append(element('li',storedName(entry)+(entry.version ? ' · '+entry.version : '')));
+      for(const {entry} of copies)names.append(element('li',storedName(entry)+(entry.version ? ' · '+entry.version : '')));
       backupStatus.append(names);
     }
-  } catch(error) {if(turn===backupGeneration)sayBackup(error.message);}
+    complete('complete',result.elapsedMs);
+    if(canceledFocus)(copies.length ? backupRestore : backupInput).focus();
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage(file);} catch {finish(null);}
 });
 document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(!backupPreview?.length || backupRestore.disabled) return;
   const copies=backupPreview;
-  backupInput.disabled=backupRestore.disabled=true;
+  backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
   try {
     const result=await restoreInactiveBackup(copies);
     if(result.full){
@@ -820,7 +877,97 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
     sayBackup(error.message);
     backupRestore.disabled=false;
   } finally {
-    backupInput.disabled=false;
+    backupDownload.disabled=backupInput.disabled=false;
     backupStatus.focus();
   }
+});
+
+const chapterRead=document.getElementById('chapter-read');
+const chapterForm=document.getElementById('chapter-form');
+const chapterTitle=document.getElementById('chapter-title');
+const chapterText=document.getElementById('chapter-text');
+const chapterStatus=document.getElementById('chapter-status');
+const chapterRows=document.getElementById('chapter-rows');
+const chapterDownload=document.getElementById('chapter-download');
+const chapterDraft=[];
+const chapterLimit=12;
+let chapterPending=null;
+const cleanChapterTitle=value=>value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,160);
+function renderChapters() {
+  chapterRows.replaceChildren(...chapterDraft.map(({name,host},i)=>{
+    const line=element('li',''), label=element('strong',name), source=element('p','From '+host);
+    const actions=element('div','');
+    actions.className='inspect-actions';
+    for(const [action,delta] of [['Move up',-1],['Move down',1],['Remove',0]]) {
+      const button=element('button',action);
+      button.className='button button-quiet';
+      button.type='button';
+      button.disabled=delta!==0 && (i+delta<0 || i+delta>=chapterDraft.length);
+      button.setAttribute('aria-label',action+' chapter '+(i+1));
+      button.addEventListener('click',()=>{
+        if(delta===0)chapterDraft.splice(i,1);
+        else [chapterDraft[i],chapterDraft[i+delta]]=[chapterDraft[i+delta],chapterDraft[i]];
+        renderChapters();
+        chapterStatus.textContent=delta===0 ? 'Chapter removed from this draft.' : 'Moved to position '+(i+delta+1)+'.';
+        chapterStatus.focus();
+      });
+      actions.append(button);
+    }
+    line.append(label,source,actions);
+    return line;
+  }));
+  chapterDownload.disabled=chapterDraft.length===0;
+}
+chapterRead.hidden=selectionTab===null;
+if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
+chapterRead.addEventListener('click',async()=>{
+  if(selectionTab===null)return;
+  chapterPending=null;
+  chapterForm.hidden=true;
+  chapterText.value='';
+  chapterRead.disabled=true;
+  chapterStatus.textContent='Reading the selected text only.';
+  try {
+    const r=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedChapterSelection'},{frameId:0});
+    if(r?.ok!==true || typeof r.text!=='string' || !r.text.trim() || r.text.length>32768 ||
+       typeof r.title!=='string' || typeof r.hostname!=='string' || r.hostname.length>255) {
+      chapterStatus.textContent={
+        'editable':'Text in editors stays on the page.',
+        'empty':'Select some chapter text on the source tab first.',
+        'too-long':'This selection is too large. Select a smaller passage.',
+      }[r?.reason] || 'The source tab is unavailable.';
+      return;
+    }
+    chapterPending={text:r.text,host:r.hostname};
+    chapterTitle.value=cleanChapterTitle(r.title);
+    chapterText.value=r.text;
+    chapterForm.hidden=false;
+    chapterStatus.textContent='Review the selected text from '+r.hostname+'. Nothing saved or sent.';
+    chapterTitle.focus();
+  } catch {chapterStatus.textContent='The source tab is unavailable.';}
+  finally {chapterRead.disabled=false;}
+});
+chapterForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!chapterPending)return;
+  if(chapterDraft.length>=chapterLimit){chapterStatus.textContent='Keep up to 12 chapters per draft. Remove one to continue.';return;}
+  if(chapterDraft.some(chapter=>chapter.host===chapterPending.host && chapter.text===chapterPending.text)){
+    chapterStatus.textContent='This exact passage is already in the draft.';return;
+  }
+  chapterDraft.push({...chapterPending,name:cleanChapterTitle(chapterTitle.value)||'Untitled chapter'});
+  chapterPending=null;
+  chapterForm.hidden=true;
+  chapterText.value='';
+  renderChapters();
+  chapterStatus.textContent='Added to this tab’s draft. Nothing downloaded yet.';
+  chapterStatus.focus();
+});
+chapterDownload.addEventListener('click',()=>{
+  if(!chapterDraft.length)return;
+  const output=chapterDraft.map((chapter,i)=>(i+1)+'. '+chapter.name+'\n\n'+chapter.text).join('\n\n---\n\n')+'\n';
+  const href=URL.createObjectURL(new Blob([output],{type:'text/plain;charset=utf-8'}));
+  const link=element('a','');
+  link.href=href;link.download='mediaforge-chapters.txt';link.click();
+  setTimeout(()=>URL.revokeObjectURL(href),1000);
+  chapterStatus.textContent='Text download requested. The draft remains in this tab.';
 });

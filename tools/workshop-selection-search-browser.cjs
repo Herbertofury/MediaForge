@@ -13,6 +13,8 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
   const server = createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
     '<title>Selection fixture</title><link rel="icon" href="data:,"><p id="text">rÃ©sumÃ© <b>&amp;</b> private # tag</p>'+
+    '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
+    '<pre id="chapter-two">Final page.\nHeading two.</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
     '<p id="long">'+ 'x'.repeat(600) +'</p><div id="editable" contenteditable>Do not move draft text</div>'+
     '<input id="password" type="password" value="fixture-password">'));
   let context;
@@ -82,6 +84,52 @@ async function main() {
     assert.equal(destination.searchParams.get('search'),'edited words & #2');
     assert.equal(await result.evaluate(()=>window.opener),null);
     assert.deepEqual(attempted,[destination.href],'only the explicitly selected destination is opened');
+    const chapters=workshop.locator('#chapter-export');
+    await workshop.locator('#downloadallcontent-card').getByRole('link',{name:'Save selected chapters'}).click();
+    const readChapter=chapters.getByRole('button',{name:'Read a chapter selection'});
+    const addChapter=chapters.getByRole('button',{name:'Add chapter to draft'});
+    const downloadChapters=chapters.getByRole('button',{name:'Download chapters as text'});
+    const title=chapters.getByRole('textbox',{name:'Chapter title'});
+    const text=chapters.getByRole('textbox',{name:'Selected chapter text'});
+    await select('chapter-one');
+    const sourceId=Number(new URL(workshop.url()).searchParams.get('sourceTab'));
+    assert.deepEqual(await panel.evaluate(id=>chrome.tabs.sendMessage(id,{type:'mfgx:reviewedChapterSelection'},{frameId:0}),sourceId),
+      {ok:false,reason:'unavailable'});
+    await readChapter.click();
+    await chapters.getByText(/Review the selected text from 127\.0\.0\.1/).waitFor();
+    assert.equal(await text.inputValue(),'Opening line & moon.\n\nSecond paragraph.');
+    assert.equal(await downloadChapters.isEnabled(),false);
+    await title.fill('First chapter');
+    await addChapter.click();
+    await chapters.getByText('First chapter',{exact:true}).waitFor();
+    await source.locator('#editable').focus();
+    await select('editable');
+    await readChapter.click();
+    await chapters.getByText('Text in editors stays on the page.',{exact:true}).waitFor();
+    await source.locator('#editable').blur();
+    await select('chapter-long');
+    await readChapter.click();
+    await chapters.getByText('This selection is too large. Select a smaller passage.',{exact:true}).waitFor();
+    await source.goto(origin+'/next');
+    await select('chapter-two');
+    await readChapter.click();
+    await text.waitFor();
+    await title.fill('Second chapter');
+    await addChapter.click();
+    await chapters.getByText('Second chapter',{exact:true}).waitFor();
+    await readChapter.click();
+    await addChapter.click();
+    await chapters.getByText('This exact passage is already in the draft.',{exact:true}).waitFor();
+    await chapters.getByRole('button',{name:'Move up chapter 2',exact:true}).click();
+    const [chaptersFile]=await Promise.all([workshop.waitForEvent('download'),downloadChapters.click()]);
+    assert.equal(chaptersFile.suggestedFilename(),'mediaforge-chapters.txt');
+    assert.equal(await fs.readFile(await chaptersFile.path(),'utf8'),
+      '1. Second chapter\n\nFinal page.\nHeading two.\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
+    await chapters.getByRole('button',{name:'Remove chapter 2',exact:true}).click();
+    await chapters.getByText('Chapter removed from this draft.',{exact:true}).waitFor();
+    assert.equal(await chapters.locator('ol li').count(),1);
+    assert.equal(attempted.length,1,'chapter work cannot contact a provider');
+    console.log('Workshop selected chapters: reviewed text, exact ordered local download, no implicit requests, editors and other extension pages refused.');
     await source.close();
     await read.click();
     await workshop.getByText(/^The source tab is unavailable/).waitFor();

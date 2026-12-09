@@ -46,3 +46,16 @@ not a cross-manager backup importer or a full browser settings restore.
 Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing
 backups, deduplication, and no partial restore when capacity is insufficient.
+
+Backup **review** uses a temporary worker. Cancel finishes the old review
+without restoring anything; selecting a different file also ends the old
+worker. Review still returns every verified original to one explicit, atomic
+restore. No worker exists before you select a file. Backup export has not
+changed threads.
+
+Controlled Windows Chromium benchmark, seven interleaved runs per method
+after one warmup, same 12 × 256 KiB originals and SHA-256 results. Median
+largest gap in a 4 ms UI timer dropped from 13.3 to 5.5 ms; median review
+completion moved from 114.1 to 123.1 ms. This is responsiveness under this
+test, not browser INP or a universal speed gain. Use
+`MFGX_BACKUP_BENCH=1` with the packaged Workshop browser test to repeat it.

@@ -269,6 +269,104 @@ async function main() {
     }),{race:['duplicate','saved'],overflow:'full',restoreOverflow:{full:true},total:12,remaining:0});
 
     console.log('Workshop inactive library: explicit save, exact-byte duplicate detection, reload, byte-preserving export, bounds, and local removal.');
+    const largeFiles=Array.from({length:12},(_,n)=>{
+      const header=Buffer.from('// ==UserScript==\n// @name Backup copy '+n+'\n// ==/UserScript==\n// ');
+      const bytes=Buffer.concat([header,Buffer.alloc(256*1024-header.length,97+n)]);
+      return {sha256:digest(bytes),base64:bytes.toString('base64')};
+    });
+    const maximumBackup={format:'mediaforge-inactive-library',version:1,files:largeFiles};
+    await page.evaluate(()=>{
+      const Native=window.Worker;
+      window.backupLifecycle={started:0,terminated:0};
+      window.Worker=class extends Native {
+        constructor(url,options) {
+          super(url,options);
+          if(String(url).endsWith('/backup-preview-worker.mjs'))this.backupAttempt=++window.backupLifecycle.started;
+        }
+        postMessage(...args) {
+          // Hold the first two deliveries in this isolated fixture so keyboard
+          // cancellation and replacement deterministically win the race.
+          if(this.backupAttempt!==1 && this.backupAttempt!==2)return super.postMessage(...args);
+        }
+        terminate(){
+          if(this.backupAttempt)window.backupLifecycle.terminated++;
+          return super.terminate();
+        }
+      };
+    });
+    const cancelBackup=page.getByRole('button',{name:'Cancel backup review',exact:true});
+    await uploadBackup(maximumBackup);
+    await cancelBackup.waitFor();
+    await cancelBackup.focus();
+    await page.keyboard.press('Enter');
+    await page.getByText('Backup review canceled. No copies were restored.',{exact:true}).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false);
+    await uploadBackup(maximumBackup);
+    await cancelBackup.waitFor();
+    await page.getByRole('searchbox',{name:'Search the local catalog'}).fill('hoothin');
+    await uploadBackup(maximumBackup);
+    await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>window.backupLifecycle),{started:3,terminated:3});
+    assert.equal(await libraryRows.count(),0);
+    await backupRestore.click();
+    await page.getByText('12 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+    const readback=await page.evaluate(async()=>{
+      const lib=await import('/src/workshop/local-library.mjs');
+      const entries=await lib.listLocalCopies();
+      const digests=[];
+      for(const entry of entries) {
+        digests.push((await lib.fingerprintLocalBytes(await lib.readLocalCopy(entry.id))).id);
+        await lib.removeLocalCopy(entry.id);
+      }
+      return digests.sort();
+    });
+    assert.deepEqual(readback,largeFiles.map(f=>f.sha256).sort());
+    await page.getByRole('searchbox',{name:'Search the local catalog'}).clear();
+    const performancePanel=page.getByText('Workshop performance',{exact:true});
+    await performancePanel.click();
+    await page.locator('#operation-timing-rows').getByText(/in the backup worker/).first().waitFor();
+    await performancePanel.click();
+    console.log('Workshop backup worker: keyboard cancellation, replacement, full 12-file exact restore, and live input while reviewing.');
+    if(process.env.MFGX_BACKUP_BENCH==='1'){
+      const result=await page.evaluate(async model=>{
+        const file=new File([JSON.stringify(model)],'maximum.json',{type:'application/json'});
+        const direct=(await import('/src/workshop/local-library.mjs')).previewInactiveBackup;
+        const workerRun=()=>new Promise((resolve,reject)=>{
+          const worker=new Worker('/src/workshop/backup-preview-worker.mjs',{type:'module'});
+          worker.addEventListener('error',event=>{worker.terminate();reject(Error(event.message));},{once:true});
+          worker.addEventListener('message',event=>{
+            worker.terminate();
+            if(event.data.ok)resolve(event.data.copies);
+            else reject(Error(event.data.message));
+          },{once:true});
+          worker.postMessage(file);
+        });
+        const measurements={main:[],worker:[]};
+        for(let i=0;i<8;i++) {
+          for(const kind of (i%2===0?['main','worker']:['worker','main'])) {
+            let delay=0, interval;
+            try {
+              let last=performance.now();
+              interval=setInterval(()=>{const now=performance.now();delay=Math.max(delay,now-last);last=now;},4);
+              const start=performance.now();
+              const copies=await (kind==='main'?direct(file):workerRun());
+              const elapsed=performance.now()-start;
+              if(copies.length!==model.files.length || copies.some(({entry,bytes},index)=>
+                 entry.id!==model.files[index].sha256 || bytes.byteLength!==256*1024))throw Error('Unequal results');
+              await new Promise(resolve=>setTimeout(resolve,12));
+              if(i)measurements[kind].push({elapsed,delay});
+            } finally {clearInterval(interval);}
+          }
+        }
+        const median=(values,key)=>values.map(row=>row[key]).sort((a,b)=>a-b)[3];
+        return Object.fromEntries(Object.entries(measurements).map(([key,values])=>[key,{
+          elapsed:median(values,'elapsed'),largestTimerGap:median(values,'delay')
+        }]));
+      },maximumBackup);
+      console.log('Workshop backup benchmark (7 interleaved runs, median milliseconds): '+JSON.stringify(result));
+    }
+
+
 
     await page.getByText('Compare script versions',{exact:true}).click();
     const current=page.getByLabel('Current metadata',{exact:true});
