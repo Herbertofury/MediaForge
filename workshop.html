@@ -260,6 +260,14 @@
         </div>
         <p class="inspection-state" id="source-editor-review-status" role="status"></p>
         <div class="compare-result" id="source-editor-review-rows"></div>
+
+        <label for="source-editor-syntax-mode">JavaScript syntax mode</label>
+        <select id="source-editor-syntax-mode">
+          <option value="script">Classic script</option>
+          <option value="module">ES module</option>
+        </select>
+        <button class="button button-quiet" type="button" id="source-editor-syntax-check">Check JavaScript syntax</button>
+        <p class="inspection-state" id="source-editor-syntax-status" role="status"></p>
         <div class="inspect-actions">
           <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
           <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>

@@ -61,3 +61,10 @@ The disk-backed browser build applies a small MediaForge portability patch
 on top of the verified MIT-licensed hls-transmux 0.10.0 source archive; the
 original license remains included. See [prepare_disk.py](tools/hls-browser-mux/prepare_disk.py)
 for the exact pinned source archive digest and changes.
+
+### Acorn 8.19.0 (MIT)
+
+Workshop's explicitly activated JavaScript syntax worker includes the
+unmodified Acorn ES-module distribution from the pinned 8.19.0 npm package.
+See [Acorn upstream](https://github.com/acornjs/acorn) and
+[license](vendor/acorn/LICENSE). The editor does not execute parsed code.

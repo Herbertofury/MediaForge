@@ -1388,7 +1388,7 @@ const editorDiscard=document.getElementById('source-editor-discard');
 let sourceDraft, editorGeneration=0;
 const editorSummary=document.getElementById('source-editor');
 function showEditorDraft(draft,provenance){
-  clearDraftReview();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
   editorPanel.hidden=false;editorSummary.open=true;
   const mixed=draft.endings==='mixed'?' Mixed endings require a format choice after editing.':'';
   editorStatus.textContent=provenance+mixed;
@@ -1431,7 +1431,7 @@ editorFile.addEventListener('change',async()=>{
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
 });
 editorDiscard.addEventListener('click',()=>{
-  clearDraftReview();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
   editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
 });
 document.getElementById('source-editor-download').addEventListener('click',()=>{
@@ -1496,4 +1496,39 @@ document.getElementById('source-editor-review').addEventListener('click',()=>{
   if(report.identityChanged)draftReviewRows.append(element('p','The name or namespace changed. Check the script identity.'));
   if(report.unknown.length)draftReviewRows.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'.'));
   showDeclarationChanges(draftReviewRows,report);
+});
+
+const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
+const draftSyntaxMode=document.getElementById('source-editor-syntax-mode');
+let draftSyntaxWorker,draftSyntaxTimer;
+function stopDraftSyntax(){
+  draftSyntaxWorker?.terminate();draftSyntaxWorker=null;
+  clearTimeout(draftSyntaxTimer);draftSyntaxTimer=null;
+}
+function clearDraftSyntax(){stopDraftSyntax();draftSyntaxStatus.textContent='';}
+editorText.addEventListener('input',clearDraftSyntax);
+draftSyntaxMode.addEventListener('change',clearDraftSyntax);
+editorSummary.addEventListener('toggle',()=>{if(!editorSummary.open)clearDraftSyntax();});
+window.addEventListener('pagehide',stopDraftSyntax);
+document.getElementById('source-editor-syntax-check').addEventListener('click',()=>{
+  clearDraftSyntax();
+  if(!sourceDraft)return;
+  const mode=draftSyntaxMode.value;
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/source-syntax-worker.mjs',import.meta.url),{type:'module'});}
+  catch {draftSyntaxStatus.textContent='Could not start the syntax parser.';return;}
+  draftSyntaxWorker=worker;
+  draftSyntaxStatus.textContent='Checking JavaScript syntax locally…';
+  function finish(answer){
+    if(draftSyntaxWorker!==worker)return;
+    stopDraftSyntax();
+    if(answer?.state==='valid')draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
+    else if(answer?.state==='syntax')draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
+    else draftSyntaxStatus.textContent=answer?.message||'Could not check syntax. No verdict was made.';
+  }
+  draftSyntaxTimer=setTimeout(()=>finish({message:'Syntax check timed out. No verdict was made.'}),2500);
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage({text:editorText.value,mode});} catch {finish(null);}
 });
