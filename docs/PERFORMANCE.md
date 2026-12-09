@@ -88,6 +88,20 @@ A hidden or busy page may time out; Workshop does not silently retry.
 
 Generic pages do not run an eager deep scan and do not keep a full-document mutation observer alive. The live DOM is scanned cooperatively when the panel requests media. X/Twitter keeps only a targeted dirty-article observer because inline download buttons must follow its recycled post DOM.
 
+### Time-budgeted end of a deep scan
+
+The deep scan merges completed stylesheet and network sources in small
+groups. It preserves the complete source order and returns one completed
+snapshot, rather than publishing partial results. The network inputs are
+fixed at the start of the merge so continuously loading pages cannot
+keep extending this scan. New resources can appear on the next scan.
+A yield may add time to the complete snapshot; the goal is giving input
+and rendering regular opportunities while preserving all sources.
+
+The packaged Chromium fixture captures 360 fetched-only assets and
+verifies them on two real deep passes, including typing while a pass
+is in flight. This is not a per-page task-time guarantee.
+
 ## Cooperative deep scanning
 
 The deep frame snapshot is asynchronous. Work is broken into chunks and yields to Chromium between chunks.

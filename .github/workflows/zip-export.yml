@@ -163,7 +163,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/gallery-thumbnail-queue-browser.cjs
           MFGX_FINISH_THUMBS=1 MFGX_EXTENSION_DIR="$runtime" node tools/gallery-thumbnail-queue-browser.cjs
-          MFGX_EXTENSION_DIR="$runtime" node tools/browser-scale.cjs
+          MFGX_RESOURCE_BURST=1 MFGX_EXTENSION_DIR="$runtime" node tools/browser-scale.cjs
           MFGX_PANEL_FIXTURE=1 MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
       - name: Seal the exact tested candidate archives
         run: |
