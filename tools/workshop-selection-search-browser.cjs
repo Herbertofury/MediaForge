@@ -17,7 +17,7 @@ async function main() {
   let visibleResources=0,privateResources=0;
   const secondOrigin=createServer((_req,res)=>{
     privateResources++;
-    res.writeHead(200,{'Content-Type':'text/plain','Cache-Control':'no-store'}).end('opaque resource');
+    res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store'}).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
   });
   const server = createServer((req,res)=>{
     if(req.url.startsWith('/private-sample-visible')){
@@ -130,10 +130,15 @@ async function main() {
       await new Promise(resolve=>setTimeout(resolve,220));
       await Promise.all([
         fetch('/private-sample-visible?secret=hidden').then(r=>r.text()),
-        fetch(origin+'/sensitive-cross-resource',{mode:'no-cors'}).then(r=>r.text()),
+        new Promise((resolve,reject)=>{
+          const img=new Image();
+          img.onload=resolve;img.onerror=reject;
+          img.src=origin+'/sensitive-cross-resource';
+        }),
       ]);
     },privateOrigin);
-    await sampleState.getByText(/2 completed HTTP loads observed.*Browser reported [1-9][0-9]+ transfer bytes across 1 of those loads.*1 had a zero or unavailable transfer size/).waitFor({timeout:6500});
+    await sampleState.getByText(/Page-level only/).waitFor({timeout:6500});
+    assert.match(await sampleState.textContent(),/2 completed HTTP loads observed.*Browser reported [1-9][0-9]+ transfer bytes across 1 of those loads.*1 had a zero or unavailable transfer size/);
     const networkReceipt=await sampleState.textContent();
     assert.ok(Number(networkReceipt.match(/reported ([0-9]+) transfer bytes/)[1])>=2048);
     assert.doesNotMatch(networkReceipt,/127\.0\.0\.1|private-sample-visible|sensitive-cross-resource|secret/);
