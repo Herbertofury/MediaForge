@@ -155,6 +155,36 @@ test('bounded raster headers report complete dimensions or no evidence',()=>{
   assert.equal(rasterDimensions(Buffer.from('<html>not an image</html>')),null);
 });
 
+test('reads AVIF dimensions only from the primary item and refuses ambiguous or truncated metadata',()=>{
+  const {rasterDimensions}=require('../src/media-classifier.js');
+  const nums=(...values)=>{const b=Buffer.alloc(values.length*4);values.forEach((v,i)=>b.writeUInt32BE(v,i*4));return b;};
+  const box=(name,...fields)=>{
+    const payload=Buffer.concat(fields);
+    return Buffer.concat([nums(payload.length+8),Buffer.from(name,'ascii'),payload]);
+  };
+  const extent=(w,h)=>box('ispe',nums(0,w,h));
+  function image({brand='avif',primaryProps=[0x82],transform,duplicate=false,wide=false}={}){
+    const prop=Buffer.from(primaryProps);
+    const build=(index,properties)=>Buffer.concat([wide?nums(index):Buffer.from([index>>>8,index&255]),Buffer.from([properties.length]),properties]);
+    const primaryId=wide?0x10001:2;
+    return Buffer.concat([
+      box('ftyp',Buffer.from(brand),nums(0),Buffer.from(brand)),
+      box('meta',nums(0),
+        box('pitm',nums(wide?0x01000000:0),wide?nums(primaryId):Buffer.from([0,primaryId])),
+        box('iprp',box('ipco',extent(120,80),extent(3840,2160),...(transform?[box(transform,Buffer.from([0]))]:[])),
+          box('ipma',nums(wide?0x01000000:0,duplicate?3:2),build(1,Buffer.from([1])),build(primaryId,prop),...(duplicate?[build(primaryId,prop)]:[])))),
+    ]);
+  }
+  const plain=image();
+  assert.deepEqual(rasterDimensions(plain),{width:3840,height:2160});
+  assert.deepEqual(rasterDimensions(image({wide:true})),{width:3840,height:2160});
+  for(const reject of [plain.subarray(0,-1),image({brand:'avis'}),image({brand:'mp42'}),
+    image({primaryProps:[3]}),image({primaryProps:[1,2]}),image({duplicate:true}),
+    image({primaryProps:[2,3],transform:'irot'}),image({primaryProps:[]})]){
+    assert.equal(rasterDimensions(reject),null);
+  }
+});
+
 test('explicitly identified responsive previews remain manually accessible',()=>{
   const {quickFilterPass}=require('../src/media-classifier.js');
   const preview={type:'photo',responsivePreview:true,_class:{likelyContent:true}};

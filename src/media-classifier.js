@@ -149,6 +149,86 @@
       /^(jpe?g|png|webp|avif)$/.test(asset.ext));
   }
 
+  // AVIF metadata may also carry a thumbnail, alpha image, or grid tile.
+  // Follow the primary item association instead of reading the first ispe.
+  function primaryAvifDimensions(bytes,view,pair){
+    const type=(o)=>String.fromCharCode(bytes[o],bytes[o+1],bytes[o+2],bytes[o+3]);
+    let budget=384;
+    function boxAt(at,end){
+      if(--budget<0||at+8>end)return null;
+      const size=view.getUint32(at);
+      // The prefix probe never accepts open-ended or oversized metadata.
+      return size>=8&&at+size<=end?{name:type(at+4),start:at+8,end:at+size}:null;
+    }
+    function children(start,end){
+      const result=[];
+      for(let i=start;i<end;){
+        const box=boxAt(i,end);
+        if(!box)return null;
+        result.push(box);i=box.end;
+      }
+      return result;
+    }
+    function one(boxes,name){
+      const matching=boxes?.filter(box=>box.name===name);
+      return matching?.length===1?matching[0]:null;
+    }
+    const ftyp=boxAt(0,bytes.length);
+    if(!ftyp||ftyp.name!=='ftyp'||ftyp.end-ftyp.start<8||(ftyp.end-ftyp.start)%4||ftyp.end>256)return null;
+    const brands=[type(ftyp.start)];
+    for(let i=ftyp.start+8;i<ftyp.end;i+=4)brands.push(type(i));
+    if(!brands.includes('avif')||brands.includes('avis'))return null;
+    let meta;
+    for(let i=ftyp.end;i<bytes.length;){
+      const box=boxAt(i,bytes.length);
+      if(!box)return null;
+      if(box.name==='meta'){meta=box;break;}
+      i=box.end;
+    }
+    if(!meta||meta.start+4>meta.end||view.getUint32(meta.start)!==0)return null;
+    const fields=children(meta.start+4,meta.end),primary=one(fields,'pitm'),properties=one(fields,'iprp');
+    if(!primary||!properties)return null;
+    const primaryLength=primary.end-primary.start;
+    if(primaryLength!==6&&primaryLength!==8)return null;
+    const primaryVersion=view.getUint32(primary.start);
+    if(primaryVersion!==(primaryLength===6?0:0x01000000))return null;
+    const id=primaryLength===6?view.getUint16(primary.start+4):view.getUint32(primary.start+4);
+    if(!id)return null;
+    const groups=children(properties.start,properties.end),container=one(groups,'ipco'),links=one(groups,'ipma');
+    if(!container||!links||links.end-links.start<8)return null;
+    const items=children(container.start,container.end);
+    if(!items?.length)return null;
+    const version=bytes[links.start],flags=view.getUint32(links.start)&0xffffff;
+    const rows=view.getUint32(links.start+4);
+    if(version>1||flags>1||!rows||rows>256)return null;
+    let at=links.start+8,selected,found=false;
+    for(let i=0;i<rows;i++){
+      const idSize=version?4:2, propertySize=flags?2:1;
+      if(at+idSize+1>links.end)return null;
+      const item=version?view.getUint32(at):view.getUint16(at);
+      at+=idSize;
+      const count=bytes[at++];
+      if(at+count*propertySize>links.end)return null;
+      if(item===id){
+        if(found)return null;
+        found=true;
+        for(let j=0;j<count;j++){
+          const property=flags?view.getUint16(at+j*2)&0x7fff:bytes[at+j]&0x7f;
+          if(!property)continue;
+          const association=items[property-1];
+          if(!association||['clap','irot','imir'].includes(association.name))return null;
+          if(association.name==='ispe'){
+            if(selected)return null;
+            selected=association;
+          }
+        }
+      }
+      at+=count*propertySize;
+    }
+    if(at!==links.end||!selected||selected.end-selected.start!==12||view.getUint32(selected.start)!==0)return null;
+    return pair(view.getUint32(selected.start+4),view.getUint32(selected.start+8));
+  }
+
   // Encoded raster dimensions, never a render of the full remote file.
   function rasterDimensions(bytes){
     if(!(bytes instanceof Uint8Array)||bytes.length<10)return null;
@@ -156,6 +236,7 @@
     const sig=(offset,s)=>bytes.length>=offset+s.length&&[...s].every((c,i)=>bytes[offset+i]===c.charCodeAt(0));
     const pair=(width,height)=>Number.isInteger(width)&&Number.isInteger(height)&&width>0&&height>0&&width<=1000000&&height<=1000000?{width,height}:null;
     const u24=i=>bytes[i]+bytes[i+1]*256+bytes[i+2]*65536;
+    if(sig(4,'ftyp'))return primaryAvifDimensions(bytes,view,pair);
     if(bytes.length>=24&&sig(0,'\x89PNG\r\n\x1a\n')&&view.getUint32(8)===13&&sig(12,'IHDR'))return pair(view.getUint32(16),view.getUint32(20));
     if(sig(0,'GIF87a')||sig(0,'GIF89a'))return pair(view.getUint16(6,true),view.getUint16(8,true));
     if(bytes.length>=30&&sig(0,'RIFF')&&sig(8,'WEBP')){
