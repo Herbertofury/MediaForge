@@ -1,4 +1,4 @@
-import { inspectUserscriptMetadata } from './script-metadata.js';
+import { extractUserscriptHeader, inspectUserscriptMetadata } from './script-metadata.js';
 
 export const MAX_NATIVE_SCRIPT_BYTES = 256 * 1024;
 const idPrefix = 'mfgx-reviewed-';
@@ -19,6 +19,25 @@ const styleBridge=Object.freeze({
   return (document.head || document.documentElement).appendChild(style);
 }});`
 });
+
+const infoGrants=new Set(['GM_info','GM.info']);
+function metadataBridge({code,fields,grants,matches,excludeMatches,timing}){
+  const info={scriptHandler:'MediaForge Workshop',version:'0.1.0',scriptWillUpdate:false,
+    scriptMetaStr:extractUserscriptHeader(code),
+    script:{name:fields.name[0],namespace:fields.namespace?.[0]??'',version:fields.version?.[0]??'',
+      description:fields.description?.[0]??'',matches,excludeMatches,grant:grants,runAt:timing,noframes:true}};
+  // Serialized JSON is parsed as data, never as source from a declaration.
+  const read=`(() => { const data = JSON.parse(${JSON.stringify(JSON.stringify(info))});
+    for (const field of ['matches','excludeMatches','grant']) Object.freeze(data.script[field]);
+    Object.freeze(data.script); return Object.freeze(data); })()`;
+  const legacy=grants.includes('GM_info'),modern=grants.includes('GM.info');
+  const sources=[legacy?`var GM_info = ${read};`:'',
+    modern?`var GM = Object.freeze({...((typeof GM === 'object' && GM) || {}),info:${legacy?'GM_info':read}});`:''];
+  const bridge=sources.filter(Boolean).join('\n');
+  if(new TextEncoder().encode(bridge).byteLength>MAX_NATIVE_SCRIPT_BYTES)
+    throw Error('Script metadata exceeds the companion bridge budget');
+  return {code:bridge};
+}
 
 function scope(origin) {
   const parsed = new URL(origin);
@@ -57,8 +76,8 @@ export async function reviewNativeScript(buffer, site) {
   const grants=[...new Set(requestedGrants)].sort();
   const noApis=grants.length===1 && grants[0]==='none';
   if(!grants.length||grants.length!==requestedGrants.length||
-     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)))) {
-    throw Error('Declare @grant none or only the supported GM_addStyle and GM.addStyle APIs');
+     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)&&!infoGrants.has(grant)))) {
+    throw Error('Declare @grant none or only the supported style and script metadata APIs');
   }
   const matches = patterns(rules.fields.match ?? [], origin);
   if (!matches.length) throw Error('Declare at least one exact-site @match');
@@ -66,9 +85,11 @@ export async function reviewNativeScript(buffer, site) {
   const requested = rules.fields['run-at'] ?? [];
   const timing = requested[0] ?? 'document-idle';
   if (requested.length > 1 || !schedules.has(timing)) throw Error('Unsupported startup timing');
-  if(!noApis&&timing==='document-start')throw Error('Style APIs require document-end or document-idle in this companion');
+  const styles=grants.filter(grant=>Object.hasOwn(styleBridge,grant));
+  if(styles.length&&timing==='document-start')throw Error('Style APIs require document-end or document-idle in this companion');
   const runAt = timing.replace('-', '_');
-  const helpers=noApis?[]:grants.map(grant=>({code:styleBridge[grant]}));
+  const helpers=styles.map(grant=>({code:styleBridge[grant]}));
+  if(grants.some(grant=>infoGrants.has(grant)))helpers.push(metadataBridge({code,fields:rules.fields,grants,matches,excludeMatches,timing}));
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map(n => n.toString(16).padStart(2,'0')).join('');
   return {
@@ -141,7 +162,7 @@ async function readSlot(api,id,origin) {
 export async function inspectReviewedNativeRegistration(current,origin) {
   const sources=current?.js;
   if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(current?.id)||
-     !Array.isArray(sources)||sources.length<1||sources.length>3||
+     !Array.isArray(sources)||sources.length<1||sources.length>4||
      sources.some(source=>typeof source?.code!=='string'||source.code.length>MAX_NATIVE_SCRIPT_BYTES||source.file!==undefined))
     throw Error('The existing registration could not be verified');
   const old=await reviewNativeScript(new TextEncoder().encode(sources.at(-1).code).buffer,origin);

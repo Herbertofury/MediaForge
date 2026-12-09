@@ -231,3 +231,47 @@ test('stylesheet APIs are explicit and every injected source is inspected before
  bad[0]={code:'/* Unexpected helper */'};
  await assert.rejects(readReviewedNativeOriginal({...args,api:{getScripts:async()=>[{...plan.registration,js:bad}]}}),/differ/);
 });
+
+
+test('metadata aliases preserve inert reviewed values, freeze fields and do not widen scope',async()=>{
+ const {reviewNativeScript,readReviewedNativeOriginal}=await engine;
+ const {runInNewContext}=require('node:vm');
+ const name='Escaped "; globalThis.fixtureExecuted=1; //';
+ const original=[ '// ==UserScript==','// @name '+name,'// @version 2.1','// @namespace local',
+   '// @grant GM.info','// @grant GM_info','// @match '+origin+'/review/*','// @run-at document-start',
+   '// ==/UserScript==','globalThis.scriptBodyRan=true;'].join('\n');
+ const input=new TextEncoder().encode(original);
+ const plan=await reviewNativeScript(input.buffer,origin);
+ assert.equal(plan.registration.runAt,'document_start');
+ assert.equal(plan.registration.js.at(-1).code,original);
+ assert.equal(plan.registration.js.length,2);
+ const realm={};
+ runInNewContext(plan.registration.js[0].code,realm);
+ assert.equal(realm.GM.info,realm.GM_info);
+ assert.equal(realm.GM.info.script.name,name);
+ assert.equal(realm.GM.info.script.version,'2.1');
+ assert.equal(realm.GM.info.scriptWillUpdate,false);
+ assert.equal(realm.GM.info.scriptMetaStr,original.split('\n').slice(0,-1).join('\n')+'\n');
+ assert.equal(realm.GM.info.script.noframes,true);
+ assert.equal(realm.GM.info.script.matches[0],origin+'/review/*');
+ assert.ok(Object.isFrozen(realm.GM.info.script.matches));
+ assert.equal(realm.GM.addStyle,undefined);
+ assert.equal(realm.fixtureExecuted,undefined);
+ assert.equal(realm.scriptBodyRan,undefined);
+ const actual=await readReviewedNativeOriginal({api:{getScripts:async()=>[plan.registration]},
+    id:plan.registration.id,origin,expectedDigest:plan.digest});
+ assert.deepEqual(actual.bytes,input);
+ const legacy=original.replace('// @grant GM.info\n','');
+ const legacyPlan=await reviewNativeScript(new TextEncoder().encode(legacy).buffer,origin);
+ const legacyWorld={};
+ runInNewContext(legacyPlan.registration.js[0].code,legacyWorld);
+ assert.ok(legacyWorld.GM_info);
+ assert.equal(legacyWorld.GM,undefined);
+ const combined=original.replace('// @run-at document-start','// @run-at document-end\n// @grant GM.addStyle');
+ const combinedPlan=await reviewNativeScript(new TextEncoder().encode(combined).buffer,origin);
+ const combinedWorld={};
+ for(const helper of combinedPlan.registration.js.slice(0,-1))runInNewContext(helper.code,combinedWorld);
+ assert.equal(combinedWorld.GM.info.script.runAt,'document-end');
+ assert.equal(typeof combinedWorld.GM.addStyle,'function');
+ assert.equal(combinedWorld.GM_addStyle,undefined);
+});

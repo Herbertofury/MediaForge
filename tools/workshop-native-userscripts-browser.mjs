@@ -129,6 +129,30 @@ try{
  for(const [name] of lifecycleScripts)assert.equal(await inert.locator('html').getAttribute('data-'+name),null);
  console.log('Native Workshop lifecycle: document-start observes the first inline page event; document-end and document-idle see parsed DOM; matching iframe stays inactive.');
 
+ const infoSlot=await control.evaluate(async()=>{
+   const {reviewNativeScript,activateReviewedNativeScript}=await import('/runner.mjs');
+   const origin='http://127.0.0.1';
+   const source=['// ==UserScript==','// @name Metadata fixture','// @version 7.2','// @namespace proof',
+     '// @grant GM.info','// @grant GM_info','// @match '+origin+'/lifecycle*','// @run-at document-start',
+     '// ==/UserScript==',
+     'document.addEventListener("workshop-parser-start",()=>{ const meta=GM.info;',
+     'document.documentElement.dataset.scopedInfo=[meta===GM_info,meta.script.name,meta.script.version,',
+     'meta.script.runAt,meta.scriptWillUpdate,Object.isFrozen(meta.script.matches),typeof GM.addStyle].join(":"); },{once:true});'
+   ].join('\n');
+   const bytes=new TextEncoder().encode(source).buffer;
+   const plan=await reviewNativeScript(bytes,origin);
+   return activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+     origin,bytes,expectedDigest:plan.digest});
+ });
+ await inert.goto(lifecycleURL);
+ await inert.locator('html[data-scoped-info="true:Metadata fixture:7.2:document-start:false:true:undefined"]')
+   .waitFor({state:'attached',timeout:3500});
+ assert.deepEqual(await inert.evaluate(()=>[typeof globalThis.GM,typeof globalThis.GM_info]),['undefined','undefined']);
+ assert.equal(await frame.getAttribute('data-scoped-info'),null);
+ await control.evaluate(id=>chrome.userScripts.unregister({ids:[id]}),infoSlot);
+ console.log('Native companion metadata: both declared info APIs expose exact read-only script metadata at document start, never in the page or matching iframe.');
+
+
  const styleSource=['// ==UserScript==','// @name Local style compatibility fixture',
    '// @match http://127.0.0.1/lifecycle*','// @grant GM_addStyle','// @grant GM.addStyle','// @run-at document-end',
    '// ==/UserScript==','"use strict";',

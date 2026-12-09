@@ -53,7 +53,11 @@ or main-thread CPU. No extension messaging or site permission was added.
 
 The companion accepts either `@grant none` or the explicitly declared
 `GM_addStyle` (immediate style element) and `GM.addStyle` (Promise) at document
-end or idle. No other manager APIs are enabled. Styles use a standard style element in the approved browser userscript
+end or idle. The separately declared `GM_info` and `GM.info` expose a
+read-only subset of the script's own checked metadata (including the header
+and exact matching scope) at its requested timing. They do not expose
+profile data, platform identifiers, or persistent values, and do not imply
+the full manager API. No other manager APIs are enabled. Styles use a standard style element in the approved browser userscript
 world. The companion never changes response headers, site policy, or
 the page world's permissions. Browsers can treat extension-added styles
 differently from the page's own styles.
