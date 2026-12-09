@@ -153,6 +153,10 @@ footer span { color: var(--accent); }
 .catalog-options { display: flex; align-items: start; flex-wrap: wrap; gap: 4px 14px; }
 .catalog-options .shortcut-option { margin-inline: 0; }
 .catalog-options input { accent-color: var(--accent); }
+.view-profile { margin-block: 6px 10px; }
+.view-profile summary { color: var(--muted); cursor: pointer; padding: 5px 0; }
+.view-profile label { display: block; margin-block: 10px 6px; }
+.view-profile input { max-width: 100%; min-width: 0; }
 .compact-catalog .catalog, .compact-catalog .local-library-rows { gap: 6px; }
 .compact-catalog .catalog[data-layout="gallery"] { grid-template-columns: repeat(auto-fit,minmax(min(100%,160px),1fr)); }
 .compact-catalog .catalog .listing-art { min-height: 51px; }

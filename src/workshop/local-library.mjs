@@ -206,7 +206,7 @@ function verifyBackupKeys(text){
     }
   }
 }
-function parseBackupJSON(bytes){
+export function parseBackupJSON(bytes){
   let data,text;
   try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
   catch {throw Error('This is not a valid backup JSON document.');}
