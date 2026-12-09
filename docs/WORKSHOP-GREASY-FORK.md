@@ -18,3 +18,21 @@ Windows packaged Chromium verified the actual official API returned
 listings for “image viewer.” Repeat with MFGX_CATALOG_LIVE=1. The normal
 packaged fixture verifies cancellation, query/shaping, duplicates,
 rate limits, literal rendering, and no hidden extra network requests.
+
+## Check published revision history
+
+A listing with an independently validated canonical Greasy Fork slug shows
+**Check revision history**. Searching alone never checks history. The button
+sends one explicit, anonymous, read-only request to the official API for that
+listing. It shows up to 50 revisions in the returned history window, displays
+the actual revision IDs, and links to their public detail pages. Cancel stops
+waiting. Editing the search or closing the catalog discards the pending result.
+
+[Picviewer CE+ history](https://greasyfork.org/en/scripts/24204-picviewer-ce/versions)
+contains two separate revisions, 1745794 and 1745758, with version label
+2026.1.31.1. The app labels reused versions in the returned window rather
+than collapsing them into one row. Packaged Chromium verified both directly
+against the live API; Opera GX verified the recorded response shape. The
+routine fixture never uses the external API. A revision ID is evidence that
+the provider published a separate revision, not that the source bytes differ.
+Nothing is followed, downloaded, activated, or checked in the background.
