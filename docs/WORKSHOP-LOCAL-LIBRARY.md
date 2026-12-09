@@ -38,15 +38,17 @@ updates, compatibility APIs, and full Workshop release acceptance are separate.
 ## Portable inactive-library backup
 
 From **My inactive scripts**, open **Back up or restore inactive copies**.
-The version-1 JSON backup contains original bytes and SHA-256 for each copy,
-not manager settings, permissions, approvals, or installation state. Backups
+The JSON backup contains original bytes and SHA-256 for each copy, not
+manager settings, permissions, approvals, or installation state. Backups
 are unencrypted local files. Treat them as private if scripts contain private
 data. Fingerprints detect damage; they do not prove who wrote a script.
-Each portable backup still contains at most 12 originals. With a larger
-library, tick **Include in backup** on the copies you want. The selection
-stays as you move between pages; **Download selected backup** saves exactly
-those copies. There is no partial whole-library export. If another tab
-removes a selected original, the backup is refused rather than omitting it.
+**Download library backup** includes all saved originals, up to the full
+120-copy library limit. Backups with more than 12 originals use native
+version 2; smaller backups remain version 1, readable by the earlier
+Workshop. External manager archives keep their original smaller safety
+limits. To back up just a few, tick **Include in backup** on up to 12 copies
+across pages and click **Download selected backup**. If another tab removes
+a selected original, the backup is refused rather than omitting it.
 
 A restore previews names and versions parsed from the actual file bytes. It
 requires a separate action, skips exact copies, and adds every new copy in one
