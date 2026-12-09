@@ -661,13 +661,21 @@ startPageSample.addEventListener('click',async event=>{
   job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
   try {
     const answer=await requestSample('mfgx:measurePageSample',job.token);
-    if(answer?.ok===true&&Number.isInteger(answer.count)&&answer.count>=0&&answer.count<=128&&
-       Number.isFinite(answer.maxMs)&&answer.maxMs>=0&&typeof answer.truncated==='boolean'){
-      const count=(answer.truncated?'At least ':'')+answer.count;
-      const longest=answer.count?' '+(answer.truncated?'Longest observed before the limit: ':'Longest observed: ')+answer.maxMs+' ms.':'';
-      finishPageSample(job,count+' long '+(answer.count===1?'task':'tasks')+' observed.'+longest+' Page-level only, no script attribution.');
+    if(answer?.ok===true){
+      const tasks=answer.tasks;
+      let taskText='Long-task timing unavailable.';
+      if(tasks&&Number.isInteger(tasks.count)&&tasks.count>=0&&tasks.count<=128&&
+         Number.isFinite(tasks.maxMs)&&tasks.maxMs>=0&&typeof tasks.truncated==='boolean'){
+        const count=(tasks.truncated?'At least ':'')+tasks.count;
+        const longest=tasks.count?' '+(tasks.truncated?'Longest observed before the limit: ':'Longest observed: ')+tasks.maxMs+' ms.':'';
+        taskText=count+' long '+(tasks.count===1?'task':'tasks')+' observed.'+longest;
+      }
+      const input=answer.inputMs;
+      const inputText=Number.isInteger(input)&&input>=16&&input<=3000?'Slowest observed input event: '+input+' ms.':
+        input===0?'No input event of 16 ms or longer was reported.':'Input timing unavailable.';
+      finishPageSample(job,taskText+' '+inputText+' Page-level only, no script attribution.');
     }else finishPageSample(job,{
-      unsupported:'This browser does not expose long-task measurements for the source tab.',
+      unsupported:'This browser does not expose page or input timing for the source tab.',
       changed:'The source page changed. Nothing was recorded.',
       busy:'This tab is already being sampled. Wait and try again.',
     }[answer?.reason]||'The source tab sample was unavailable.');
