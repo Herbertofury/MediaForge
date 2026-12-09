@@ -968,6 +968,11 @@ async function loadPage() {
 
   const state = await sendRuntime({ type: 'mfgx:scanTab', tabId: activeTabId, documentKey: fast?.documentKey });
   if (gen !== loadGeneration) return;
+  if(state?.reason==='page-changed'||(state?.ok&&fast?.ok&&state.page?.url!==fast.page?.url)){
+    pageState=null;currentPageKey='';records=[];recordById=new Map();selected.clear();reviewedSelection.clear();
+    metaEl.textContent='The source page changed. Refresh to scan this page.';
+    render();setPill('PAGE CHANGED','error');return;
+  }
   if (!state?.ok) {
     if (fast?.ok) { setPill('INSTANT ONLY', 'error'); return; }
     titleEl.textContent = tab.title || 'Unsupported page'; metaEl.textContent = tab.url || ''; pageState=null; records = []; recordById = new Map(); selected.clear(); render(); setPill('NO ACCESS', 'error'); return;

@@ -578,6 +578,10 @@ async function scanTabDeep(tabId) {
   let frameCount = 0, documentKey = null;
   for (const item of injections || []) {
     if (!item?.result) continue;
+    if(item.result.ok===false){
+      if(item.frameId===0)return {ok:false,reason:item.result.reason||'page-changed'};
+      continue;
+    }
     frameCount++;
     if (item.frameId === 0 || !page) page = item.result.page || page;
     if(item.frameId===0)documentKey=item.result.documentKey||null;
