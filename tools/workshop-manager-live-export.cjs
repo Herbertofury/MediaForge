@@ -72,7 +72,10 @@ async function main() {
   const [name='violentmonkey', scenario,...extra]=process.argv.slice(2);
   assert.ok(Object.hasOwn(managers,name),'Choose violentmonkey or scriptcat');
   const sameTitle=scenario==='--same-title'&&name==='scriptcat';
-  assert.ok(!extra.length&&(scenario===undefined||sameTitle),'--same-title is only supported for ScriptCat');
+  const count=scenario==='--count'&&extra.length===1&&/^\d{1,3}$/.test(extra[0])?Number(extra[0]):2;
+  assert.ok((!extra.length&&(scenario===undefined||sameTitle))||
+    (scenario==='--count'&&extra.length===1&&count>=13&&count<=120),
+  'Choose --same-title (ScriptCat only), or --count 13..120 for a full-count review.');
   const manager=managers[name];
   const {MFGX_MANAGER_ZIP, MFGX_TEMP_ROOT, MFGX_EXTENSION_DIR, CHROMIUM} = process.env;
   assert.ok(MFGX_MANAGER_ZIP && MFGX_TEMP_ROOT && MFGX_EXTENSION_DIR,
@@ -104,7 +107,8 @@ async function main() {
     let page = await context.newPage();
     await page.goto(dashboard);
     await manager.prepare(page);
-    for(const [index,note] of ['one \u2603','two \u00e9'].entries()){
+    const notes=count===2?['one \u2603','two \u00e9']:Array.from({length:count},(_,index)=>'official fixture '+index);
+    for(const [index,note] of notes.entries()){
       const title=sameTitle?'MediaForge Same Title':'MediaForge Export Fixture '+(index+1);
       const namespace=sameTitle?'workshop-test-'+(index+1):'workshop-test';
       const source=['// ==UserScript==','// @name '+title,'// @namespace '+namespace,
@@ -145,8 +149,14 @@ async function main() {
   execFileSync(python,converter,{cwd:root,stdio:'inherit'});
   const backup=JSON.parse(await fs.readFile(converted,'utf8'));
   assert.deepEqual(backup.files.map(row=>hash(Buffer.from(row.base64,'base64'))).sort(),expected.sort());
-  execFileSync(process.execPath,[path.join(__dirname,'workshop-browser.cjs')],{cwd:root,stdio:'inherit',
-    env:{...process.env,[manager.backupEnv]:converted,MFGX_TEMP_ROOT:out},timeout:180000});
+  if(count>12){
+    execFileSync(process.execPath,[path.join(__dirname,'workshop-complete-backup-browser.cjs')],{
+      cwd:root,stdio:'inherit',env:{...process.env,MFGX_VENDOR_ARCHIVE:exported,
+        MFGX_VENDOR_CONVERTED:converted,MFGX_VENDOR_MANAGER:name,MFGX_TEMP_ROOT},timeout:180000});
+  }else{
+    execFileSync(process.execPath,[path.join(__dirname,'workshop-browser.cjs')],{cwd:root,stdio:'inherit',
+      env:{...process.env,[manager.backupEnv]:converted,MFGX_TEMP_ROOT:out},timeout:180000});
+  }
   console.log('Workshop live '+name+' '+manager.version+': official UI export, inactive converter, exact packaged browser restore.');
 }
 main().catch(error=>{console.error(error);process.exitCode=1});
