@@ -1,13 +1,14 @@
 import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
-const origin='http://127.0.0.1';
+import {site as origin} from './companion-site.mjs';
 const prefix='mfgx-reviewed-';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
 let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null;
 const status=(id,value)=>{ui(id).textContent=value;};
+status('scope-site',origin);
 function state() {
   ui('source').disabled=busy;
   const matching=registered===0 ? pending?.prior===null :
@@ -17,6 +18,8 @@ function state() {
   ui('grant').hidden=siteGranted;
   ui('grant').disabled=busy||!ready||!pending||registered!==0;
   ui('refresh').disabled=busy;
+  ui('revoke').hidden=!siteGranted;
+  ui('revoke').disabled=busy;
 }
 function clearReview() {
   pending=null;
@@ -60,11 +63,11 @@ async function refresh() {
       row.append(scope,remove);
       ui('registrations').append(row);
     }
-    status('consent-status',!siteGranted?'Site access has not been granted for 127.0.0.1. Review a file before asking Chromium.':
-      registered?'One reviewed script is registered for this test site.':
+    status('consent-status',!siteGranted?'No site access for '+origin+'. Review a file before asking the browser.':
+      registered?'A reviewed script is registered for '+origin+'.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
-    status('consent-status','Browser access is off or unavailable. Enable Allow User Scripts for this isolated preview, then check again.');
+    status('consent-status','Browser script access is off or unavailable. In this companion’s browser extension details, use Allow User Scripts, then check again.');
   }
   state();
 }
@@ -75,9 +78,31 @@ ui('grant').addEventListener('click',async()=>{
   try {
     // Call directly from the click; waiting before the request loses Chrome's user gesture.
     const granted=await chrome.permissions.request(permission);
-    status('outcome',granted?'Test-site access granted. Nothing has run.':'Test-site access was not granted. Nothing has run.');
-  } catch {status('outcome','Chromium did not grant test-site access. Nothing has run.');}
+    status('outcome',granted?'Site access granted. Nothing has run.':'Site access was not granted. Nothing has run.');
+  } catch {status('outcome','The browser did not grant site access. Nothing has run.');}
   finally {await refresh();busy=false;state();}
+});
+ui('revoke').addEventListener('click',async()=>{
+  if(!siteGranted||busy)return;
+  busy=true;state();
+  try {
+    await serial(async()=>{
+      // Disable only this companion's recorded registrations before releasing
+      // its exact site grant. Re-granting later must not resurrect a script.
+      const entries=await chrome.userScripts.getScripts();
+      for(const entry of entries)if(entry.id.startsWith(prefix))await deactivateReviewedNativeScript(chrome.userScripts,entry.id);
+      if(await chrome.permissions.contains(permission) && !await chrome.permissions.remove(permission))throw Error('Site grant was not removed');
+      if(await chrome.permissions.contains(permission) || (await chrome.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
+        throw Error('The browser still reports site access or a registration');
+      }
+    });
+    clearReview();
+    ui('source').value='';
+    status('review-status','No source selected. Nothing is registered.');
+    status('outcome','Site access revoked and registrations removed. Nothing will run on new page loads.');
+  } catch {
+    status('outcome','Revocation could not be confirmed. Remove the companion in your browser to stop it immediately.');
+  } finally {await refresh();busy=false;state();}
 });
 chrome.permissions.onRemoved.addListener(event=>{
   if(event.origins?.includes(permission.origins[0])) {

@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {execFileSync} from 'node:child_process';
+import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
@@ -9,6 +11,7 @@ if(!parent)throw new Error('Set MFGX_TEMP_ROOT to a dedicated test-artifacts dir
 const fixture=await fs.mkdtemp(path.join(parent,'userscripts-native-'));
 const extension=path.join(fixture,'extension');
 await fs.mkdir(extension);
+await fs.writeFile(path.join(extension,'companion-site.mjs'),"export const site='http://127.0.0.1';\n");
 await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify({
   name:'MediaForge native userscripts test fixture',version:'1.0',manifest_version:3,
   permissions:['userScripts'],host_permissions:['http://127.0.0.1/*'],
@@ -153,7 +156,7 @@ try{
  await toggle.click();
  await preview.getByRole('button',{name:'Check browser access',exact:true}).click();
  await preview.waitForFunction(()=>document.getElementById('consent-status').textContent.startsWith('Browser access is available')||
-   document.getElementById('consent-status').textContent.startsWith('One reviewed script'));
+   document.getElementById('consent-status').textContent.startsWith('A reviewed script'));
  const remove=preview.getByRole('button',{name:'Remove registration',exact:true});
  if(await remove.count())await remove.click();
  await registerButton.click();
@@ -184,27 +187,29 @@ try{
  await context.close();
  context=undefined;
  const optional=path.join(fixture,'optional-extension');
- await fs.cp(extension,optional,{recursive:true});
- const manifestFile=path.join(optional,'manifest.json');
- const manifest=JSON.parse(await fs.readFile(manifestFile,'utf8'));
- manifest.optional_host_permissions=manifest.host_permissions;
- delete manifest.host_permissions;
- await fs.writeFile(manifestFile,JSON.stringify(manifest));
+const packer=fileURLToPath(new URL('./package_workshop_companion.py',import.meta.url));
+ execFileSync(process.env.MFGX_PYTHON || 'python',['-B',packer,optional,'http://127.0.0.1','--fixture-loopback']);
+ const manifest=JSON.parse(await fs.readFile(path.join(optional,'manifest.json'),'utf8'));
+ assert.deepEqual(manifest.permissions,['userScripts']);
+ assert.deepEqual(manifest.optional_host_permissions,['http://127.0.0.1/*']);
+ assert.equal(manifest.host_permissions,undefined);
  context=await chromium.launchPersistentContext(path.join(fixture,'optional-profile'),{
    headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
    args:['--disable-extensions-except='+optional,'--load-extension='+optional]
  });
- const optWorker=context.serviceWorkers().find(workerMatch)||
-   await context.waitForEvent('serviceworker',{predicate:workerMatch,timeout:10000});
+ const companionWorker=w=>new URL(w.url()).pathname==='/companion.js';
+ const optWorker=context.serviceWorkers().find(companionWorker)||
+   await context.waitForEvent('serviceworker',{predicate:companionWorker,timeout:10000});
  const optionId=new URL(optWorker.url()).host;
  const optionDetails=await context.newPage();
  await optionDetails.goto('chrome://extensions/?id='+optionId);
  await optionDetails.getByRole('button',{name:/^Allow User Scripts/}).click();
  const optionPreview=await context.newPage();
  await optionPreview.goto('chrome-extension://'+optionId+'/preview.html');
- const grant=optionPreview.getByRole('button',{name:'Ask for test-site access',exact:true});
+ assert.equal(await optionPreview.locator('#scope-site').textContent(),'http://127.0.0.1');
+ const grant=optionPreview.getByRole('button',{name:'Ask for site access',exact:true});
  const run=optionPreview.getByRole('button',{name:'Register reviewed script',exact:true});
- await optionPreview.getByText(/^Site access has not been granted/).waitFor();
+ await optionPreview.getByText(/^No site access for/).waitFor();
  assert.equal(await grant.isEnabled(),false,'no browser prompt before a reviewed source');
  await optionPreview.getByLabel('Choose a local userscript',{exact:true}).setInputFiles({
    name:'optional.user.js',mimeType:'text/javascript',buffer:Buffer.from(code)
@@ -223,9 +228,10 @@ try{
  if(!browserGranted) {
    assert.equal(await run.isEnabled(),false,'dismissed or pending permission must keep registration off');
  } else {
-   assert.match(outcomeText,/Test-site access granted/);
-   await optionPreview.evaluate(()=>chrome.permissions.remove({origins:['http://127.0.0.1/*']}));
-   await optionPreview.getByText(/^Site access has not been granted/).waitFor();
+   assert.match(outcomeText,/Site access granted/);
+   await optionPreview.getByRole('button',{name:'Revoke site access',exact:true}).click();
+   await optionPreview.getByText(/^Site access revoked and registrations removed/).waitFor();
+   await optionPreview.getByText(/^No site access for/).waitFor();
    assert.equal(await run.isEnabled(),false);
  }
  console.log('Workshop optional host: explicit browser request, no automatic registration; observed '+(browserGranted?'grant then revocation':outcomeText?'refusal':'pending prompt')+'.');
