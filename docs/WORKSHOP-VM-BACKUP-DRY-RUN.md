@@ -97,3 +97,20 @@ subject to the same memory and 12-script limits as other conversions.
 Compatibility verification replayed the pinned Greasemonkey exporter with
 synthetic script records; this is not an attestation of the Firefox UI,
 legacy Greasemonkey archives, or active runtime migration.
+
+
+## Tampermonkey File export (JSON)
+
+In Tampermonkey, use Dashboard, Utilities, then **File → Export**. Convert the
+local JSON backup into inactive Workshop copies:
+
+```text
+python -B tools/workshop_vm_backup.py backup.json --manager tampermonkey-json --inactive-backup NEW-workshop-backup.json
+```
+
+Only original script bytes from the documented
+[version 1 JSON layout](https://www.tampermonkey.net/documentation.php?q=deploying)
+are copied. ZIP uses a separate format and is not supported by this option.
+Keep the original backup for settings, values, dependencies and resources;
+none are imported, and nothing is activated. This was tested with a fixture
+based on the documented format, not a captured 5.5.x browser export.

@@ -96,8 +96,8 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
           vm_fixture=$(mktemp -d)
-          python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" <<'PY'
-          import json, sys, zipfile
+          python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" "$vm_fixture/tampermonkey-export.json" <<'PY'
+          import base64, json, sys, zipfile
           scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
           manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
           with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
@@ -123,11 +123,22 @@ jobs:
                                    f"// ==UserScript==\r\n// @name {name}\r\n// @namespace {namespace}\r\n// ==/UserScript==\r\n")
                   archive.writestr(f"{name}/.gm.json", json.dumps({"downloadUrl": url, "enabled": bool(i)}))
                   archive.writestr(f"{name}/.stored.json", '{"ignore":"synthetic"}')
+          twin = []
+          for i, (_, namespace) in enumerate(scripts.items()):
+              source = f"// ==UserScript==\r\n// @name Fixture Twin\r\n// @namespace {namespace}\r\n// ==/UserScript==\r\n// caf\u00e9\r\n".encode("utf-8")
+              if not i:
+                  source = b"\xef\xbb\xbf"+source
+              twin.append({"name": "Fixture Twin", "uuid": f"synthetic-{i}", "enabled": bool(i),
+                           "source": base64.b64encode(source).decode("ascii"),
+                           "requires": [{"source": "private fixture is not an original"}]})
+          with open(sys.argv[4], "x", encoding="utf-8") as export:
+              json.dump({"version": "1", "scripts": twin, "settings": {"ignored": "fixture"}}, export)
           PY
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/scriptcat.zip" --manager scriptcat --inactive-backup "$vm_fixture/scriptcat.json"
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/greasemonkey.zip" --manager greasemonkey --inactive-backup "$vm_fixture/greasemonkey.json"
-          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
+          python3 -B tools/workshop_vm_backup.py "$vm_fixture/tampermonkey-export.json" --manager tampermonkey-json --inactive-backup "$vm_fixture/tampermonkey.json"
+          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_TM_CONVERTED_BACKUP="$vm_fixture/tampermonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/shadow-refresh-browser.cjs

@@ -1,6 +1,6 @@
 """Review a Violentmonkey ZIP, or convert manager originals into an inactive backup."""
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from contextlib import contextmanager
 from hashlib import sha256
 import io
@@ -263,8 +263,43 @@ def greasemonkey_originals(path):
         return originals
 
 
+def tampermonkey_json_originals(path):
+    with path.open("rb") as source:
+        raw = source.read(ARCHIVE_LIMIT + 1)
+    if not raw or len(raw) > ARCHIVE_LIMIT:
+        raise ValueError("Tampermonkey JSON backup must be at most 4 MiB")
+    data = json.loads(raw.decode("utf-8-sig"), object_pairs_hook=unique_pairs,
+                      parse_constant=bad_constant)
+    if not isinstance(data, dict) or data.get("version") != "1":
+        raise ValueError("Expected Tampermonkey File export version 1 (JSON, not ZIP)")
+    scripts = data.get("scripts")
+    if not isinstance(scripts, list) or not 1 <= len(scripts) <= WORKSHOP_MAX_COPIES:
+        raise ValueError("Choose a Tampermonkey File export with between 1 and 12 scripts")
+    originals = []
+    # Offline data only: nested dependency sources, settings, grants and
+    # activation state are never promoted into the output.
+    for record in scripts:
+        encoded = record.get("source") if isinstance(record, dict) else None
+        if not isinstance(encoded, str) or not 1 <= len(encoded) <= ((ENTRY_LIMIT + 2) // 3) * 4:
+            raise ValueError("Missing or oversized Tampermonkey script source")
+        try:
+            blob = b64decode(encoded, validate=True)
+        except ValueError:
+            raise ValueError("Invalid Tampermonkey source Base64") from None
+        if not blob or len(blob) > ENTRY_LIMIT or b64encode(blob).decode("ascii") != encoded:
+            raise ValueError("Invalid or noncanonical Tampermonkey source Base64")
+        originals.append(blob)
+    headers = review_headers(originals)
+    identities = [(namespace, name) for namespace, name, _ in headers]
+    if len(set(identities)) != len(identities):
+        raise ValueError("Duplicate script identity")
+    return originals
+
+
 def inactive_backup(path, manager="violentmonkey"):
-    if manager == "greasemonkey":
+    if manager == "tampermonkey-json":
+        code = tampermonkey_json_originals(path)
+    elif manager == "greasemonkey":
         code = greasemonkey_originals(path)
     elif manager == "scriptcat":
         code = scriptcat_originals(path)
@@ -282,7 +317,7 @@ def inactive_backup(path, manager="violentmonkey"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
-    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey"), default="violentmonkey")
+    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey", "tampermonkey-json"), default="violentmonkey")
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
     args = parser.parse_args()
