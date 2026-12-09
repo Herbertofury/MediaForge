@@ -3,7 +3,7 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
-import argparse, os, socket, subprocess, time, json, runpy, re
+import argparse, os, socket, subprocess, time, json, runpy, re, hashlib
 
 p=argparse.ArgumentParser()
 for name in ('zip','out','driver','firefox'):
@@ -11,7 +11,15 @@ for name in ('zip','out','driver','firefox'):
 p.add_argument("--manager-backup", nargs=3, action="append", default=[],
                metavar=("MANAGER", "ZIP", "EXPECTED_JSON"),
                help="test an independently verified manager archive instead of editor download")
-a=p.parse_args();a.out.mkdir()
+p.add_argument("--source-zip", action="store_true", help="test exact source-only ZIP from Workshop")
+a=p.parse_args()
+if a.source_zip and a.manager_backup:
+    p.error("Choose either --source-zip or --manager-backup")
+a.out.mkdir()
+source_fixtures=[
+    ('\ufeff// ==UserScript==\r\n// @name CON／é\r\n// ==/UserScript==\r\n// Ω\r\n').encode(),
+    ('// ==UserScript==\n// @name CON／é\n// ==/UserScript==\n// 雨\n').encode(),
+]
 sources={}
 for manager, zip_path, expected_path in a.manager_backup:
     if manager not in ("ScriptCat", "Violentmonkey") or manager in sources:
@@ -65,6 +73,14 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
                 fixtures.append({'label':manager,'file':name,'hashes':hashes})
             probe='workshop-firefox-backup-probe.mjs'
             prefix+='const FIXTURES='+json.dumps(fixtures)+';\n'
+        elif a.source_zip:
+            fixture_names=[]
+            for index, blob in enumerate(source_fixtures):
+                name=f'proof-archives/source-{index}.user.js'
+                out.writestr(name,blob)
+                fixture_names.append(name)
+            probe='workshop-firefox-source-zip-probe.mjs'
+            prefix+='const FIXTURES='+json.dumps(fixture_names)+';\n'
         out.writestr('editor-proof.mjs',prefix+Path(__file__).with_name(probe).read_text(encoding='utf-8'))
     with socket.socket() as s:
         s.bind(('127.0.0.1',0));port=s.getsockname()[1]
@@ -92,6 +108,15 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
                     raise AssertionError(receipts)
                 if sources and {r['info'] for r in receipts if r.get('stage')=='archive-verified'}==set(sources):
                     print(f"Firefox {launch['capabilities']['browserVersion']}: real {', '.join(sources)} archives restored exact originals; mismatched counts made no writes.",flush=True)
+                    break
+                if a.source_zip and any(r.get('stage')=='source-zip-saved' for r in receipts):
+                    archives=list(downloads.glob('*.zip'))
+                    assert len(archives)==1
+                    with ZipFile(archives[0]) as written:
+                        expected={'script-CON-'+hashlib.sha256(b).hexdigest()+'.user.js':b for b in source_fixtures}
+                        assert len(written.namelist())==len(expected)
+                        assert {name:written.read(name) for name in written.namelist()}==expected
+                    print(f"Firefox {launch['capabilities']['browserVersion']}: source ZIP preserved both exact originals under distinct flat filenames.",flush=True)
                     break
                 files=list(downloads.glob('*.js'))
                 if not sources and any(f.read_bytes()==expected for f in files):
