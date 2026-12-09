@@ -286,3 +286,18 @@ test('emergency stop removes opaque Workshop registrations but not unrelated slo
   assert.deepEqual(rows,[{id:'unrelated-test'}]);
   assert.equal(await stopReviewedNativeScripts({getScripts,unregister}),0);
 });
+
+
+test('native console API is explicit, local, and bound to the original bytes',async()=>{
+  const {reviewNativeScript,inspectReviewedNativeRegistration}=await engine;
+  const origin='http://127.0.0.1';
+  const userSource=['// ==UserScript==','// @name log example','// @match '+origin+'/*','// @grant GM_log',
+    '// @grant GM_addStyle','// @grant GM.addStyle','// @grant GM.info','// ==/UserScript==','GM_log("local");'].join('\r\n');
+  const plan=await reviewNativeScript(new TextEncoder().encode(userSource).buffer,origin);
+  assert.equal(plan.registration.js.length,5);
+  assert.match(plan.registration.js[2].code,/console\.log/);
+  assert.doesNotMatch(plan.registration.js[2].code,/fetch|sendMessage|storage/);
+  assert.equal(plan.registration.js.at(-1).code,userSource);
+  assert.equal((await inspectReviewedNativeRegistration(plan.registration,origin)).digest,plan.digest);
+  await assert.rejects(reviewNativeScript(new TextEncoder().encode(userSource.replace('GM_log','GM.log')).buffer,origin),/supported/);
+});

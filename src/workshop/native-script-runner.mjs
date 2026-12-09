@@ -21,6 +21,8 @@ const styleBridge=Object.freeze({
 });
 
 const infoGrants=new Set(['GM_info','GM.info']);
+const logGrant='GM_log';
+const logBridge='var GM_log = (message) => { console.log(message); };';
 function metadataBridge({code,fields,grants,matches,excludeMatches,timing}){
   const info={scriptHandler:'MediaForge Workshop',version:'0.1.0',scriptWillUpdate:false,
     scriptMetaStr:extractUserscriptHeader(code),
@@ -76,8 +78,8 @@ export async function reviewNativeScript(buffer, site) {
   const grants=[...new Set(requestedGrants)].sort();
   const noApis=grants.length===1 && grants[0]==='none';
   if(!grants.length||grants.length!==requestedGrants.length||
-     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)&&!infoGrants.has(grant)))) {
-    throw Error('Declare @grant none or only the supported style and script metadata APIs');
+     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)&&!infoGrants.has(grant)&&grant!==logGrant))) {
+    throw Error('Declare @grant none or only the supported style, script metadata and console APIs');
   }
   const matches = patterns(rules.fields.match ?? [], origin);
   if (!matches.length) throw Error('Declare at least one exact-site @match');
@@ -89,6 +91,7 @@ export async function reviewNativeScript(buffer, site) {
   if(styles.length&&timing==='document-start')throw Error('Style APIs require document-end or document-idle in this companion');
   const runAt = timing.replace('-', '_');
   const helpers=styles.map(grant=>({code:styleBridge[grant]}));
+  if(grants.includes(logGrant))helpers.push({code:logBridge});
   if(grants.some(grant=>infoGrants.has(grant)))helpers.push(metadataBridge({code,fields:rules.fields,grants,matches,excludeMatches,timing}));
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map(n => n.toString(16).padStart(2,'0')).join('');
@@ -162,7 +165,7 @@ async function readSlot(api,id,origin) {
 export async function inspectReviewedNativeRegistration(current,origin) {
   const sources=current?.js;
   if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(current?.id)||
-     !Array.isArray(sources)||sources.length<1||sources.length>4||
+     !Array.isArray(sources)||sources.length<1||sources.length>5||
      sources.some(source=>typeof source?.code!=='string'||source.code.length>MAX_NATIVE_SCRIPT_BYTES||source.file!==undefined))
     throw Error('The existing registration could not be verified');
   const old=await reviewNativeScript(new TextEncoder().encode(sources.at(-1).code).buffer,origin);

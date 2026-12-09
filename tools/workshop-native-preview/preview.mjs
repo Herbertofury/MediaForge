@@ -69,7 +69,8 @@ function showReview(plan,bytes,prior,pausedRecord=null,rollback=null) {
   status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
   const styles=plan.grants.some(grant=>grant.endsWith('addStyle'));
   const info=plan.grants.some(grant=>grant==='GM_info'||grant==='GM.info');
-  const detail=styles?(info?'page styles and script metadata only':'page styles only'):'script metadata only';
+  const logging=plan.grants.includes('GM_log');
+  const detail=[...(styles?['page styles']:[]),...(info?['script metadata']:[]),...(logging?['browser console']:[])].join(' and ')+' only';
   status('grants',plan.grants[0]==='none'?'None':plan.grants.join(', ')+' ('+detail+')');
   status('digest',plan.digest);
   status('prior-digest',prior?.digest||'No registered version');
