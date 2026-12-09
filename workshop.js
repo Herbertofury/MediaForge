@@ -1043,6 +1043,9 @@ backupInput.addEventListener('change',()=>{
   backupPreview=undefined;
   syncBackupCount();
   const file=backupInput.files[0];
+  // Keep the File snapshot, not the picker's selection. Browsers can suppress
+  // change when the same file is chosen to replace an in-flight review.
+  backupInput.value='';
   if(!file){sayBackup('');return;}
   const complete=measured('backup');
   if(!file.size || file.size>MAX_BACKUP_BYTES){

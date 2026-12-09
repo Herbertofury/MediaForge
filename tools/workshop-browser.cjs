@@ -561,6 +561,7 @@ async function main() {
     assert.equal(await backupRestore.isEnabled(),false);
     await uploadBackup(maximumBackup);
     await cancelBackup.waitFor();
+    assert.equal(await backupFile.inputValue(),'','the same file must be selectable while a preview is still pending');
     await page.getByRole('searchbox',{name:'Search the local catalog'}).fill('hoothin');
     await uploadBackup(maximumBackup);
     await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
