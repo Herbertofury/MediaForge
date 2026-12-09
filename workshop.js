@@ -721,7 +721,17 @@ compareForm.addEventListener('submit', event => {
     review.append(element('p',String(count)+' exact '+(count===1?'address':'addresses')+
       ' across these headers. Compare the declared integrity information before trusting either version. No dependency was fetched.'));
     const order=element('ol','');
-    for(const row of rows)order.append(element('li','Current @require '+row.current+' / Proposed @require '+row.proposed));
+    const checksumNotes={
+      'same-sha256':'Same declared SHA-256 checksum, written differently.',
+      'different-sha256':'Different declared SHA-256 checksums. One file cannot match both.',
+      'proposed-no-fragment':'Proposed declaration has no integrity fragment.',
+      'current-no-fragment':'Current declaration has no integrity fragment.',
+    };
+    for(const row of rows){
+      const item=element('li','Current @require '+row.current+' / Proposed @require '+row.proposed);
+      if(checksumNotes[row.checksum])item.append(element('p',checksumNotes[row.checksum]));
+      order.append(item);
+    }
     if(count>rows.length)review.append(element('p','First '+rows.length+' address pairs shown.'));
     review.append(order);
     compareResult.append(review);

@@ -240,6 +240,28 @@ function explainReviewScope(report,page){
   if(!checks.includes(true))return 'no-match';
   return vetoes.includes(true)?'excluded':'matches';
 }
+function singleSha256(fragments){
+  if(fragments.size!==1)return null;
+  const value=fragments.values().next().value;
+  if(value===null)return null;
+  const match=/^sha256[=-](.+)$/iu.exec(value);
+  if(!match)return null;
+  const pin=match[1];
+  if(/^[0-9a-f]{64}$/iu.test(pin))return pin.toLowerCase();
+  if(!/^[a-zA-Z0-9+/]{43}=$/u.test(pin))return null;
+  try{
+    const bytes=atob(pin);
+    if(bytes.length!==32||btoa(bytes)!==pin)return null;
+    return Array.from(bytes,char=>char.charCodeAt(0).toString(16).padStart(2,'0')).join('');
+  }catch{return null;}
+}
+function sha256Comparison(current,proposed){
+  const before=singleSha256(current),after=singleSha256(proposed);
+  if(before&&after)return before===after?'same-sha256':'different-sha256';
+  if(before&&proposed.size===1&&proposed.has(null))return 'proposed-no-fragment';
+  if(after&&current.size===1&&current.has(null))return 'current-no-fragment';
+  return null;
+}
 function compareRequireFragments(before,after){
   const index=values=>{
     const entries=new Map();
@@ -263,7 +285,10 @@ function compareRequireFragments(before,after){
     if(!proposed||current.fragments.size===proposed.fragments.size&&
        [...current.fragments].every(item=>proposed.fragments.has(item)))continue;
     count++;
-    if(rows.length<12)rows.push({current:current.ordinal,proposed:proposed.ordinal});
+    if(rows.length<12){
+      const checksum=sha256Comparison(current.fragments,proposed.fragments);
+      rows.push({current:current.ordinal,proposed:proposed.ordinal,...(checksum?{checksum}:{})});
+    }
   }
   return count?{count,rows}:null;
 }

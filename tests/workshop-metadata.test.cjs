@@ -171,3 +171,30 @@ test('distinct scripts report differing fragments only for exact absolute depend
  assert.equal(compareUserscriptMetadata(first,second.replace('Different','Current')).requireFragmentReview,undefined);
  assert.equal(compareUserscriptMetadata(first,second.replace('token=fixture','token=changed')).requireFragmentReview,undefined);
 });
+
+test('compares single canonical SHA-256 pins without guessing multi-pin or malformed fragments',async()=>{
+  const {compareUserscriptMetadata}=await import('../src/workshop/script-metadata.js');
+  const first=Buffer.alloc(32,171),second=Buffer.alloc(32,197);
+  const before='sha256='+first.toString('hex').toUpperCase();
+  const same='sha256-'+first.toString('base64');
+  const changed='sha256-'+second.toString('base64');
+  const addr='https://example.invalid/lib.js?private=literal';
+  const header=(name,fragment,address=addr)=>[
+    '// ==UserScript==','// @name '+name,'// @require '+address+(fragment===null?'':'#'+fragment),'// ==/UserScript==',
+  ].join('\n');
+  const diff=(prior,next)=>compareUserscriptMetadata(header('Before',prior),header('After',next)).requireFragmentReview;
+  const result=[
+    [before,same,'same-sha256'],[before,changed,'different-sha256'],[before,null,'proposed-no-fragment'],
+    [null,changed,'current-no-fragment'],[before,'',undefined],[before,changed+';'+same,undefined],
+    [before,'sha384='+'a'.repeat(96),undefined],[before,'sha256-'+first.toString('base64').slice(0,-2)+'9=',undefined]
+  ];
+  for(const [prior,next,checksum] of result){
+    const tested=diff(prior,next);
+    assert.deepEqual(tested,{count:1,rows:[{current:1,proposed:1,...(checksum?{checksum}:{})}]});
+    assert.doesNotMatch(JSON.stringify(tested),/https|private=|sha256=/);
+  }
+  const duplicates=header('After',same).replace('// ==/UserScript==','// @require '+addr+'#'+changed+'\n// ==/UserScript==');
+  assert.deepEqual(compareUserscriptMetadata(header('Before',before),duplicates).requireFragmentReview,
+    {count:1,rows:[{current:1,proposed:1}]});
+  assert.equal(compareUserscriptMetadata(header('Before',before),header('After',changed,addr+'-other')).requireFragmentReview,undefined);
+});
