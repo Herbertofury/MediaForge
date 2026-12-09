@@ -49,6 +49,28 @@ async function main() {
     await page.getByText('7 local listings',{exact:true}).waitFor();
     await page.setViewportSize({width: 320, height: 640});
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+    const density=page.getByRole('checkbox',{name:'Compact catalog',exact:true});
+    const firstArt=page.locator('.catalog .listing-art').first();
+    const normalHeight=await firstArt.evaluate(node=>node.getBoundingClientRect().height);
+    assert.equal(await density.isChecked(),false);
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor),'rgb(0, 0, 0)');
+    await density.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await density.isChecked(),true);
+    assert.ok(await firstArt.evaluate(node=>node.getBoundingClientRect().height)<normalHeight);
+    assert.equal(await page.getByText('7 local listings',{exact:true}).count(),1);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.reload();
+    await density.waitFor();
+    assert.equal(await density.isChecked(),true);
+    if(process.env.MFGX_WORKSHOP_LAYOUT_SCREENSHOT){
+      await page.locator('#discover-title').scrollIntoViewIfNeeded();
+      await page.screenshot({path:process.env.MFGX_WORKSHOP_LAYOUT_SCREENSHOT});
+    }
+    await density.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await density.isChecked(),false);
+    console.log('Workshop catalog density: true-black default, smaller cards at 320 px, all listings and keyboard access retained across reload.');
     const workshopNav=page.getByRole('navigation',{name:'Workshop',exact:true});
     for(const [label,id] of [['Library','local-library'],['Studio','source-editor'],['Performance','performance']]){
       const link=workshopNav.getByRole('link',{name:label,exact:true});

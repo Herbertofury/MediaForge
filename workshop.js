@@ -130,6 +130,21 @@ for (const option of layouts) option.addEventListener('change', () => {
   setLayout(option.value);
   try { localStorage.setItem(modeKey, option.value); } catch { /* layout still works */ }
 });
+const density=document.getElementById('catalog-compact');
+const densityKey='mediaforge.workshop.catalog-compact.v1';
+const discover=document.getElementById('discover');
+function setDensity(compact){
+  density.checked=compact;
+  discover.classList.toggle('compact-catalog',compact);
+}
+try {setDensity(localStorage.getItem(densityKey)==='1');}catch {setDensity(false);}
+density.addEventListener('change',()=>{
+  setDensity(density.checked);
+  try {localStorage.setItem(densityKey,density.checked?'1':'0');}catch {}
+});
+window.addEventListener('storage',event=>{
+  if(event.key===densityKey||event.key===null)setDensity(event.newValue==='1');
+});
 search.addEventListener('input', renderCatalog);
 document.getElementById('reset-search').addEventListener('click', () => {
   search.value = '';
