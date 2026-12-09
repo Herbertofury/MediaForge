@@ -88,7 +88,7 @@ def qualify(args):
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.end_headers()
-                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next">' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title>'
+                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next"><article><h1>Firefox reader fixture</h1><p>Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.</p></article>' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title>'
                 self.wfile.write(body)
                 return
             if self.path != token+'/original.png':
@@ -178,7 +178,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     time.sleep(.1)
                 assert len(rows)==3,rows
                 assert {'verified':True,'settings':True,'catalog':7,'presetRows':3,
-                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True} in rows,rows
+                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,'offlineReader':True} in rows,rows
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
             install(xpi,initial_version,'install',None)
@@ -190,7 +190,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 completed = [item for item in downloads.rglob('*') if item.is_file()]
                 pngs = [item for item in completed if item.suffix == '.png']
                 jsons = [item for item in completed if item.suffix == '.json']
-                if len(pngs) == len(jsons) == expected_count and len(completed) == 2 * expected_count:
+                htmls = [item for item in completed if item.suffix == '.html']
+                if len(pngs) == len(jsons) == len(htmls) == expected_count and len(completed) == 3 * expected_count:
                     break
                 time.sleep(.1)
             assert len(pngs)==expected_count and all(item.parent.name=='Firefox proof output' and item.read_bytes()==IMAGE for item in pngs)
@@ -198,6 +199,12 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             manifest = {"format":"mediaforge-inactive-library","version":1,"files":[{
                 "sha256":hashlib.sha256(expected).hexdigest(),"base64":base64.b64encode(expected).decode("ascii")}]}
             assert len(jsons)==expected_count and all(json.loads(item.read_text(encoding='utf-8'))==manifest for item in jsons)
+            assert len(htmls)==expected_count
+            for item in htmls:
+                page=item.read_text(encoding='utf-8')
+                assert 'Firefox reader fixture' in page and 'Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.' in page
+                assert '<img ' not in page and '<script' not in page and 'Content-Security-Policy' in page
+            print('Firefox offline chapter export: actual saved HTML retained reviewed text and blocked source markup.')
             print('Firefox real reviewed next page: local fixture navigated only after review and explicit open.')
             print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')

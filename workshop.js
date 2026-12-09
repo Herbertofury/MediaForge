@@ -897,6 +897,7 @@ const chapterText=document.getElementById('chapter-text');
 const chapterStatus=document.getElementById('chapter-status');
 const chapterRows=document.getElementById('chapter-rows');
 const chapterDownload=document.getElementById('chapter-download');
+const chapterDownloadHtml=document.getElementById('chapter-download-html');
 const chapterDraft=[];
 const chapterLimit=12;
 let chapterPending=null;
@@ -924,7 +925,7 @@ function renderChapters() {
     line.append(label,source,actions);
     return line;
   }));
-  chapterDownload.disabled=chapterDraft.length===0;
+  chapterDownloadHtml.disabled=chapterDownload.disabled=chapterDraft.length===0;
 }
 articleRead.hidden=chapterRead.hidden=selectionTab===null;
 if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
@@ -975,14 +976,46 @@ chapterForm.addEventListener('submit',event=>{
   chapterStatus.textContent='Added to this tab’s draft. Nothing downloaded yet.';
   chapterStatus.focus();
 });
+
+const escapeOfflineText=text=>text.replace(/[&<>]/gu,character=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[character]));
+const chapterStyle=':root{color-scheme:light dark}body{margin:auto;padding:clamp(1rem,4vw,3rem);max-width:64rem;font:1rem/1.65 system-ui,sans-serif;overflow-wrap:anywhere;background:Canvas;color:CanvasText}h1,h2{line-height:1.2}h1{font-size:clamp(1.85rem,6vw,3rem)}nav{border-block:1px solid;padding-block:1rem}ol{padding-inline-start:1.7rem}article{margin-block:3rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;tab-size:4}a{color:LinkText}a:focus-visible{outline:2px solid currentColor;outline-offset:4px}a:hover{text-decoration-thickness:.16em}a:visited{color:VisitedText}[id]{scroll-margin-block-start:1.25rem}small{display:block}';
+function offlineChapters(draft){
+  const links=[],chapters=[];
+  for(const [i,chapter] of draft.entries()){
+    const id='chapter-'+(i+1);
+    const title=escapeOfflineText(chapter.name);
+    links.push('<li><a href="#'+id+'" dir="auto">'+title+'</a></li>');
+    chapters.push('<article><h2 id="'+id+'" tabindex="-1" dir="auto">'+title+'</h2><small>Source: '+
+      escapeOfflineText(chapter.host)+'</small><pre dir="auto">\n'+escapeOfflineText(chapter.text)+'</pre><a href="#contents">Back to contents</a></article>');
+  }
+  // The first LF after a PRE tag is stripped by the HTML parser; inserting it
+  // explicitly leaves any actual leading newline in the captured passage intact.
+  return '<!doctype html>\n<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'+
+    '<meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; style-src &#39;unsafe-inline&#39;; base-uri &#39;none&#39;; form-action &#39;none&#39;">'+
+    '<title>MediaForge chapter collection</title><style>'+chapterStyle+'</style></head><body><main>'+
+    '<header><h1>Chapter collection</h1><p>Saved passages for offline reading.</p></header>'+
+    '<nav aria-labelledby="contents"><h2 id="contents" tabindex="-1">Contents</h2><ol>'+links.join('')+'</ol></nav>'+
+    chapters.join('\n')+'</main></body></html>\n';
+}
+
+function downloadLocalChapters(output,type,filename){
+  const href=URL.createObjectURL(new Blob([output],{type}));
+  const link=element('a','');
+  link.href=href;link.download=filename;link.click();
+  setTimeout(()=>URL.revokeObjectURL(href),1000);
+}
+
 chapterDownload.addEventListener('click',()=>{
   if(!chapterDraft.length)return;
   const output=chapterDraft.map((chapter,i)=>(i+1)+'. '+chapter.name+'\n\n'+chapter.text).join('\n\n---\n\n')+'\n';
-  const href=URL.createObjectURL(new Blob([output],{type:'text/plain;charset=utf-8'}));
-  const link=element('a','');
-  link.href=href;link.download='mediaforge-chapters.txt';link.click();
-  setTimeout(()=>URL.revokeObjectURL(href),1000);
+  downloadLocalChapters(output,'text/plain;charset=utf-8','mediaforge-chapters.txt');
   chapterStatus.textContent='Text download requested. The draft remains in this tab.';
+});
+
+chapterDownloadHtml.addEventListener('click',()=>{
+  if(!chapterDraft.length)return;
+  downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html');
+  chapterStatus.textContent='Offline reader download requested. The draft remains in this tab.';
 });
 
 const remoteForm=document.getElementById('catalog-remote-form');
