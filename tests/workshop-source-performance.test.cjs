@@ -139,3 +139,24 @@ test('detects only direct short self-rescheduling timeout syntax without running
   ]);
   assert.equal(result.truncated,false);
 });
+
+test('identifies adjacent same-element layout writes and reads only in repeated blocks',async()=>{
+  const got=await inspect([
+    'while (enabled) { document.body.style.width = wanted; const w = document.body.offsetWidth; }',
+    'new MutationObserver(() => { document["documentElement"].style["padding"] = wanted; document.documentElement.getBoundingClientRect(); });',
+    'for (const x of xs) { document.body.style.color = "red"; document.body.offsetWidth; }',
+    'for (const x of xs) { document.body.style.width = wanted; document.documentElement.offsetWidth; }',
+    'for (const x of xs) { document.body.style.width = wanted; check(); document.body.offsetWidth; }',
+    'document.body.style.margin = wanted; document.body.offsetWidth;',
+    'for (const x of xs) { document.body.style.width = wanted; const defer = () => document.body.offsetWidth; }',
+    'for (const x of xs) { document.body.style.width = wanted; document.body.offsetWidth = 1; }',
+    'for (const x of xs) { document.body.style.width = wanted; const y=2,w=document.body.offsetWidth; }',
+  ].join('\n'));
+  assert.deepEqual(got.findings.map(({code,line,trigger})=>[code,line,trigger]),[
+    ['repeated-layout-write-read',1,undefined],['repeated-layout-write-read',2,'mutation'],
+    ['repeated-layout-read',3,undefined],['repeated-layout-read',4,undefined],
+    ['repeated-layout-read',5,undefined],['repeated-layout-read',9,undefined],
+  ]);
+  assert.ok(got.findings.every(row=>row.column>1));
+  assert.doesNotMatch(JSON.stringify(got),/wanted|margin|padding/);
+});

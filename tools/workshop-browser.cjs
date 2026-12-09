@@ -1409,6 +1409,26 @@ let emittedBackupFiles=0;
     await syntax.click();
     await editor.getByText(/Named function passes its own name to a short timeout/).waitFor();
     console.log('Workshop self-scheduled timer hint: isolated lexical finding shown from a reviewed draft without starting a timer.');
+    const styleDraft=[
+      'while (enabled) {',
+      '  document.body.style.width = "600px";',
+      '  const width = document.body.offsetWidth;',
+      '}'
+    ].join('\n');
+    await editorText.fill(styleDraft);
+    await syntax.click();
+    const layoutHint=editor.locator('#source-performance-warnings li')
+      .filter({hasText:/A layout-affecting style write is followed by a read on the same document element/});
+    await layoutHint.waitFor();
+    assert.equal(await editor.locator('#source-performance-warnings li').count(),1);
+    assert.doesNotMatch(await layoutHint.textContent(),/600px/);
+    const layoutJump=layoutHint.getByRole('button',{name:/Go to.*line 3, column 17/});
+    await layoutJump.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await editorText.evaluate(field=>field.selectionStart),styleDraft.lastIndexOf('document'));
+    assert.equal(await editorText.inputValue(),styleDraft);
+    assert.deepEqual(attempts,[]);
+    console.log('Workshop layout sequencing: source-only style write and layout read found at an exact keyboard target without exposing the value or modifying code.');
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);
     console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');

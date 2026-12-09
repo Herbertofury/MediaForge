@@ -431,6 +431,16 @@ downloaded reports. The JSON includes no source-page sample, site or file
 names, scripts, account data, timestamps, profile identity or hardware data.
 It is not browser-wide telemetry or a claim about third-party script speed.
 
+## Review a possible repeated layout flush before running a script
+
+Script Studio distinguishes a generic repeated layout read from a
+direct layout-affecting style write immediately followed by a layout
+read on the same document element in a recognized repeated block.
+The review jumps to the exact read and suggests checking whether the
+operations can be grouped while preserving behavior. It does not execute,
+change, or request anything from the draft, and it cannot prove that the
+browser actually ran layout or that reordering is safe.
+
 ## Source comparison under concurrent page work
 
 A packaged Windows Chromium/Opera GX comparison used candidate

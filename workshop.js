@@ -2506,6 +2506,7 @@ const performanceHints={
   'whole-document-query':'Query selects every element: narrow it to the relevant container or selector where possible.',
   'repeated-document-query':'This loop or interval queries the page repeatedly. Check whether you can reuse results, query a smaller container, or react only to relevant changes.',
   'repeated-layout-read':'This loop or interval reads page layout repeatedly. Check whether reads can be grouped or reused without changing results.',
+  'repeated-layout-write-read':'A layout-affecting style write is followed by a read on the same document element. Check whether grouping reads and writes preserves the result.',
   'repeated-fetch':'This loop or interval can repeat a request for the same literal URL. Check whether the data must refresh on each pass.',
   'document-observer':'Subtree observation across the page: review its options and disconnect it when the work ends.',
   'repeated-inline-listener':'A new event handler can be added on each pass. Check whether it should be attached once and removed during cleanup.',
