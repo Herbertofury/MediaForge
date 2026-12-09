@@ -1365,10 +1365,10 @@ chapterDownloadHtml.addEventListener('click',()=>{
   void downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html','Offline reader');
 });
 
-import {SAVED_KEY,readSaved,setSaved} from './src/workshop/catalog-saved.mjs';
+import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',both:'Greasy Fork and ScriptCat'});
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat'});
 const isRepository=source=>source==='github'||source==='gitlab';
 const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
@@ -1397,7 +1397,7 @@ function refreshSaved(rows){
     remove.type='button';remove.className='button button-quiet';
     remove.setAttribute('aria-label','Remove saved '+row.name);
     remove.addEventListener('click',()=>changeSaved(row,remove,false));
-    li.append(link,element('p',catalogProviders[row.source]),remove);
+    li.append(link,element('p',catalogProviders[row.source]+(row.manual?' - added by you; not verified':'')),remove);
     return li;
   });
   savedRows.replaceChildren(...nodes);
@@ -1431,6 +1431,27 @@ async function changeSaved(row,button,wanted){
     if(focused&&button.isConnected)button.focus();
   }
 }
+const savedLinkForm=document.getElementById('saved-link-form');
+const savedLinkName=document.getElementById('saved-link-name');
+const savedLinkUrl=document.getElementById('saved-link-url');
+const savedLinkStatus=document.getElementById('saved-link-status');
+savedLinkForm.addEventListener('input',()=>{savedLinkStatus.textContent='';});
+savedLinkForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  const submit=savedLinkForm.querySelector('button');
+  if(submit.disabled)return;
+  const inputName=savedLinkName.value,inputUrl=savedLinkUrl.value;
+  submit.disabled=true;
+  try{
+    const row=manualSavedListing(inputName,inputUrl);
+    const save=()=>setSaved(localStorage,row,true);
+    const result=navigator.locks?.request?await navigator.locks.request(SAVED_KEY,save):save();
+    refreshSaved(result.rows);
+    savedLinkStatus.textContent=result.changed?'Link saved locally. Nothing was opened.':'This link is already saved. The original name was kept.';
+    if(result.changed&&savedLinkName.value===inputName&&savedLinkUrl.value===inputUrl)savedLinkForm.reset();
+  }catch(error){savedLinkStatus.textContent=String(error?.message||'This link could not be saved.').slice(0,140);}
+  finally{submit.disabled=false;}
+});
 savedPanel.addEventListener('toggle',()=>{if(savedPanel.open)readSavedUI();});
 window.addEventListener('storage',event=>{if(event.key===SAVED_KEY||event.key===null)readSavedUI();});
 readSavedUI();

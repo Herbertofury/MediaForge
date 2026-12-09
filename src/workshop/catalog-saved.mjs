@@ -5,6 +5,8 @@ const providers={
   greasyfork:{origin:'https://greasyfork.org',path:/^\/en\/scripts\/[1-9]\d{0,15}$/u},
   scriptcat:{origin:'https://scriptcat.org',path:/^\/en\/script-show-page\/[1-9]\d{0,15}$/u},
   github:{origin:'https://github.com',path:/^\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9_.-]{1,100}$/u},
+  openuserjs:{origin:'https://openuserjs.org',path:/^\/scripts\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}\/[A-Za-z0-9_][A-Za-z0-9_.+-]{0,127}$/u},
+  gist:{origin:'https://gist.github.com',path:/^\/[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[a-f0-9]{32}$/u},
   gitlab:{origin:'https://gitlab.com',path:/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}\/)+[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/u},
 };
 const allowed=(record)=>{
@@ -17,7 +19,18 @@ const allowed=(record)=>{
   if(!site.path.test(path))return null;
   // Match the literal string, not a normalized URL that could hide a path
   // change, credentials or an encoded redirect.
-  return {source,name,url};
+  const manual=record.manual===true;
+  if((source==='gist'||source==='openuserjs')&&!manual)return null;
+  return {source,name,url,...(manual?{manual:true}:{})};
+};
+export function manualSavedListing(name,url){
+  if(typeof name!=='string'||name.length>160||typeof url!=='string'||url.length>512)
+    throw Error('Enter a listing name and a supported HTTPS listing page.');
+  const trimmed=url.trim();
+  const source=Object.keys(providers).find(key=>trimmed.startsWith(providers[key].origin+'/'));
+  const listing=allowed({source,name:name.trim(),url:trimmed,manual:true});
+  if(!listing)throw Error('Use a canonical listing page, not a raw file, installer, or link with extra parameters.');
+  return listing;
 };
 export function readSaved(storage){
   const raw=storage.getItem(SAVED_KEY);
