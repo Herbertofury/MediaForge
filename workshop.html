@@ -69,12 +69,17 @@
           <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
         </div>
         <details id="catalog-remote" class="pane rules">
-          <summary>Search public scripts on Greasy Fork</summary>
-          <p class="hint">An explicit search sends these words to Greasy Fork. It loads public listings only. Nothing is downloaded, installed, or run.</p>
+          <summary>Search public scripts</summary>
+          <p class="hint">An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.</p>
           <form class="rules-form" id="catalog-remote-form">
-            <label for="catalog-remote-query">Greasy Fork search words</label>
+            <label for="catalog-remote-provider">Catalog source</label>
+            <select id="catalog-remote-provider">
+              <option value="greasyfork">Greasy Fork</option>
+              <option value="scriptcat">ScriptCat</option>
+            </select>
+            <label for="catalog-remote-query" id="catalog-remote-query-label">Greasy Fork search words</label>
             <input id="catalog-remote-query" type="search" maxlength="80" autocomplete="off" spellcheck="false" required>
-            <button type="submit" class="button button-primary">Search Greasy Fork</button>
+            <button type="submit" class="button button-primary" id="catalog-remote-submit">Search Greasy Fork</button>
             <button type="button" class="button button-quiet" id="catalog-remote-cancel" hidden>Cancel catalog search</button>
           </form>
           <p id="catalog-remote-status" class="inspection-state" role="status"></p>

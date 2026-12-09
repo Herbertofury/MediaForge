@@ -78,3 +78,24 @@ test('a followed revision compares identity without trusting its version label',
   assert.equal(compareFollow(latest,old),'different');
   assert.equal(compareFollow(latest,{...old,date:latest.date}),'different');
 });
+
+test('ScriptCat search only accepts separately sourced catalog metadata',async()=>{
+  const {scriptCatUrl,scriptCatRows,searchScriptCat}=await core;
+  const q='YouTube & # search';
+  const url=scriptCatUrl(q);
+  assert.equal(url.origin,'https://scriptcat.org');
+  assert.equal(url.pathname,'/api/v2/scripts');
+  assert.equal(url.searchParams.get('keyword'),q);
+  assert.deepEqual([...url.searchParams.keys()],['page','size','script_type','sort','keyword']);
+  const row={id:6345,name:'Fixture',description:'Description',username:'Creator',script:{version:'1.1',code:'ignore'},url:'https://never-load.invalid/file.user.js'};
+  const payload={code:0,data:{list:[row,{...row,name:'Duplicate'},{...row,id:'6345'}]}};
+  const expected=[{id:6345,name:'Fixture',description:'Description',authors:['Creator'],version:'1.1',
+    url:'https://scriptcat.org/en/script-show-page/6345'}];
+  assert.deepEqual(scriptCatRows(payload),expected);
+  assert.throws(()=>scriptCatRows({...payload,code:401}),/ScriptCat did not return/);
+  assert.deepEqual(await searchScriptCat(q,async (to,options)=>{
+    assert.equal(to.href,url.href);assert.equal(options.credentials,'omit');
+    assert.equal(options.method,'GET');assert.equal(options.redirect,'error');assert.equal(options.referrerPolicy,'no-referrer');
+    return new Response(JSON.stringify(payload),{headers:{'content-type':'application/json'}});
+  }),expected);
+});
