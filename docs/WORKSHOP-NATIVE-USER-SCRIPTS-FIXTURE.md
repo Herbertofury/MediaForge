@@ -86,3 +86,18 @@ A separate Chromium fixture with a required test grant verified partial
 failure honestly: the native registration was removed and stopped running
 on new loads even though Chromium refused to release the required grant.
 The companion does not report full site revocation when that happens.
+
+### Firefox developer companion
+
+    python -B tools/package_workshop_companion.py NEW-LOCAL-FOLDER https://docs.example.com --browser firefox
+
+Firefox 136 and later use the MV3 native userscripts API with a separate
+optional script permission. This build starts with neither that permission
+nor the chosen HTTPS site's permission. Review first, request both through
+Firefox deliberately, then explicitly register. A different site produces a
+different Firefox add-on identity. See [Mozilla's permission requirements](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts#permissions).
+
+On Windows Firefox 162.0, the temporary test XPI exposed the intended site,
+showed an inert review, and kept registration disabled when both scopes
+were absent. The test does not accept the real browser's permission prompt,
+contact the selected HTTPS site, or certify Firefox userscript execution.

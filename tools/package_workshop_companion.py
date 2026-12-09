@@ -1,6 +1,7 @@
 
 """Create a local developer build for one reviewed host, never a public release."""
 import argparse
+from hashlib import sha256
 import json
 from pathlib import Path
 import re
@@ -21,8 +22,10 @@ def validated_site(site, *, fixture_loopback=False):
     return site
 
 
-def package(output, site, *, fixture_loopback=False):
+def package(output, site, *, browser="chromium", fixture_loopback=False):
     site = validated_site(site, fixture_loopback=fixture_loopback)
+    if browser not in ("chromium", "firefox"):
+        raise ValueError("Choose Chromium or Firefox.")
     output.mkdir(parents=False, exist_ok=False)
     manifest = {
         "name": "MediaForge Reviewed Scripts (developer build)",
@@ -36,8 +39,18 @@ def package(output, site, *, fixture_loopback=False):
         "options_ui": {"page": "preview.html", "open_in_tab": True},
         "action": {"default_title": "Review local scripts"},
     }
+    if browser == "firefox":
+        identity = sha256(site.encode("ascii")).hexdigest()[:24]
+        manifest.pop("minimum_chrome_version")
+        manifest.pop("permissions")
+        manifest["optional_permissions"] = ["userScripts"]
+        manifest["background"] = {"scripts": ["companion.js"]}
+        manifest["browser_specific_settings"] = {"gecko": {
+            "id": f"reviewed-scripts-{identity}@mediaforge.invalid",
+            "strict_min_version": "136.0",
+        }}
     (output / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    (output / "companion-site.mjs").write_text("export const site = " + json.dumps(site) + ";\n", encoding="utf-8")
+    (output / "companion-site.mjs").write_text("export const site = " + json.dumps(site) + ";\nexport const target = " + json.dumps(browser) + ";\n", encoding="utf-8")
     (output / "companion.js").write_text(
         "chrome.action.onClicked.addListener(() => void chrome.runtime.openOptionsPage());\n", encoding="utf-8")
     for source, dest in {
@@ -55,10 +68,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("output", type=Path, help="a new local developer output folder")
     parser.add_argument("site", help="an exact HTTPS DNS origin")
+    parser.add_argument("--browser", choices=("chromium", "firefox"), default="chromium")
     parser.add_argument("--fixture-loopback", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args()
     try:
-        package(args.output, args.site, fixture_loopback=args.fixture_loopback)
+        package(args.output, args.site, browser=args.browser, fixture_loopback=args.fixture_loopback)
     except (OSError, ValueError) as error:
         parser.exit(2, str(error)+"\n")
     print("Built a local companion with no site access until the browser grants it.")

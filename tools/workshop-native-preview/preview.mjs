@@ -1,8 +1,10 @@
 import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,revokeReviewedSite,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
-import {site as origin} from './companion-site.mjs';
+import {site as origin,target} from './companion-site.mjs';
 const prefix='mfgx-reviewed-';
+const browserApi=globalThis.browser??globalThis.chrome;
+const gecko=target==='firefox';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
@@ -15,8 +17,8 @@ function state() {
     registered===1 && active && pending?.prior?.id===active.id && pending?.prior?.digest===active.digest;
   ui('activate').textContent=registered?'Apply reviewed replacement':'Register reviewed script';
   ui('activate').disabled=busy||!ready||!siteGranted||!pending||!matching;
-  ui('grant').hidden=siteGranted;
-  ui('grant').disabled=busy||!ready||!pending||registered!==0;
+  ui('grant').hidden=siteGranted && ready;
+  ui('grant').disabled=busy||(!ready&&!gecko)||!pending||registered!==0;
   ui('refresh').disabled=busy;
   ui('revoke').hidden=!siteGranted;
   ui('revoke').disabled=busy;
@@ -33,8 +35,8 @@ async function refresh() {
   registered=0; active=null;
   ui('registrations').replaceChildren();
   try {
-    const scripts=await chrome.userScripts.getScripts();
-    siteGranted=await chrome.permissions.contains(permission);
+    const scripts=await browserApi.userScripts.getScripts();
+    siteGranted=await browserApi.permissions.contains(permission);
     ready=true;
     const entries=scripts.filter(s=>typeof s.id==='string'&&s.id.startsWith(prefix));
     registered=entries.length;
@@ -55,7 +57,7 @@ async function refresh() {
         if(busy)return;
         busy=true; state(); remove.disabled=true;
         try {
-          await serial(()=>deactivateReviewedNativeScript(chrome.userScripts,entry.id));
+          await serial(()=>deactivateReviewedNativeScript(browserApi.userScripts,entry.id));
           status('outcome','Registration removed. New page loads will not run it.');
         } catch {status('outcome','Removal could not be confirmed. Check browser access and retry.');}
         finally {await refresh();busy=false;state();}
@@ -67,17 +69,17 @@ async function refresh() {
       registered?'A reviewed script is registered for '+origin+'.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
-    status('consent-status','Browser script access is off or unavailable. In this companion’s browser extension details, use Allow User Scripts, then check again.');
+    status('consent-status',gecko?'Firefox script access is off. Review a local script before you request it.':'Browser script access is off or unavailable. In this companion’s browser extension details, use Allow User Scripts, then check again.');
   }
   state();
 }
 ui('refresh').addEventListener('click',()=>void refresh());
 ui('grant').addEventListener('click',async()=>{
-  if(!pending||!ready||siteGranted||busy||registered!==0)return;
+  if(!pending||(!ready&&!gecko)||(siteGranted&&ready)||busy||registered!==0)return;
   busy=true;state();
   try {
     // Call directly from the click; waiting before the request loses Chrome's user gesture.
-    const granted=await chrome.permissions.request(permission);
+    const granted=await browserApi.permissions.request(gecko ? {...permission,permissions:['userScripts']} : permission);
     status('outcome',granted?'Site access granted. Nothing has run.':'Site access was not granted. Nothing has run.');
   } catch {status('outcome','The browser did not grant site access. Nothing has run.');}
   finally {await refresh();busy=false;state();}
@@ -86,7 +88,7 @@ ui('revoke').addEventListener('click',async()=>{
   if(!siteGranted||busy)return;
   busy=true;state();
   try {
-    await serial(()=>revokeReviewedSite({api:chrome.userScripts,permissions:chrome.permissions,origin}));
+    await serial(()=>revokeReviewedSite({api:browserApi.userScripts,permissions:browserApi.permissions,origin}));
     clearReview();
     ui('source').value='';
     status('review-status','No source selected. Nothing is registered.');
@@ -95,8 +97,8 @@ ui('revoke').addEventListener('click',async()=>{
     status('outcome','Revocation could not be confirmed. Remove the companion in your browser to stop it immediately.');
   } finally {await refresh();busy=false;state();}
 });
-chrome.permissions.onRemoved.addListener(event=>{
-  if(event.origins?.includes(permission.origins[0])) {
+browserApi.permissions.onRemoved.addListener(event=>{
+  if(event.origins?.includes(permission.origins[0]) || event.permissions?.includes('userScripts')) {
     siteGranted=false;state();if(!busy) void refresh();
   }
 });
@@ -134,14 +136,14 @@ ui('activate').addEventListener('click',async()=>{
   try {
     await serial(async()=>{
       if(approved.prior) {
-        await replaceReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+        await replaceReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
           bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest});
         return;
       }
-      if ((await chrome.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
+      if ((await browserApi.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
         throw Error('Remove the existing registration first');
       }
-      await activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,
+      await activateReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
         bytes:approved.bytes,expectedDigest:approved.digest,origin});
     });
     ui('source').value='';

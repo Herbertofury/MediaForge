@@ -11,7 +11,7 @@ if(!parent)throw new Error('Set MFGX_TEMP_ROOT to a dedicated test-artifacts dir
 const fixture=await fs.mkdtemp(path.join(parent,'userscripts-native-'));
 const extension=path.join(fixture,'extension');
 await fs.mkdir(extension);
-await fs.writeFile(path.join(extension,'companion-site.mjs'),"export const site='http://127.0.0.1';\n");
+await fs.writeFile(path.join(extension,'companion-site.mjs'),"export const site='http://127.0.0.1'; export const target='chromium';\n");
 await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify({
   name:'MediaForge native userscripts test fixture',version:'1.0',manifest_version:3,
   permissions:['userScripts'],host_permissions:['http://127.0.0.1/*'],
