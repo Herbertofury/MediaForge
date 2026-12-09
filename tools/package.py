@@ -137,6 +137,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/backup-preview-worker.mjs',)
     if workshop and b'id="catalog-remote-form"' in blob('workshop.html'):
         runtime += ('src/workshop/greasy-fork-catalog.mjs', 'src/workshop/catalog-search-worker.mjs')
+    if workshop and b'id="chapter-download-epub"' in blob('workshop.html'):
+        runtime += ('src/workshop/chapters-epub.mjs',)
     if workshop and b'id="catalog-follows"' in blob('workshop.html'):
         runtime += ('src/workshop/catalog-follows.mjs',)
     if workshop:
