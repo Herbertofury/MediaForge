@@ -1,10 +1,11 @@
+from base64 import b64decode
 import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
 import zipfile
-from tools.workshop_vm_backup import dry_run
+from tools.workshop_vm_backup import dry_run, inactive_backup
 
 SCRIPTS = {
     "Localized A": ("alpha", 0, 1),
@@ -64,6 +65,18 @@ class TestBackupDryRun(unittest.TestCase):
             report = dry_run(self.build(Path(tmp), with_data=False))
             self.assertEqual([(r["storage"], r["storedValueCount"]) for r in report["scripts"]],
                              [("omitted", None), ("omitted", None)])
+
+    def test_convert_original_bytes_only_with_no_activation_or_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            backup = inactive_backup(self.build(Path(tmp)))
+            self.assertEqual(set(backup), {"format", "version", "files"})
+            self.assertEqual(backup["format"], "mediaforge-inactive-library")
+            self.assertEqual(backup["version"], 1)
+            for record, ns in zip(backup["files"], ("alpha", "beta"), strict=True):
+                self.assertEqual(set(record), {"sha256", "base64"})
+                self.assertEqual(b64decode(record["base64"], validate=True), code(ns))
+                self.assertEqual(record["sha256"], hashlib.sha256(code(ns)).hexdigest())
+            self.assertNotIn("fixture-secret", json.dumps(backup))
 
     def test_ambiguous_and_oversized_archives_are_refused(self):
         cases = [
