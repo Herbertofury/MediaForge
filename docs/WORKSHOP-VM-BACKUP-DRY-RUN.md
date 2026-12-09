@@ -101,10 +101,13 @@ synthetic script records; this is not an attestation of the Firefox UI,
 legacy Greasemonkey archives, or active runtime migration.
 
 
-## Tampermonkey File export (JSON)
+## Tampermonkey JSON export
 
-In Tampermonkey, use Dashboard, Utilities, then **File → Export**. Convert the
-local JSON backup into inactive Workshop copies:
+In Tampermonkey, use Dashboard, Utilities, then **File → Export**. If
+**TextArea → Export** is visible there, you can save its exported JSON text
+as UTF-8 instead. This does not require Tampermonkey's optional instant
+download permission. Open the JSON in Workshop's library backup review or
+convert it into inactive Workshop copies:
 
 ```text
 python -B tools/workshop_vm_backup.py backup.json --manager tampermonkey-json --inactive-backup NEW-workshop-backup.json
@@ -114,5 +117,13 @@ Only original script bytes from the documented
 [version 1 JSON layout](https://www.tampermonkey.net/documentation.php?q=deploying)
 are copied. ZIP uses a separate format and is not supported by this option.
 Keep the original backup for settings, values, dependencies and resources;
-none are imported, and nothing is activated. This was tested with a fixture
-based on the documented format, not a captured 5.5.x browser export.
+none are imported, and nothing is activated.
+
+A disposable Windows Chromium profile loaded the unmodified
+[Tampermonkey 5.5.1 Store package](https://chromewebstore.google.com/detail/tampermonkey/dhdgffkkebhmkfjojejmpbldmpobfkfo)
+as an unpacked test extension. Two synthetic editor originals matched the
+real TextArea export byte-for-byte. The matching local browser test accepts
+those files via `MFGX_TM_ACTUAL_JSON` and `MFGX_TM_EDITOR_ORIGINALS` (a JSON
+array of separately recorded editor strings). Do not include real backups
+or upstream extension files in this repository. The File/ZIP download
+permission path and Firefox dashboard export were not verified.
