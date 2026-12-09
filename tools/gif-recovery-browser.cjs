@@ -5,12 +5,16 @@ const {chromium}=require('playwright');
  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
  const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
  const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
- let browser,server,held=[],requests=0,verifyResponse;
+ let browser,server,held=[],requests=0,closedRetryRequests=0,verifyResponse;
  try{
   // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
   const input=await fs.readFile(path.join(__dirname,'../tests/fixtures/gif-recovery-motion.webm'));
   server=http.createServer((req,res)=>{
     if(req.url==='/hold.webm'){held.push(res);return;}
+    if(req.url==='/retry-closed.webm'){
+      if(++closedRetryRequests===1){held.push(res);return;}
+      return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
+    }
     if(req.url==='/verify.webm'){verifyResponse=res;held.push(res);return;}
     if(req.url!=='/read.webm')return res.writeHead(404).end();
     if(++requests<=2)return res.writeHead(503).end();
@@ -123,6 +127,29 @@ const {chromium}=require('playwright');
   assert.equal(await verifying.getByText('GIF saved.',{exact:true}).isVisible(),false);
   const finalFiles=await panel.evaluate(()=>chrome.downloads.search({state:'complete'}));
   assert.equal(finalFiles.length,3,'no additional save starts after the unverified receipt');
+  await verifying.close();
+  await panel.getByText(/closed while saving/).waitFor();
+  assert.equal(await panel.getByRole('button',{name:'Retry last GIF',exact:true}).isVisible(),false);
+  const closed=await panel.evaluate(url=>chrome.runtime.sendMessage({type:'mfgx:convertGif',
+    record:{url,type:'video'},options:{quality:'clean',fps:30,maxWidth:32}}),root+'/retry-closed.webm');
+  const closedTab=await workerFor(closed.jobId);
+  await closedTab.getByText('Fetching the original video locally.',{exact:true}).waitFor();
+  for(let i=0;i<150&&!closedRetryRequests;i++)await new Promise(r=>setTimeout(r,20));
+  assert.equal(closedRetryRequests,1);
+  await closedTab.close();
+  await panel.getByRole('button',{name:'Retry last GIF',exact:true}).waitFor();
+  await panel.reload();
+  const reopen=panel.getByRole('button',{name:'Retry last GIF',exact:true});
+  await reopen.waitFor();
+  assert.doesNotMatch(await panel.locator('#gif-result-message').innerText(),/127\.0\.0\.1|retry-closed\.webm/);
+  await reopen.click();
+  const duplicate=await panel.evaluate(jobId=>chrome.runtime.sendMessage({type:'mfgx:retryClosedGif',jobId}),closed.jobId);
+  assert.equal(duplicate.ok,false);
+  await panel.getByText('GIF saved. Primary source: 64 x 48. GIF: 32 x 24.',{exact:true}).waitFor({timeout:30000});
+  assert.equal(closedRetryRequests,2,'one new attempt with the original input, not a duplicate');
+  assert.equal(await reopen.isVisible(),false);
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,4);
+  console.log('GIF sidebar retry: closed converter recovered once with original quality options; uncertain save refused.');
   console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
    for(const h of held)h.destroy();

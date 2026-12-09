@@ -1110,7 +1110,7 @@ chrome.tabs.onUpdated?.addListener((tabId,info)=>{
   }
   if(info.status==='complete')schedulePageLoad(40);
 });
-const gifResult=$('#gif-result'), gifOpen=$('#gif-result-open'), gifMessage=$('#gif-result-message');
+const gifResult=$('#gif-result'), gifOpen=$('#gif-result-open'), gifRetry=$('#gif-result-retry'), gifMessage=$('#gif-result-message');
 let lastGifReport=null;
 const gifArea=chrome.storage?.session||chrome.storage?.local;
 function showGifResult(result){
@@ -1124,6 +1124,7 @@ function showGifResult(result){
     gifMessage.textContent=`GIF saved. ${alternate?'Alternate source':'Primary source'}: ${sourceWidth} × ${sourceHeight}. GIF: ${gifWidth} × ${gifHeight}.`;
   }else gifMessage.textContent=String(result.error||'GIF conversion did not finish.').slice(0,400);
   gifOpen.hidden=Boolean(saved)||!Number.isInteger(result.tabId);
+  gifRetry.hidden=Boolean(saved)||!(result.closedRetryUntil>Date.now());
 }
 gifOpen?.addEventListener('click',async()=>{
   if(!Number.isInteger(lastGifReport?.tabId))return;
@@ -1136,9 +1137,21 @@ gifOpen?.addEventListener('click',async()=>{
     gifMessage.textContent+=' The converter is closed. Check Downloads before starting again.';
   }
 });
+gifRetry?.addEventListener('click',async event=>{
+  if(!event.isTrusted||gifRetry.disabled||!(lastGifReport?.closedRetryUntil>Date.now()))return;
+  const previous=lastGifReport;
+  gifRetry.disabled=true;
+  try{
+    const outcome=await sendRuntime({type:'mfgx:retryClosedGif',jobId:previous.jobId});
+    if(!outcome?.ok)throw Error(outcome?.error||'The converter could not reopen. You can retry.');
+    setPill('GIF RETRY STARTED');
+  }catch(error){
+    if(lastGifReport?.jobId===previous.jobId){showGifResult(previous);gifMessage.textContent=String(error.message).slice(0,400);}
+  }finally{gifRetry.disabled=false;}
+});
 $('#gif-result-dismiss')?.addEventListener('click',async()=>{
   showGifResult(null);
-  await gifArea?.remove('mfgxGifLast').catch(()=>{});
+  await gifArea?.remove(['mfgxGifLast','mfgxGifClosedRetry']).catch(()=>{});
 });
 chrome.storage?.onChanged?.addListener((changes,scope)=>{
   if(scope==='session'&&changes.mfgxDownloadBatchLast)showDownloadReceipt(changes.mfgxDownloadBatchLast.newValue);

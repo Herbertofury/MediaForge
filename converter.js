@@ -32,7 +32,7 @@ async function fail(error){
   if(retryButton){retryButton.hidden=!recoveryJob||saveUncertain;retryButton.textContent=pendingOutput?'Retry save':'Retry conversion';}
   if(alternateButton)alternateButton.hidden=!alternateAvailable||!!pendingOutput||saveUncertain;
   if(closeButton)closeButton.hidden=false;
-  await terminal({ok:false,error:msg,uncertain:saveUncertain});
+  await terminal({ok:false,error:msg,uncertain:saveUncertain,accessLimited:error?.accessRefused===true||error?.rateLimited===true});
 }
 class MediaReadError extends Error {}
 function once(el,name,timeout=15000,signal){
