@@ -94,6 +94,7 @@ MFGX_EXTENSION_DIR="$runtime" node tools/image-header-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/video-dimension-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/x-attribution-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/x-mutation-batch-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/content-frame-settings-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/responsive-quality-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/download-receipt-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/tiktok-permission-browser.cjs
