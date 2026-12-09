@@ -25,8 +25,19 @@
     {
       "key": "modes",
       "acceptance": "Prove native, original and hybrid modes, updates, permission review, rollback and preserved edits.",
-      "status": "pending",
-      "evidence": []
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "1c21819b64769c38142c8b4d5f863e755256dcdd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48245752664",
+          "scope": "Hosted Chromium verified recovery from an interrupted native registration update: previously reviewed bytes restored, or the uncertain registration removed. This tests the separate developer companion only, not hybrid mode or live HTTPS permissions."
+        },
+        {
+          "commit": "d3ac05fde559aea72b10e103797304bb3af8e6e9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48247489850",
+          "scope": "Hosted Chromium stopped one native registration, preserved the reviewed copy on reload, refused corrupt bytes, and restored only after explicit review. Separate Windows Opera GX passed. No production install, Gecko admission or hybrid mode acceptance."
+        }
+      ]
     },
     {
       "key": "marketplace",
@@ -66,6 +77,11 @@
           "commit": "e6cb496644ad6eda6903bc12c32490f56893a974",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48224060746",
           "scope": "Packaged Chromium verified a stalled first-party backup worker terminates once, restores focus, leaves no partial import, and allows the same file to be retried. Not arbitrary userscript preemption."
+        },
+        {
+          "commit": "4e7828e0dcdcc3424ca0712b4ccac4a9a5f05534",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249982866",
+          "scope": "Packaged Chromium stopped a stale first-party comparison worker once, restored focus, showed no partial rows, and retried the same files. Syntax shares the bounded lifecycle. No arbitrary userscript control verified."
         }
       ]
     },
@@ -163,7 +179,7 @@
     {
       "key": "migration",
       "acceptance": "Prove nondestructive import/export, recovery, profiles and cross-manager migration.",
-      "status": "pending",
+      "status": "candidate",
       "evidence": [
         {
           "commit": "a57381c0e02cbe37fa4016401965a0825b147985",
@@ -184,20 +200,37 @@
           "commit": "8cb2a933d7662f578806b56de3e999f4a0c69ea4",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48243071997",
           "scope": "Hosted Chromium restored original bytes from controlled root archives. Separate Windows Chromium, Opera GX and disposable Firefox 162 tests restored actual official ScriptCat and Violentmonkey dashboard exports without running scripts, refused count mismatches, and checked exact originals. No signed Firefox package, settings migration, or other-manager parity."
+        },
+        {
+          "commit": "63e89b3f9cf09a2afeed4575a736dd25fb814714",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249545942",
+          "scope": "Actual Tampermonkey 5.5.1 TextArea export round-tripped two synthetic exact originals in Windows Chromium and refused a wrong count. The hosted run tested the standard packaged harness and synthetic JSON only. File/ZIP download permissions, Firefox dashboard, settings and activation remain unverified."
         }
       ]
     },
     {
       "key": "architecture",
       "acceptance": "Review reusable engine adoption, bounds, idle cost, dependencies and compatibility.",
-      "status": "pending",
-      "evidence": []
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "4e7828e0dcdcc3424ca0712b4ccac4a9a5f05534",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249982866",
+          "scope": "Separate packaged Windows Noxviola candidate 401824013130a106728ad20546dc4a8367186ce1 (Herbertofury/Noxviola PR 23) opened the exact Workshop test extension from its real sidebar after an owned-link fix and restored two inactive originals. Hosted MediaForge CI did not run Noxviola. Draft browser host and no universal extension API readiness."
+        }
+      ]
     },
     {
       "key": "benchmarks",
       "acceptance": "Run equivalent and repeated workload benchmarks on supported shipped browsers.",
-      "status": "pending",
-      "evidence": []
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "0ada7e7f2b2938505dcaae10f2faea4c0ad105cd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48250309555",
+          "scope": "Twelve locally repeated Windows runs per lane in Chromium and Opera GX matched the same 600 records and original text in the native fixture and official Violentmonkey 2.50.0. Native reached the result sooner but DOM work was not faster. Hosted CI tested packaged regressions, not the external vendor comparison. No field INP, broad performance superiority or shipped-browser claim."
+        }
+      ]
     },
     {
       "key": "upstream-maintenance",
