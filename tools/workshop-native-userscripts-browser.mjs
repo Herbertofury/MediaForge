@@ -58,7 +58,7 @@ try{
  };
  const code=['// ==UserScript==','// @name Native loopback fixture','// @match http://127.0.0.1/allowed/*',
    '// @exclude-match http://127.0.0.1/allowed/private','// @grant none','// @run-at document-end','// ==/UserScript==',
-   "document.documentElement.dataset.nativeFixture='native';"].join('\n');
+   "globalThis.__mfgxNativeIsolation='primary';document.documentElement.dataset.nativeFixture='native';"].join('\n');
  const expectedDigest=await control.evaluate(async code=>{
    const {reviewNativeScript}=await import('/runner.mjs');
    return (await reviewNativeScript(new TextEncoder().encode(code).buffer,'http://127.0.0.1')).digest;
@@ -81,6 +81,28 @@ try{
  await assert.rejects(register(code+'\n// changed after review'),/reviewed script bytes changed/);
  const scriptId=await register();
  await positive();
+ const second=code.replace('@name Native loopback fixture','@name Independent loopback fixture')
+   .replace("globalThis.__mfgxNativeIsolation='primary';document.documentElement.dataset.nativeFixture='native';",
+     "document.documentElement.dataset.nativeSecond='ready';document.addEventListener('mfgx-fixture-check',()=>{document.documentElement.dataset.nativeSecond=typeof globalThis.__mfgxNativeIsolation;});");
+ const secondId=await control.evaluate(async source=>{
+   const {reviewNativeScript,activateReviewedNativeScript}=await import('/runner.mjs');
+   const origin='http://127.0.0.1',bytes=new TextEncoder().encode(source).buffer;
+   const plan=await reviewNativeScript(bytes,origin);
+   return activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,bytes,origin,expectedDigest:plan.digest});
+ },second);
+ assert.notEqual(secondId,scriptId);
+ await positive();
+ await inert.locator('html[data-native-second=ready]').waitFor({state:'attached',timeout:3500});
+ assert.equal(await inert.evaluate(()=>typeof globalThis.__mfgxNativeIsolation),'undefined','no page-global exposure');
+ await inert.evaluate(()=>document.dispatchEvent(new Event('mfgx-fixture-check')));
+ await inert.locator('html[data-native-second=undefined]').waitFor({state:'attached',timeout:3500});
+ await control.evaluate(async id=>{
+   const {deactivateReviewedNativeScript}=await import('/runner.mjs');
+   await deactivateReviewedNativeScript(chrome.userScripts,id);
+ },secondId);
+ await positive();
+ assert.equal(await inert.locator('html').getAttribute('data-native-second'),null);
+ console.log('Native Workshop: two approved scripts on the same page do not share globals; neither exposes its world to the page.');
  await negative(sibling);
  await negative(excluded);
  await negative(other);

@@ -44,6 +44,18 @@ production Workshop integration.
 
 Reference: [Chromium User Scripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
 
+The runner requires a separate USER_SCRIPT world for each registration and
+checks that the browser actually retained it. A replacement keeps the original
+slot's world. The loopback browser test registers two distinct scripts on the
+same page and verifies both the page and the second script cannot read the
+first script's global. This isolates JavaScript globals, not the shared DOM
+or main-thread CPU. No messaging or GM permission was added.
+
+A legacy registration using a shared default world is not treated as a
+verified dedicated-world registration. Remove it explicitly in the developer
+companion, then review the local file to register again. The companion's
+one-active-script UI rule remains unchanged.
+
 ## Reviewed replacement and rollback
 
 The isolated Chromium rehearsal can replace the registered script using its browser-native update operation. The user selects and reviews a local file, sees both the new and current SHA-256, then deliberately applies it. A missing grant, stale baseline, changed routes, changed timing or unreadable registration is refused. The browser keeps one registration, reads back the updated bytes, and runs the replacement only on future matching loads. Rollback uses the same flow with the original local file; this rehearsal does not store or silently select it. Removal still unregisters only that slot. No production extension permission is changed. [Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
