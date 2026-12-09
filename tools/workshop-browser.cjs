@@ -565,7 +565,11 @@ async function main() {
     assert.equal(await backupFile.inputValue(),'','the same file must be selectable while a preview is still pending');
     await page.getByRole('searchbox',{name:'Search the local catalog'}).fill('hoothin');
     await uploadBackup(maximumBackup);
-    await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+    await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor().catch(async error=>{
+      console.error(JSON.stringify({backupStatus:await page.locator('#backup-status').textContent(),
+        pickerEmpty:(await backupFile.inputValue())==='',lifecycle:await page.evaluate(()=>window.backupLifecycle)}));
+      throw error;
+    });
     assert.deepEqual(await page.evaluate(()=>window.backupLifecycle),{started:3,terminated:3});
     assert.equal(await libraryRows.count(),0);
     await backupRestore.click();
