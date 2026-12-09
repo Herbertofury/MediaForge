@@ -2,6 +2,7 @@ import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceRevie
   from './runner.mjs';
 
 import {site as origin,target} from './companion-site.mjs';
+import {runOneShotWorker} from './worker-budget.mjs';
 const prefix='mfgx-reviewed-';
 const browserApi=globalThis.browser??globalThis.chrome;
 const gecko=target==='firefox';
@@ -35,6 +36,7 @@ function rememberPrevious({currentDigest,nextDigest,code}){
     ...(stillUsable?[stillUsable]:[])
   ]));
 }
+let syntaxJob;
 let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null, paused=false;
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
@@ -57,11 +59,27 @@ function state() {
 }
 function clearReview() {
   generation++;
+  syntaxJob?.cancel();syntaxJob=null;
   pending=null;
   for(const id of ['name','matches','excludes','grants','digest','prior-digest'])status(id,'');
   ui('receipt').hidden=true;
   state();
 }
+async function checkCandidate(bytes,turn){
+  const plan=await reviewNativeScript(bytes,origin);
+  if(turn!==generation)return null;
+  const worker=new Worker(new URL('./syntax-worker.mjs',import.meta.url),{type:'module'});
+  const job=syntaxJob=runOneShotWorker(worker,plan.registration.js.at(-1).code,5000);
+  const result=await job.result;
+  if(syntaxJob===job)syntaxJob=null;
+  if(turn!==generation)return null;
+  if(result.state==='message'&&result.data?.ok===true)return plan;
+  const {line,column}=result.data??{};
+  if(Number.isInteger(line)&&line>0&&Number.isInteger(column)&&column>0)
+    throw Error('Classic JavaScript syntax error at line '+line+', column '+column+'. Nothing was registered.');
+  throw Error('The local syntax check did not finish. Nothing was registered.');
+}
+window.addEventListener('pagehide',()=>{generation++;syntaxJob?.cancel();});
 function showReview(plan,bytes,prior,pausedRecord=null,rollback=null) {
   pending={bytes,digest:plan.digest,prior,pausedRecord,rollback};
   status('name',plan.name);
@@ -158,7 +176,9 @@ async function refresh() {
           if(!chosen||chosen.previousDigest!==version.previousDigest)
             throw Error('The previous version changed. Check browser access and review again.');
           const bytes=new TextEncoder().encode(chosen.code).buffer;
-          const plan=await reviewNativeScript(bytes,origin);
+          status('review-status','Checking the previous version locally.');
+          const plan=await checkCandidate(bytes,generation);
+          if(!plan)return;
           if(plan.digest!==chosen.previousDigest)throw Error('The previous version failed its integrity check. Nothing changed.');
           await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest});
           showReview(plan,bytes,current,null,raw);
@@ -207,7 +227,10 @@ async function refresh() {
       const saved=JSON.parse(raw);
       if(typeof saved.code!=='string'||saved.code.length>MAX_NATIVE_SCRIPT_BYTES)throw Error('The paused copy could not be verified.');
       const bytes=new TextEncoder().encode(saved.code).buffer;
-      const plan=await reviewNativeScript(bytes,origin);
+      clearReview();
+      status('review-status','Checking the paused copy locally.');
+      const plan=await checkCandidate(bytes,generation);
+      if(!plan)return;
       if(plan.digest!==saved.digest)throw Error('The paused copy failed its integrity check. It will not run.');
       showReview(plan,bytes,null,raw);
       status('outcome','Review does not run the script. Confirm Resume reviewed script to enable it for new pages.');
@@ -321,11 +344,11 @@ ui('source').addEventListener('change',async()=>{
     status('review-status','Choose a local userscript up to 256 KiB.');
     return;
   }
-  status('review-status','Checking declarations locally.');
+  status('review-status','Checking declarations and classic JavaScript syntax locally.');
   try {
     const bytes=await file.arrayBuffer();
-    const plan=await reviewNativeScript(bytes,origin);
-    if(turn!==generation)return;
+    const plan=await checkCandidate(bytes,turn);
+    if(!plan||turn!==generation)return;
     showReview(plan,bytes,prior);
   } catch(error) {
     if(turn===generation) status('review-status',error.message);

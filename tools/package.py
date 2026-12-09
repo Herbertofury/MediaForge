@@ -165,7 +165,8 @@ def package(out, revision, *, public=False, firefox_workshop=False):
     if workshop and b'id="workshop-permissions-check"' in blob('workshop.html'):
         runtime += ('src/workshop/permission-receipt.mjs',)
     if workshop and b'id="source-editor-companion-check"' in blob('workshop.html'):
-        runtime += ('src/workshop/native-script-plan.mjs', 'src/workshop/native-compatibility-worker.mjs')
+        runtime += ('src/workshop/native-script-plan.mjs', 'src/workshop/native-compatibility-worker.mjs',
+                    'src/workshop/native-classic-syntax.mjs')
     if workshop and b'id="chapter-project-file"' in blob('workshop.html'):
         runtime += ('src/workshop/chapter-project.mjs', 'src/workshop/chapter-project-worker.mjs')
         if 'src/workshop/strict-json.mjs' not in runtime and b'./strict-json.mjs' in blob('src/workshop/chapter-project.mjs'):

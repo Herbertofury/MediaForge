@@ -58,11 +58,18 @@ def package(output, site, *, browser="chromium", fixture_loopback=False):
         "tools/workshop-native-preview/preview.css": "preview.css",
         "tools/workshop-native-preview/preview.mjs": "preview.mjs",
         "src/workshop/script-metadata.js": "script-metadata.js",
+        "tools/workshop-native-preview/syntax-worker.mjs": "syntax-worker.mjs",
+        "src/workshop/worker-budget.mjs": "worker-budget.mjs",
+        "src/workshop/native-classic-syntax.mjs": "src/workshop/native-classic-syntax.mjs",
+        "vendor/acorn/acorn.mjs": "vendor/acorn/acorn.mjs",
+        "vendor/acorn/LICENSE": "vendor/acorn/LICENSE",
         "src/workshop/native-script-runner.mjs": "runner.mjs",
         "src/workshop/native-script-plan.mjs": "native-script-plan.mjs",
         "LICENSE": "LICENSE",
     }.items():
-        copyfile(ROOT / source, output / dest)
+        target = output / dest
+        target.parent.mkdir(parents=True, exist_ok=True)
+        copyfile(ROOT / source, target)
 
 
 if __name__ == "__main__":
