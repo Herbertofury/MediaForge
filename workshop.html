@@ -231,6 +231,22 @@
         <div id="backup-status" class="inspection-state" role="status" tabindex="-1"></div>
       </details>
     </details>
+
+    <details class="pane rules compare" id="source-diff">
+      <summary>Compare two local script files</summary>
+      <p class="hint">See exact line changes in a worker. Nothing is saved, run, or sent.</p>
+      <form class="rules-form" id="source-diff-form">
+        <label for="source-diff-before">Current script file</label>
+        <input id="source-diff-before" type="file" accept=".js,.mjs,.txt">
+        <label for="source-diff-after">Proposed script file</label>
+        <input id="source-diff-after" type="file" accept=".js,.mjs,.txt">
+        <button class="button button-primary" type="submit" id="source-diff-submit">Compare local files</button>
+        <button class="button button-quiet" type="button" id="source-diff-cancel" hidden>Cancel source comparison</button>
+      </form>
+      <p class="inspection-state" id="source-diff-status" role="status"></p>
+      <ol class="local-library-rows" id="source-diff-rows"></ol>
+    </details>
+
     <details class="pane rules compare" id="compare">
       <summary>Compare script versions</summary>
       <p class="section-copy">See which declarations changed before you decide whether to update. The comparison is local and does not inspect or execute script code.</p>
