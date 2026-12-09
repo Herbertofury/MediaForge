@@ -1093,7 +1093,7 @@
     };
 
     const selector = deep
-      ? 'img,video,audio,a[href],link[href][as],link[href][type],object[data],embed[src],svg image,[style*="url("]'
+      ? 'img,video,audio,a[href],link[href][as],link[href][type],object[data],embed[src],svg image,[style*="url(" i],[style*="image-set(" i]'
       : 'img,video,audio,svg image';
     let inspected = 0;
     for (const root of collectRoots()) {
@@ -1136,8 +1136,12 @@
           const url = directMediaUrl(node.href?.baseVal || node.getAttribute('href'));
           if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'png') || 'png', title: document.title, thumb: url, source: 'svg-image' }, 'svg-image');
         }
-        if (deep && node.getAttribute?.('style')?.includes('url(')) {
-          for (const raw of extractCssUrls(node.getAttribute('style') || '')) {
+        const inlineStyle = deep ? node.getAttribute?.('style') : '';
+        if (inlineStyle && /(?:url|image-set)\(/i.test(inlineStyle)) {
+          // CSSOM canonicalizes valid string-form image-set candidates into
+          // url() without fetching them or guessing device scale or originals.
+          const value = /image-set\(/i.test(inlineStyle) ? node.style?.cssText : inlineStyle;
+          for (const raw of extractCssUrls(value)) {
             const url = cssMediaUrl(raw);
             if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: node.getAttribute?.('aria-label') || node.getAttribute?.('title') || document.title, thumb: url, source: 'inline-css' }, 'inline-css');
           }

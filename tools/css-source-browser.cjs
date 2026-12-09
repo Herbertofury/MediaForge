@@ -21,7 +21,11 @@ const {chromium}=require('playwright');
       return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
         '<!doctype html><base href="/alternate/"><link rel="icon" href="data:,">'+
         '<link rel="stylesheet" href="/assets/outer.css"><style>.unused{background-image:url("embedded.svg");filter:url("#local-filter")}</style>'+
-        '<div style="--image: url(&quot;declared-inline.svg&quot;)"></div><video preload="none" src="/existing-video.mp4"></video>');
+        '<div style="--image: url(&quot;declared-inline.svg&quot;)"></div>'+
+        '<div style="display:none; background-image:IMAGE-SET(&quot;detail-1x.webp&quot; 1x, &quot;detail-3x.webp&quot; 3x)"></div>'+
+        '<div style="display:none; background-image:-webkit-image-set(&quot;legacy-2x.webp&quot; 2x)"></div>'+
+        '<div style="display:none; --not-an-image-set: image-set(&quot;untyped-custom.webp&quot; 2x); background-image:image-set(url(&quot;invalid.webp&quot;) nonsense)"></div>'+
+        '<video preload="none" src="/existing-video.mp4"></video>');
     }
     if(styles[req.url])return res.writeHead(200,{'Content-Type':'text/css'}).end(styles[req.url]);
     return res.writeHead(404).end();
@@ -46,11 +50,13 @@ const {chromium}=require('playwright');
       return result.records.map(r=>[new URL(r.url).pathname,r.source]).sort((a,b)=>a[0].localeCompare(b[0]));
     },source);
     assert.deepEqual(found,[
-      ['/alternate/declared-inline.svg','inline-css'],['/alternate/embedded.svg','stylesheet'],
+      ['/alternate/declared-inline.svg','inline-css'],['/alternate/detail-1x.webp','inline-css'],
+      ['/alternate/detail-3x.webp','inline-css'],['/alternate/embedded.svg','stylesheet'],
+      ['/alternate/legacy-2x.webp','inline-css'],
       ['/assets/original.webp','stylesheet'],['/assets/photo.svg','stylesheet'],['/existing-video.mp4','video'],
     ]);
     assert.deepEqual(seen.sort(),['/assets/nested/inner.css','/assets/outer.css','/page/current']);
-    console.log('CSS discovery: four exact CSS sources plus the unchanged video; no assets fetched or fragment/import files shown.');
+    console.log('CSS discovery: CSS originals and inline image-set alternatives plus the unchanged video; no assets fetched or fragment/import files shown.');
   }finally{
     await context?.close();
     server.closeAllConnections();
