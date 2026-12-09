@@ -2,6 +2,22 @@ import {idPrefix, scope, MAX_NATIVE_SCRIPT_BYTES, reviewNativeScript} from './na
 
 export {MAX_NATIVE_SCRIPT_BYTES, reviewNativeScript} from './native-script-plan.mjs';
 
+// A world identifier alone does not establish what that world can do.
+// Never overwrite settings here: an unexpected configuration requires review.
+export async function verifyReviewedNativeWorld(api,id) {
+  if(typeof api?.getWorldConfigurations!=='function')
+    throw Error('This browser cannot verify the script world configuration');
+  const worlds=await api.getWorldConfigurations();
+  if(!Array.isArray(worlds)||worlds.some(row=>!row||typeof row!=='object'||
+      (row.worldId!==undefined&&typeof row.worldId!=='string')))
+    throw Error('Browser script world settings could not be verified');
+  for(const row of worlds){
+    if(row.worldId&&row.worldId!==id)continue;
+    if(row.csp!==undefined||(row.messaging!==undefined&&row.messaging!==false))
+      throw Error('The script world has custom security or messaging settings. Normal registration was not approved.');
+  }
+}
+
 // The user-facing caller must separately request and obtain browser site
 // permission from an explicit gesture. This function never requests access,
 // expands scope, silently replaces an existing registration, or uses another
@@ -15,6 +31,7 @@ export async function activateReviewedNativeScript({api, permissions, bytes, exp
     throw Error('This browser cannot verify a separate execution world for each script');
   }
   const id = plan.registration.id;
+  await verifyReviewedNativeWorld(api,id);
   await api.register([plan.registration]);
   try {
     const actual = await readSlot(api,id,origin);
@@ -57,7 +74,9 @@ async function readSlot(api,id,origin) {
   const entries=await api.getScripts({ids:[id]});
   const current=Array.isArray(entries)&&entries.length===1?entries[0]:null;
   if(current?.id!==id)throw Error('The existing registration could not be verified');
-  return inspectReviewedNativeRegistration(current,origin);
+  const inspected=await inspectReviewedNativeRegistration(current,origin);
+  await verifyReviewedNativeWorld(api,id);
+  return inspected;
 }
 
 export async function inspectReviewedNativeRegistration(current,origin) {
@@ -97,8 +116,10 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   if(installed?.digest===current.digest)
     throw Error('Updated browser registration could not be confirmed. The previous version is unchanged.');
   try {
-    if(await permissions.contains({origins:[next.origin+'/*']}))
+    if(await permissions.contains({origins:[next.origin+'/*']})){
+      await verifyReviewedNativeWorld(api,id);
       await api.update([{id,js:current.registration.js}]);
+    }
   }catch {}
   const recovered=await read();
   if(recovered?.digest===current.digest)
@@ -126,7 +147,7 @@ export async function reviewedNativeRegistrationState({api,permissions,receipt})
     if(!await permissions.contains({origins:[origin+'/*']})) return {state:'permission-required'};
     const entries=await api.getScripts({ids:[receipt.id]});
     if(Array.isArray(entries)&&entries.length===0) return {state:'not-registered'};
-    const installed=await readSlot({getScripts:async()=>entries},receipt.id,origin);
+    const installed=await readSlot({getScripts:async()=>entries,getWorldConfigurations:()=>api.getWorldConfigurations()},receipt.id,origin);
     if(installed.digest!==receipt.digest) return {state:'needs-review'};
     return {state:'registered',digest:installed.digest};
   } catch {

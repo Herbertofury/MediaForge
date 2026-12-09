@@ -129,6 +129,19 @@ try{
  await toggleConsent(details,toggle);
  await control.reload();
  assert.equal(await capability(),true);
+ const reviewedWorld='mfgx-reviewed-'+expectedDigest;
+ await control.evaluate(async worldId=>{
+   // A more restrictive test override is still not the reviewed default.
+   await chrome.userScripts.configureWorld({worldId,csp:"script-src 'none'; object-src 'none'",messaging:false});
+ },reviewedWorld);
+ try{
+   await assert.rejects(register(),/custom security or messaging settings/);
+   await negative(target);
+   assert.equal(await control.evaluate(async id=>(await chrome.userScripts.getScripts({ids:[id]})).length,reviewedWorld),0);
+ }finally{
+   await control.evaluate(worldId=>chrome.userScripts.resetWorldConfiguration(worldId),reviewedWorld);
+ }
+ console.log('Native companion world review: a custom CSP blocked registration; no code ran or slot was created.');
  const lifecycleScripts=[
    ['early','document-start',`document.addEventListener('workshop-parser-start',()=>{
      document.documentElement.dataset.early=document.readyState+':'+!!document.getElementById('parser-tail');
@@ -320,6 +333,7 @@ try{
    const native=chrome.userScripts;
    let reads=0,writes=0;
    const api=interruptRead?{
+     getWorldConfigurations:()=>native.getWorldConfigurations(),
      getScripts:async filter=>{
        if(++reads===2)throw Error('Simulated interruption to update readback');
        return native.getScripts(filter);
