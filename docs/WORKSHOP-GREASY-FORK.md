@@ -65,6 +65,21 @@ identity from matching names; revision checks and local follows are still
 Greasy Fork-specific. No executable content or listing assets are fetched.
 
 
+## Compare two public script catalogs
+
+Choose **Compare Greasy Fork and ScriptCat** to opt in. Before submitting,
+Workshop shows both destinations. A search makes one anonymous metadata
+request to each and displays each provider's available listings as soon
+as it responds. If either provider errors or is rate-limited, the other
+provider's results stay available with a separate status.
+
+The provider identity stays attached to each listing. Two providers can
+publish the same title or numeric ID; Workshop does not pretend that these
+are the same script. No script sources, previews, permissions, credentials,
+or installation state are requested. GitHub repository search remains
+separate. The local packaged fixture can additionally use the real two
+listing APIs with `MFGX_PAIRED_CATALOG_LIVE=1`.
+
 ## GitHub repository discovery
 
 Choose **GitHub repositories** to search public repositories tagged
