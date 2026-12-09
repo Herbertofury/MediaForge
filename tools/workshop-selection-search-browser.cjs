@@ -108,6 +108,7 @@ async function main() {
     const sample=sampler.getByRole('button',{name:'Measure the source tab',exact:true});
     const cancelSample=sampler.getByRole('button',{name:'Cancel page sample',exact:true});
     const sampleState=sampler.locator('#page-sample-status');
+    const comparison=sampler.getByRole('region',{name:'Previous and current sample'});
     // Establish that a wrong extension page is explicitly refused.
     const unauthorized=await panel.evaluate(async url=>{
       const [tab]=await chrome.tabs.query({url});
@@ -126,6 +127,7 @@ async function main() {
     await Promise.all([(async()=>{await runLongTask();await runLongTask();})(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*No input event of 16 ms or longer was reported.*Page-level only/).waitFor({timeout:6500})]);
     const aggregate=(await sampleState.textContent()).match(/([0-9]+) ms beyond the first 50 ms of each task during the sample/);
     assert.ok(aggregate&&Number(aggregate[1])>=110&&Number(aggregate[1])<=3000,'two real tasks should accumulate the portion above 50 ms');
+    assert.equal(await comparison.isVisible(),false,'one sample is not a comparison');
     console.log('Workshop sampled task budget: reports accumulated time over 50 ms per observed task within the requested window.');
     assert.equal(visibleResources,0);
     assert.equal(privateResources,0);
@@ -150,14 +152,21 @@ async function main() {
     assert.doesNotMatch(networkReceipt,/127\.0\.0\.1|private-sample-visible|sensitive-cross-resource|secret/);
     assert.equal(visibleResources,2);
     assert.equal(privateResources,1);
+    await comparison.getByText(/^Long tasks: [1-9]\d* → \d+$/).waitFor();
+    await comparison.getByText('Completed HTTP loads: 0 → 2',{exact:true}).waitFor();
+    assert.equal(await comparison.getByText('Transfer bytes for all observed loads',{exact:false}).count(),0);
+    assert.equal(await comparison.getByText('Slowest observed input',{exact:false}).count(),0);
+    assert.doesNotMatch(await comparison.textContent(),/127\.0\.0\.1|private|secret/);
     console.log('Workshop resource sample: two real loads, one visible size and one withheld, no URL exposed or requests initiated.');
     await sample.click();
     await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    assert.equal(await comparison.isVisible(),false,'a new attempt must not display obsolete comparisons');
     await source.evaluate(async()=>{
       await new Promise(resolve=>setTimeout(resolve,220));
       await Promise.all(Array.from({length:129},(_,index)=>fetch('/private-sample-visible?cap='+index).then(r=>r.text())));
     });
     await sampleState.getByText(/First 128 completed HTTP loads observed/).waitFor({timeout:6500});
+    assert.equal(await comparison.getByText('Completed HTTP loads',{exact:false}).count(),0,'capped loads cannot look like complete measurements');
     assert.equal(visibleResources,131);
     console.log('Workshop resource sample budget: 129 completed loads reported as a bounded first 128.');
     await sample.click();
@@ -186,6 +195,10 @@ async function main() {
     assert.equal(sampleResult.includes('Slow fixture interaction'),false);
     assert.equal(await sampler.locator('#page-sample-target').textContent(),'Source: '+new URL(origin).host);
     const originalSource=source.url();
+    await source.evaluate(()=>history.pushState({},'', '/changed-sample-route?private=local'));
+    await sample.click();
+    await sampleState.getByText(/Page-level only/).waitFor({timeout:6500});
+    assert.equal(await comparison.isVisible(),false,'a new route cannot reuse the previous comparison baseline');
     await source.goto(privateOrigin+'/alternate-sample-page?secret=not-displayed');
     await source.getByText('Do not sample this origin').waitFor();
     await sample.click();
@@ -198,6 +211,7 @@ async function main() {
     console.log('Workshop source sample scope: refused a reused tab after a different origin opened and exposed no path or query.');
     console.log('Workshop input timing: measured a trusted slow input but no input for a standalone task; stored no event details.');
     console.log('Workshop page sample: detected a real page-level long task, refused other extension pages, canceled and retried without script attribution.');
+    console.log('Workshop sample comparison: two explicit same-page observations, incomplete metrics excluded and route changes reset the private baseline.');
 
     await workshop.locator('#searchjumper-card').getByRole('link',{name:'Search selected text'}).click();
     const input=workshop.getByRole('textbox',{name:'Search words'});

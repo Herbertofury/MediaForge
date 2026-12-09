@@ -857,7 +857,9 @@ const startPageSample=document.getElementById('start-page-sample');
 const cancelPageSample=document.getElementById('cancel-page-sample');
 const pageSampleStatus=document.getElementById('page-sample-status');
 const pageSampleTarget=document.getElementById('page-sample-target');
-let pageSample=null,sampleOrigin=null;
+const pageComparison=document.getElementById('page-sample-comparison');
+const pageComparisonRows=document.getElementById('page-sample-comparison-values');
+let pageSample=null,sampleOrigin=null,priorPageSample=null;
 const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token,origin:sampleOrigin},{frameId:0});
 async function readPageSampleTarget(){
   if(selectionTab===null)return;
@@ -873,6 +875,28 @@ async function readPageSampleTarget(){
 }
 if(selectionTab===null)pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';
 else void readPageSampleTarget();
+function clearPageComparison(){
+  priorPageSample=null;pageComparison.hidden=true;pageComparisonRows.replaceChildren();
+}
+function comparePageSample(scope,values){
+  pageComparisonRows.replaceChildren();pageComparison.hidden=true;
+  if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){priorPageSample=null;return;}
+  const previous=priorPageSample;
+  priorPageSample={scope,values};
+  if(previous?.scope!==scope)return;
+  const metrics=[
+    ['Long tasks','taskCount',''],
+    ['Time beyond 50 ms per task','taskExcess',' ms'],
+    ['Slowest observed input','input',' ms'],
+    ['Completed HTTP loads','loads',''],
+    ['Transfer bytes for all observed loads','bytes',' bytes'],
+  ];
+  for(const [label,key,unit] of metrics){
+    if(values[key]===undefined||previous.values[key]===undefined)continue;
+    pageComparisonRows.append(element('li',label+': '+previous.values[key]+unit+' → '+values[key]+unit));
+  }
+  pageComparison.hidden=!pageComparisonRows.childElementCount;
+}
 function finishPageSample(job,message,stop=false){
   if(pageSample!==job)return;
   pageSample=null;clearTimeout(job.timer);
@@ -885,13 +909,16 @@ function finishPageSample(job,message,stop=false){
 startPageSample.addEventListener('click',async event=>{
   if(!event.isTrusted||!sampleOrigin||pageSample)return;
   const job=pageSample={token:crypto.randomUUID()};
+  pageComparison.hidden=true;
   startPageSample.disabled=true;cancelPageSample.hidden=false;
   pageSampleStatus.textContent='Measuring the source tab for three seconds.';
   job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
   try {
     const answer=await requestSample('mfgx:measurePageSample',job.token);
+    if(pageSample!==job)return;
     if(answer?.ok===true){
       const tasks=answer.tasks;
+      const comparable={};
       let taskText='Long-task timing unavailable.';
       if(tasks&&Number.isInteger(tasks.count)&&tasks.count>=0&&tasks.count<=128&&
          Number.isFinite(tasks.maxMs)&&tasks.maxMs>=0&&typeof tasks.truncated==='boolean'){
@@ -900,10 +927,15 @@ startPageSample.addEventListener('click',async event=>{
         const excess=Number.isInteger(tasks.excessMs)&&tasks.excessMs>=0&&tasks.excessMs<=3000?
           ' '+(tasks.truncated?'At least ':'')+tasks.excessMs+' ms beyond the first 50 ms of each task during the sample.':'';
         taskText=count+' long '+(tasks.count===1?'task':'tasks')+' observed.'+longest+excess;
+        if(!tasks.truncated){
+          comparable.taskCount=tasks.count;
+          if(Number.isInteger(tasks.excessMs)&&tasks.excessMs>=0&&tasks.excessMs<=3000)comparable.taskExcess=tasks.excessMs;
+        }
       }
       const input=answer.inputMs;
       const inputText=Number.isInteger(input)&&input>=16&&input<=3000?'Slowest observed input event: '+input+' ms.':
         input===0?'No input event of 16 ms or longer was reported.':'Input timing unavailable.';
+      if(Number.isInteger(input)&&input>=16&&input<=3000)comparable.input=input;
       const r=answer.resources;
       let resourceText='Resource timing unavailable.';
       if(r&&Number.isInteger(r.count)&&r.count>=0&&r.count<=128&&Number.isInteger(r.sized)&&
@@ -915,20 +947,31 @@ startPageSample.addEventListener('click',async event=>{
           (r.sized?'Browser reported '+r.transferBytes+' transfer bytes across '+r.sized+' of those loads. ':'')+
           (r.count>r.sized?(r.count-r.sized)+' had a zero or unavailable transfer size.':''):
           'No completed HTTP loads were observed during this sample.';
+        if(!r.truncated){
+          comparable.loads=r.count;
+          if(r.sized===r.count)comparable.bytes=r.transferBytes;
+        }
       }
+      comparePageSample(answer.comparisonScope,comparable);
       finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' Page-level only, no script attribution.');
-    }else finishPageSample(job,{
+    }else {
+      if(answer?.reason==='changed')clearPageComparison();
+      finishPageSample(job,{
       unsupported:'This browser does not expose timing for the source tab.',
       changed:'The source page changed. Nothing was recorded. Reopen Workshop from the page you want to measure.',
       busy:'This tab is already being sampled. Wait and try again.',
-    }[answer?.reason]||'The source tab sample was unavailable.');
+      }[answer?.reason]||'The source tab sample was unavailable.');
+    }
   }catch {finishPageSample(job,'The source tab sample was unavailable.');}
 });
 cancelPageSample.addEventListener('click',()=>{
   if(pageSample)finishPageSample(pageSample,'Page sample canceled. Nothing was recorded.',true);
 });
 timingPanel.addEventListener('toggle',()=>{
-  if(!timingPanel.open&&pageSample)finishPageSample(pageSample,'Page sample canceled. Nothing was recorded.',true);
+  if(!timingPanel.open){
+    if(pageSample)finishPageSample(pageSample,'Page sample canceled. Nothing was recorded.',true);
+    clearPageComparison();
+  }
 });
 window.addEventListener('pagehide',()=>{
   if(pageSample)finishPageSample(pageSample,'',true);

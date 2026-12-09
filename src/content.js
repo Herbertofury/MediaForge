@@ -1904,7 +1904,7 @@
   // Explicit, bounded page-level observation. No monitoring when idle and no
   // entry attribution, URL or resource names shared with Workshop.
   const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,longTaskFloorMs=50;
-  let activePageSample=null;
+  let activePageSample=null,lastSampleRoute='',sampleRouteVersion=0;
   function isWorkshopSender(sender){
     return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
       sender.url.split(/[?#]/u,1)[0]===chrome.runtime.getURL('workshop.html') &&
@@ -1914,6 +1914,8 @@
     if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
     const supported=globalThis.PerformanceObserver?.supportedEntryTypes??[];
     const start=performance.now(),url=location.href;
+    if(lastSampleRoute!==url){lastSampleRoute=url;sampleRouteVersion++;}
+    const comparisonScope=documentKey+'-'+sampleRouteVersion.toString(36);
     let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,timer;
     let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
@@ -1962,6 +1964,7 @@
       if(activePageSample?.token!==token)return;
       activePageSample=null;clearTimeout(timer);
       window.removeEventListener('pagehide',leave);
+      globalThis.navigation?.removeEventListener?.('currententrychange',routeChanged);
       if(!reason&&url!==location.href)reason='changed';
       if(!reason){
         if(taskObserver)receiveTasks(taskObserver.takeRecords());
@@ -1969,12 +1972,13 @@
         if(resourceObserver)receiveResources(resourceObserver.takeRecords());
       }
       taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();
-      sendResponse(reason?{ok:false,reason}:{ok:true,
+      sendResponse(reason?{ok:false,reason}:{ok:true,comparisonScope,
         tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
         inputMs:inputObserver?Math.round(inputMax):null,
         resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped}:null});
     };
     const leave=()=>finish('changed');
+    const routeChanged=()=>{if(location.href!==url)finish('changed');};
     taskObserver=observe('longtask',receiveTasks);
     inputObserver=observe('event',receiveInput,{durationThreshold:16});
     resourceObserver=observe('resource',receiveResources);
@@ -1983,6 +1987,7 @@
     }
     activePageSample={token,finish};
     window.addEventListener('pagehide',leave,{once:true});
+    globalThis.navigation?.addEventListener?.('currententrychange',routeChanged);
     timer=setTimeout(finish,pageSampleMs);
     return true;
   }
