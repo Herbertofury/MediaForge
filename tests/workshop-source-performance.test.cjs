@@ -48,3 +48,22 @@ test('keeps displayed diagnostics bounded and marks partial traversal honestly',
   assert.equal(huge.truncated,true);
   assert.equal(huge.count,0);
 });
+
+test('locates repeated DOM queries without guessing which functions get called',async()=>{
+  const got=await inspect([
+    'setInterval(() => document.querySelectorAll("article a"), 500);',
+    'globalThis["setInterval"](function(){ document.body.querySelectorAll(dynamic); }, 500);',
+    'for (const row of document.querySelectorAll(".row")) { document.documentElement.querySelectorAll(".item"); }',
+    'for (let box = document.querySelectorAll(".box"); box.length; box = document.querySelectorAll(".box")) break;',
+    'for (const x of list) { const callback=()=>document.querySelectorAll(".item"); }',
+    'setInterval(() => { function later(){ document.querySelectorAll("article a"); } }, 500);',
+    'setTimeout(() => document.querySelectorAll("article a"), 500);',
+    'setInterval(() => panel.querySelectorAll("article a"), 500);',
+    'widget.setInterval(() => document.querySelectorAll("article a"), 500);',
+  ].join('\n'));
+  assert.deepEqual(got.findings.map(({code,line})=>[code,line]),[
+    ['repeated-document-query',1],['repeated-document-query',2],['repeated-document-query',3],
+    ['repeated-document-query',4],
+  ]);
+  assert.equal(got.count,4);
+});
