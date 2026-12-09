@@ -157,3 +157,17 @@ test('optional local page scope previews a conservative match and exclusion subs
  assert.equal(compareUserscriptMetadata(current,suffix,'https://review.example.invalid/docs/more/a').pageReview.proposed,'unsupported');
  assert.equal(Object.hasOwn(compareUserscriptMetadata(current,proposed),'pageReview'),false);
 });
+
+test('distinct scripts report differing fragments only for exact absolute dependency addresses',async()=>{
+ const {compareUserscriptMetadata}=await import('../src/workshop/script-metadata.js');
+ const script=(name,...urls)=>'// ==UserScript==\n// @name '+name+'\n'+urls.map(url=>'// @require '+url).join('\n')+'\n// ==/UserScript==';
+ const first=script('Current','./shared.js#sha256=a','https://cdn.example.invalid/shared.js?token=fixture#sha256=original',
+   'http://modules.example.invalid/same.js#v1','https://bad:login@safe.example.invalid/foo.js#first');
+ const second=script('Different','https://cdn.example.invalid/shared.js?token=fixture#sha256=replacement',
+   './shared.js#sha256=b','http://modules.example.invalid/same.js#v1','https://bad:login@safe.example.invalid/foo.js#second');
+ const report=compareUserscriptMetadata(first,second);
+ assert.deepEqual(report.requireFragmentReview,{count:1,rows:[{current:2,proposed:1}]});
+ assert.doesNotMatch(JSON.stringify(report.requireFragmentReview),/https|token|original|replacement/);
+ assert.equal(compareUserscriptMetadata(first,second.replace('Different','Current')).requireFragmentReview,undefined);
+ assert.equal(compareUserscriptMetadata(first,second.replace('token=fixture','token=changed')).requireFragmentReview,undefined);
+});

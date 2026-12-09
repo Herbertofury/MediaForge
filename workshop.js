@@ -713,6 +713,19 @@ compareForm.addEventListener('submit', event => {
     note.append(element('p','Matching text is a review clue, not a conflict or duplicate request. Exclusions, timing and actual behavior are not evaluated.'));
     compareResult.append(note);
   }
+  if(report.requireFragmentReview){
+    const {count,rows}=report.requireFragmentReview;
+    const review=element('div','');
+    review.className='compare-file-evidence';
+    review.append(element('strong','Shared dependency addresses use different fragments'));
+    review.append(element('p',String(count)+' exact '+(count===1?'address':'addresses')+
+      ' across these headers. Compare the declared integrity information before trusting either version. No dependency was fetched.'));
+    const order=element('ol','');
+    for(const row of rows)order.append(element('li','Current @require '+row.current+' / Proposed @require '+row.proposed));
+    if(count>rows.length)review.append(element('p','First '+rows.length+' address pairs shown.'));
+    review.append(order);
+    compareResult.append(review);
+  }
   if(report.pageReview){
     const review=element('div','');
     review.className='compare-file-evidence';

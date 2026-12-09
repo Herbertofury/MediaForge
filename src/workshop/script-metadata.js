@@ -240,6 +240,33 @@ function explainReviewScope(report,page){
   if(!checks.includes(true))return 'no-match';
   return vetoes.includes(true)?'excluded':'matches';
 }
+function compareRequireFragments(before,after){
+  const index=values=>{
+    const entries=new Map();
+    for(const [offset,value] of values.entries()){
+      if(!/^https?:\/\/[^\s#]+(?:#[^\s]*)?$/iu.test(value))continue;
+      const at=value.indexOf('#'),literal=at<0?value:value.slice(0,at);
+      try {
+        const url=new URL(literal);
+        if(!url.hostname||url.username||url.password)continue;
+      }catch {continue;}
+      let group=entries.get(literal);
+      if(!group){group={ordinal:offset+1,fragments:new Set()};entries.set(literal,group);}
+      group.fragments.add(at<0?null:value.slice(at+1));
+    }
+    return entries;
+  };
+  const earlier=index(before),later=index(after),rows=[];
+  let count=0;
+  for(const [literal,current] of earlier){
+    const proposed=later.get(literal);
+    if(!proposed||current.fragments.size===proposed.fragments.size&&
+       [...current.fragments].every(item=>proposed.fragments.has(item)))continue;
+    count++;
+    if(rows.length<12)rows.push({current:current.ordinal,proposed:proposed.ordinal});
+  }
+  return count?{count,rows}:null;
+}
 export function compareUserscriptMetadata(current, proposed, reviewUrl=null) {
   const old = inspectUserscriptMetadata(current);
   if (old.status !== 'ok') return {status:'unavailable',side:'current',reason:old.status};
@@ -264,6 +291,10 @@ export function compareUserscriptMetadata(current, proposed, reviewUrl=null) {
     return [key,count];
   })):null;
   const report={status:'compared',changes,unknown,identityChanged,sharedDeclarations};
+  if(identityChanged){
+    const audit=compareRequireFragments(old.fields.require??[],next.fields.require??[]);
+    if(audit)report.requireFragmentReview=audit;
+  }
   if(reviewUrl!==null){
     const page=exactReviewPage(reviewUrl);
     report.pageReview=page?{current:explainReviewScope(old,page),proposed:explainReviewScope(next,page)}:{invalid:true};
