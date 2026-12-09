@@ -6,7 +6,7 @@ const rows = [
     'View, zoom, rotate and batch-save images.', 'Existing optional toolbar bridge; no Workshop execution.',
     hoothin, 'Picviewer CE+/Picviewer CE+.user.js', 'https://pv.hoothin.com/'],
   ['pagetual', 'Pagetual', 'Hoothin', 'Browsing', '1.9.37.134', 'MPL-2.0',
-    'Follow page sequences and bring the next page into view.', 'Local rule review only; no automatic pagination.',
+    'Follow page sequences and bring the next page into view.', 'Local rule review and explicit same-site next-link navigation in chapter drafts. No automatic pagination.',
     hoothin, 'Pagetual/pagetual.user.js', '#rules'],
   ['searchjumper', 'SearchJumper', 'Hoothin', 'Browsing', '1.9.33', 'MPL-2.0 script header',
     'Send selected text to configured search engines.', 'Native preview: review selected text, then choose DuckDuckGo or Wikipedia. No original script execution.',
