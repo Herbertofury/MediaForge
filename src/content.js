@@ -41,7 +41,7 @@
   let stylesheetCache = [];
   let stylesheetCacheDirty = true;
   let toastTimer = 0;
-  const pendingGifJobs = new Set();
+  const pendingGifJobs = new Map();
 
   function cooperativeYield(priority = 'background') {
     if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
@@ -1291,18 +1291,28 @@
   }
 
   async function convertGif(rec, button) {
+    const sourceRequestId=crypto.randomUUID?.()||[...crypto.getRandomValues(new Uint8Array(18))].map(x=>x.toString(16).padStart(2,'0')).join('');
+    if(pendingGifJobs.size>=128)pendingGifJobs.delete(pendingGifJobs.keys().next().value);
+    const pending={queued:false,outcome:null};
+    pendingGifJobs.set(sourceRequestId,pending);
     button?.classList.add('mfgx-busy');
-    const r = await send({ type: 'mfgx:convertGif', record: rec, options: { fps: settings.gifFps, maxWidth: settings.gifMaxWidth, quality: settings.gifQuality } });
+    const r = await send({ type: 'mfgx:convertGif', sourceRequestId, record: rec, options: { fps: settings.gifFps, maxWidth: settings.gifMaxWidth, quality: settings.gifQuality } });
     button?.classList.remove('mfgx-busy');
     if (r?.ok) {
-      toast('GIF conversion queued in the background', 'ok');
-      if(r.jobId){
-        if(pendingGifJobs.size>=128)pendingGifJobs.delete(pendingGifJobs.values().next().value);
-        pendingGifJobs.add(r.jobId);
-      }
+      pending.queued=true;
+      if(pending.outcome)showSourceGifOutcome(sourceRequestId,pending.outcome);
+      else toast('GIF conversion queued in the background','ok',r.sourceRecoveryAvailable===true?r:null);
+    } else {
+      pendingGifJobs.delete(sourceRequestId);
+      toast(r?.error || 'GIF conversion failed to start', 'error');
     }
-    else toast(r?.error || 'GIF conversion failed to start', 'error');
     return r;
+  }
+  function showSourceGifOutcome(sourceRequestId,report){
+    if(!report.retryable)pendingGifJobs.delete(sourceRequestId);
+    if(report.cancelled){toast('GIF export canceled. Nothing was saved.','info');return;}
+    if(report.ok){toast('GIF saved','ok');return;}
+    toast(report.error||'GIF export failed','error',report.retryable?report:null);
   }
 
   document.addEventListener('pointerover', (event) => {
@@ -1641,13 +1651,34 @@
   }, true);
 
   // ---- Toast -------------------------------------------------------------
-  function toast(message, kind = 'info') {
+  function toast(message, kind = 'info', gif = null) {
     let node = document.getElementById('mfgx-toast');
     if (!node) {
       node = document.createElement('div'); node.id = 'mfgx-toast'; document.documentElement.appendChild(node);
     }
-    node.textContent = message; node.dataset.kind = kind; node.classList.add('mfgx-toast-show');
-    clearTimeout(toastTimer); toastTimer = setTimeout(() => node.classList.remove('mfgx-toast-show'), 2600);
+    const status=document.createElement('span');
+    status.textContent=message;
+    status.setAttribute('role','status');
+    node.replaceChildren(status);node.dataset.kind=kind;node.classList.add('mfgx-toast-show');
+    const actionable=Boolean(gif?.jobId&&Number.isInteger(gif.converterTabId));
+    node.toggleAttribute('data-actionable',actionable);
+    if(actionable){
+      const open=document.createElement('button');
+      open.type='button';open.textContent='Open GIF converter';
+      open.addEventListener('click',async event=>{
+        if(!event.isTrusted||open.disabled||!open.isConnected)return;
+        open.disabled=true;
+        const result=await send({type:'mfgx:openSourceGif',jobId:gif.jobId,converterTabId:gif.converterTabId});
+        if(!open.isConnected)return;
+        if(result?.ok){open.disabled=false;return;}
+        toast(result?.error||'Could not reopen the GIF converter.','error');
+      });
+      node.append(open);
+    }
+    clearTimeout(toastTimer);
+    toastTimer=setTimeout(()=>{
+      node.replaceChildren();node.removeAttribute('data-actionable');node.classList.remove('mfgx-toast-show');
+    },actionable?30000:2600);
   }
 
   const documentKey=Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);
@@ -1983,9 +2014,10 @@
       else sendResponse({ok:true,text,hostname:location.hostname,...(chapter ? {title:document.title.slice(0,160)} : {})});
       return false;
     }
-    if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.has(message.jobId)){
-      if(message.retryable!==true)pendingGifJobs.delete(message.jobId);
-      if(!message.cancelled)toast(message.ok?'GIF saved':message.error||'GIF export failed',message.ok?'ok':'error');
+    if(message.type==='mfgx:sourceGifDone'){
+      const pending=pendingGifJobs.get(message.sourceRequestId);
+      if(pending?.queued)showSourceGifOutcome(message.sourceRequestId,message);
+      else if(pending)pending.outcome=message;
       return false;
     }
     if (message.type === 'mfgx:getFastPageState') {

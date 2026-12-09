@@ -628,7 +628,7 @@ async function openJob(prefix, job, page, { active = false } = {}) {
   }
 }
 
-async function queueGif(rec, sender, options = {}) {
+async function queueGif(rec, sender, options = {}, sourceRequestId = '') {
   rec=originalRecord(rec);
   const blocked=directMediaIssue(rec);
   if (blocked) throw new Error(blocked);
@@ -647,6 +647,9 @@ async function queueGif(rec, sender, options = {}) {
     saveAs: options.saveAs ?? Boolean(settings.saveAs),
     sourceTabId: /^https?:/i.test(sender?.tab?.url||'') ? sender.tab.id : options.sourceTabId ?? null,
     sourceFrameId: Number.isInteger(sender?.frameId)?sender.frameId:0,
+    ...(/^https?:/i.test(sender?.url||'')&&
+      typeof sourceRequestId==='string'&&/^[a-f0-9-]{36}$/u.test(sourceRequestId)
+      ? {sourceRequestId,...(typeof sender.documentId==='string'?{sourceDocumentId:sender.documentId}:{})} : {}),
     createdAt: Date.now()
   };
   return launchGifJob(job);
@@ -672,7 +675,8 @@ async function launchGifJob(job) {
     // A converter has already opened. Never represent this as safe to queue again.
     return {ok:true,queued:true,jobId:id,converterTabId:tab.id,trackingAvailable:false};
   }
-  return { ok: true, queued: true, jobId: id, converterTabId: tab.id };
+  return { ok: true, queued: true, jobId: id, converterTabId: tab.id,
+    sourceRecoveryAvailable:Boolean(job.sourceDocumentId) };
 }
 
 function gifTransition(id,operation){
@@ -703,10 +707,30 @@ function publishGif(job,result,tabId){
     if(Number.isInteger(job.sourceTabId)){
       // Page UI can be gone; the saved sidebar report is the durable outcome.
       try { chrome.tabs.sendMessage(job.sourceTabId,{type:'mfgx:sourceGifDone',jobId:job.id,
+        sourceRequestId:job.sourceRequestId,...(job.sourceDocumentId?{converterTabId:tabId}:{}),
         ok:result.status==='saved',cancelled:result.status==='canceled',error:report.error,retryable:result.retryable===true},
-        {frameId:job.sourceFrameId||0})?.catch?.(()=>{}); } catch {}
+        job.sourceDocumentId?{documentId:job.sourceDocumentId}:{frameId:job.sourceFrameId||0})?.catch?.(()=>{}); } catch {}
     }
     return report;
+  });
+}
+async function openSourceGif({jobId,converterTabId},sender){
+  const unavailable={ok:false,error:'That converter is no longer available. Check the GIF report in the MediaForge sidebar.'};
+  if(sender.id!==chrome.runtime.id||!sender.documentId||!Number.isInteger(sender.tab?.id)||
+     !Number.isInteger(sender.frameId)||!Number.isInteger(converterTabId)||converterTabId<0||
+     typeof jobId!=='string'||!/^[a-f0-9-]{1,100}$/u.test(jobId))return unavailable;
+  return gifTransition(jobId,async()=>{
+    const area=chrome.storage.session||chrome.storage.local;
+    const key='gifJob:'+jobId, worker='gifWorker:'+converterTabId;
+    const data=await area.get([key,worker]),job=data[key];
+    if(data[worker]!==jobId||job?.sourceTabId!==sender.tab.id||job.sourceFrameId!==sender.frameId||
+       job.sourceDocumentId!==sender.documentId)return unavailable;
+    try{
+      const tab=await chrome.tabs.get(converterTabId);
+      if(tab.url!==chrome.runtime.getURL('converter.html')+'#'+encodeURIComponent(jobId))return unavailable;
+      await chrome.tabs.update(converterTabId,{active:true});
+      return {ok:true};
+    }catch{return unavailable;}
   });
 }
 function settleGif(message,sender){
@@ -891,7 +915,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
     }
 
     if (message.type === 'mfgx:convertGif') {
-      queueGif(message.record, sender, message.options || {}).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+      queueGif(message.record, sender, message.options || {},message.sourceRequestId).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+      return true;
+    }
+
+    if (message.type === 'mfgx:openSourceGif') {
+      openSourceGif(message,sender).then(sendResponse,()=>sendResponse({ok:false,error:'Could not reopen the converter. Check the GIF report in the MediaForge sidebar.'}));
       return true;
     }
 
