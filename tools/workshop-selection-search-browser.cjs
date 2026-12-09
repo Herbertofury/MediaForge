@@ -182,8 +182,15 @@ async function main() {
     });
     await source.locator('#text').click();
     await source.evaluate(()=>window.expectedMove);
+    await source.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>{
+      document.body.style.backgroundColor='rgb(12, 26, 40)';
+      const end=performance.now()+75;
+      while(performance.now()<end){ /* disposable render-delay fixture */ }
+      resolve();
+    })));
     await sampleState.getByText(/Page-level only/).waitFor({timeout:6500});
     assert.match(await sampleState.textContent(),/1 unexpected layout shift observed/);
+    assert.match(await sampleState.textContent(),/[1-9]\d* long rendering frames? observed\. Longest observed: \d+ ms/);
     assert.match(await sampleState.textContent(),/2 completed HTTP loads observed.*Browser reported [1-9][0-9]+ transfer bytes across 1 of those loads.*1 had a zero or unavailable transfer size/);
     const networkReceipt=await sampleState.textContent();
     assert.ok(Number(networkReceipt.match(/reported ([0-9]+) transfer bytes/)[1])>=2048);
@@ -222,13 +229,16 @@ async function main() {
     assert.deepEqual(Object.keys(savedComparison),['format','version','scope','sampleDurationMs','metrics']);
     assert.deepEqual([savedComparison.format,savedComparison.version,savedComparison.scope,savedComparison.sampleDurationMs],
       ['mediaforge-page-comparison',1,'two-page-level-observations',3000]);
-    assert.deepEqual(savedComparison.metrics.map(row=>row.metric),['taskCount','taskExcess','loads','layoutShifts']);
+    assert.deepEqual(savedComparison.metrics.map(row=>row.metric),['taskCount','taskExcess','loads','layoutShifts','renderingFrames']);
     assert.ok(savedComparison.metrics.every(row=>Object.keys(row).join(',')==='metric,unit,previous,current'));
     assert.deepEqual(savedComparison.metrics.find(row=>row.metric==='loads'),{metric:'loads',unit:'count',previous:0,current:2});
     assert.doesNotMatch(comparisonBytes,/127\.0\.0\.1|private-sample|sensitive-cross-resource|secret|token|scopeId|origin|timestamp/);
     assert.equal(visibleResources,2);
     assert.equal(privateResources,1);
     assert.deepEqual(savedComparison.metrics.find(row=>row.metric==='layoutShifts'),{metric:'layoutShifts',unit:'count',previous:0,current:1});
+    const rendering=savedComparison.metrics.find(row=>row.metric==='renderingFrames');
+    assert.ok(rendering.current>=1&&rendering.unit==='count');
+    console.log('Workshop rendering frames: a real slow render was counted without script details and exported as numbers only.');
     console.log('Workshop layout sample: a real unexpected layout shift appeared in the local comparison and numeric export, not claimed as CLS.');
     console.log('Workshop sample export: checked actual browser save, explicit refusal and retry, exact comparable measures, and no page identity or added requests.');
     await sample.click();

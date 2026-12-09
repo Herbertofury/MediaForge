@@ -922,6 +922,7 @@ function comparePageSample(scope,values,playbackKey){
     ['Completed HTTP loads','loads','count',''],
     ['Transfer bytes for all observed loads','bytes','bytes',' bytes'],
     ['Unexpected layout shifts','layoutShifts','count',''],
+    ['Long rendering frames','renderingFrames','count',''],
     ...(playbackKey&&previous.playbackKey===playbackKey?
       [['Browser-reported video drops per 1,000 frames','playbackDropsPer1000','drops-per-1000-frames','']]:[]),
   ];
@@ -1014,6 +1015,16 @@ startPageSample.addEventListener('click',async event=>{
           (shifts.count===1?'shift':'shifts')+' observed.';
         if(!shifts.truncated)comparable.layoutShifts=shifts.count;
       }
+      const frames=answer.renderingFrames;
+      let frameText='Long rendering frame timing unavailable.';
+      if(frames&&Number.isInteger(frames.count)&&frames.count>=0&&frames.count<=128&&
+         typeof frames.truncated==='boolean'&&(!frames.truncated||frames.count===128)&&
+         Number.isInteger(frames.maxMs)&&(frames.count?frames.maxMs>=50&&frames.maxMs<=3000:frames.maxMs===0)){
+        frameText=(frames.truncated?'At least ':'')+frames.count+' long rendering '+
+          (frames.count===1?'frame':'frames')+' observed.'+
+          (frames.count?' Longest observed'+(frames.truncated?' before the limit':'')+': '+frames.maxMs+' ms.':'');
+        if(!frames.truncated)comparable.renderingFrames=frames.count;
+      }
       const playback=answer.playback;
       const playbackValid=playback&&Number.isSafeInteger(playback.total)&&playback.total>0&&
         Number.isSafeInteger(playback.dropped)&&playback.dropped>=0&&playback.dropped<=playback.total&&
@@ -1024,7 +1035,7 @@ startPageSample.addEventListener('click',async event=>{
         ' Video playback: '+playback.dropped+' dropped of '+playback.total+' frames over '+playback.ms+' ms.':'';
       if(playScope)comparable.playbackDropsPer1000=Math.round(playback.dropped/playback.total*1000);
       comparePageSample(answer.comparisonScope,comparable,playScope);
-      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+playbackText+' Page-level only, no script attribution.');
+      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+' '+frameText+playbackText+' Page-level only, no script attribution.');
     }else {
       if(answer?.reason==='changed')clearPageComparison();
       finishPageSample(job,{

@@ -289,6 +289,14 @@ may conceal cross-origin sizes. This is neither complete traffic accounting
 nor a single-script diagnosis. Workshop starts no resource requests, keeps
 no observations outside the panel, and sends no resource URLs.
 
+On browsers that expose [Long Animation Frames](https://developer.chrome.com/docs/web-platform/long-animation-frames),
+the same sample reports long frames that actually reached rendering and
+finished during the three-second window. The count and longest observed
+duration are page-level observations, not a frame-rate estimate or script
+attribution. The comparison includes only the count from complete samples.
+Unsupported browsers say timing is unavailable. Frame entries, script
+locations and URLs are never copied into Workshop or its numeric export.
+
 GitHub search results offer **Check GitHub releases**. One explicit request
 reads the first page of up to ten published releases from the exact,
 previously listed public repository. The panel labels stable and prerelease
