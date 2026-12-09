@@ -66,7 +66,22 @@ const {chromium}=require('playwright');
    assert.fail('Expected creator metadata did not reach the isolated extension scan');
   };
   assert.equal((await state()).ok,true);
-  await page.evaluate(async()=>await (await fetch('/i/api/graphql/fixture/first')).json());
+  const observation=await page.evaluate(async()=>{
+   let readers=0,textCalls=0;
+   const clone=Response.prototype.clone;
+   Response.prototype.clone=function(){
+    const copy=clone.call(this),nativeReader=copy.body.getReader.bind(copy.body),text=copy.text.bind(copy);
+    copy.body.getReader=(...args)=>{readers++;return nativeReader(...args);};
+    copy.text=(...args)=>{textCalls++;return text(...args);};
+    return copy;
+   };
+   try {
+    const response=await fetch('/i/api/graphql/fixture/first');
+    const body=await response.json();
+    return {readers,textCalls,post:body.rest_id};
+   } finally {Response.prototype.clone=clone;}
+  });
+  assert.deepEqual(observation,{readers:1,textCalls:0,post:own},'bounded clone and unmodified page response');
   await check(items=>items.some(r=>r.xAuthor==='ClipOwner'&&r.url.includes('/640x360/')));
   await page.evaluate(async()=>await (await fetch('/i/api/graphql/fixture/better')).json());
   const rows=await check(items=>items.some(r=>r.xAuthor==='ClipOwner'&&r.url.includes('/120001/')&&r.url.includes('/1280x720/')));
