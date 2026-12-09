@@ -471,3 +471,44 @@ type reports unavailable rather than zero. A sample that exceeds the first
 128 qualifying entries reports a lower bound and leaves that measure out of
 the comparison. The local JSON report includes only comparable counts; the
 observer never collects the elements, geometry, page address, or timestamps.
+
+
+### Measure input and video during a deep scan
+
+For an opt-in Windows Chromium/Opera GX loopback comparison, set
+`MFGX_TEMP_ROOT` to an owned test directory, `MFGX_EXTENSION_DIR` to the
+unpacked held package, and optionally `CHROMIUM` to the target executable.
+Run `node tools/workshop-playback-contention.cjs` with FFmpeg available.
+This checks actual typed characters and button output, ordered discovery of
+1,800 assets, playback dimensions and frame counters. Compare bare page,
+installed idle, and installed active scan separately; only active lanes
+can be compared for scan duration. Use `MFGX_ALTERNATE_EXTENSION` for a second
+exact package. Choose six rounds for three lanes or eight for four, with
+`MFGX_BENCH_RENDERER_CPU_RATE=4` as an optional renderer-only diagnostic.
+
+The playback asset is the same generated 720p120 MP4 assembled by the clear
+HLS export check. This benchmark does not itself export or claim field INP:
+click-to-next-frame is a local callback timing and input queued during the
+scan round trip is not attribution. Run the separate clear HLS browser
+test for exact original saved bytes and frame/audio validation. Do not set
+hard timing thresholds from a single test machine.
+
+
+A December 9 Windows experiment on eight interleaved rounds per lane
+(4x renderer emulation) compared the held build with a local variant that
+yielded when a deep DOM slice reached four milliseconds at a 24-node
+checkpoint. Each active run returned the same 1,800 ordered assets; both
+versions completed all real clicks and key presses while the 720p120 video
+played. The variant is **not** a runtime change in this branch.
+
+| Browser | Click to next frame callback, p95 held → trial | Key handler delay, p50 held → trial | Scan elapsed, p50 held → trial |
+| --- | ---: | ---: | ---: |
+| Chromium | 16.8 → 13.3 ms | 0.4 → 5.3 ms | 248.71 → 352.03 ms |
+| Opera GX | 16.7 → 10.6 ms | 0.5 → 4.9 ms | 261.01 → 326.18 ms |
+
+The lower click tail traded off against slower typing and slower discovery;
+the tested scheduler change was held. Chromium reported no dropped frames in
+these windows. Opera GX reported one dropped frame across its bare runs and
+one across its held active runs, with none in its idle or trial runs; that
+single event is not evidence of a consistent frame-drop difference.
+These timed samples do not establish real-device budgets or acceleration.
