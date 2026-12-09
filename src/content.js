@@ -1735,7 +1735,20 @@
         sendResponse({ok:false,reason:'unavailable'});
         return false;
       }
-if(message.type==='mfgx:reviewedReadableArticle') {
+      if(message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
+        let next;
+        try {next=reviewedNextPage();}
+        catch {sendResponse({ok:false,reason:'unavailable'});return false;}
+        if(message.type==='mfgx:reviewedNextPage'){sendResponse(next);return false;}
+        // Check the current document and declaration again before navigating.
+        if(next.ok!==true || next.source!==message.source || next.target!==message.target){
+          sendResponse({ok:false,reason:'changed'});return false;
+        }
+        try {location.assign(next.target);sendResponse({ok:true});}
+        catch {sendResponse({ok:false,reason:'unavailable'});}
+        return false;
+      }
+      if(message.type==='mfgx:reviewedReadableArticle') {
         try {sendResponse(reviewedReadableArticle());}
         catch {sendResponse({ok:false,reason:'unavailable'});}
         return false;

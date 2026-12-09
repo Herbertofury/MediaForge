@@ -183,6 +183,17 @@ async function main() {
     assert.equal(attempted.length,1,'only reviewed local navigation was opened');
     assert.equal(await chapters.locator('ol li').count(),2,'existing chapter text remains available');
     console.log('Workshop next-page navigation: exact same-origin declaration reviewed and rechecked; changed, cross-origin and ambiguous links refused.');
+    if(process.env.MFGX_NEXT_LIVE==='1'){
+      const lesson='https://docs.python.org/3/tutorial/introduction.html',
+        expected='https://docs.python.org/3/tutorial/controlflow.html';
+      await source.goto(lesson,{waitUntil:'domcontentloaded'});
+      assert.equal(source.url(),lesson,'do not accept a different source unexpectedly');
+      await findNext.click();
+      await chapters.getByText(expected,{exact:true}).waitFor();
+      assert.equal(source.url(),lesson);
+      await Promise.all([source.waitForURL(expected,{waitUntil:'domcontentloaded'}),openNext.click()]);
+      console.log('Workshop real next-page check: official Python tutorial declaration matched and opened only after review.');
+    }
     await source.close();
     await read.click();
     await workshop.getByText(/^The source tab is unavailable/).waitFor();
