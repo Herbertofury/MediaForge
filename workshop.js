@@ -1062,7 +1062,8 @@ chapterDownloadHtml.addEventListener('click',()=>{
 
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const providerName=()=>remoteProvider.value==='scriptcat'?'ScriptCat':'Greasy Fork';
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub'});
+const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
 const remoteCancel=document.getElementById('catalog-remote-cancel');
 const remoteStatus=document.getElementById('catalog-remote-status');
@@ -1088,7 +1089,7 @@ document.getElementById('catalog-remote').addEventListener('toggle',event=>{
 window.addEventListener('pagehide',stopRemoteCatalog);
 remoteForm.addEventListener('submit',event=>{
   event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
-  const query=remoteQuery.value.trim(),isScriptCat=remoteProvider.value==='scriptcat',provider=providerName();
+  const query=remoteQuery.value.trim(),source=remoteProvider.value,provider=providerName();
   if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
   let worker;
   try {
@@ -1108,9 +1109,13 @@ remoteForm.addEventListener('submit',event=>{
     for(const row of reply.rows){
       const item=element('li',''), name=element('strong',row.name);
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
-      const review=element('a','Review listing on '+provider);
+      const review=element('a',source==='github'?'Review repository on GitHub':'Review listing on '+provider);
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
       item.append(name,byline,element('p',row.description),review);
+      if(source==='github'){
+        item.append(element('p',row.license?'GitHub reports repository license: '+row.license:'Repository license not reported.'));
+        if(row.archived)item.append(element('p','Repository archived on GitHub.'));
+      }
       if(row.slug){
         const history=element('button','Check revision history');
         history.type='button';history.className='button button-quiet';
@@ -1120,12 +1125,14 @@ remoteForm.addEventListener('submit',event=>{
       }
       remoteRows.append(item);
     }
-    remoteStatus.textContent=reply.rows.length ? reply.rows.length+(reply.rows.length===1?' public listing for “':' public listings for “')+query+'”. Review before installing any script.' : 'No public listings matched “'+query+'”.';
+    const noun=source==='github'?(reply.rows.length===1?'repository':'repositories'):(reply.rows.length===1?'listing':'listings');
+    remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for "'+query+'". Review before installing any script.' :
+      'No public '+noun+' matched "'+query+'".';
   }
   worker.addEventListener('message',event=>finish(event.data),{once:true});
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage(isScriptCat?{type:'scriptcat',query}:query);} catch {finish(null);}
+  try {worker.postMessage(source==='greasyfork'?query:{type:source,query});} catch {finish(null);}
 });
 
 const nextFind=document.getElementById('chapter-next-find');

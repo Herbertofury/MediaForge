@@ -999,6 +999,39 @@ let emittedBackupFiles=0;
     assert.equal(await cat.count(),0);
     assert.deepEqual(attempts,[],'catalog must not contact other resources or script files');
     console.log('Workshop ScriptCat discovery: one explicit provider-scoped search, attributed listing pages, no fan-out or script code.');
+    const githubRequests=[];
+    await context.route('https://api.github.com/search/repositories?*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      assert.equal(req.method(),'GET');
+      for(const h of ['cookie','referer','authorization'])assert.equal(req.headers()[h],undefined);
+      assert.equal(url.searchParams.get('q'),'"userscripts" topic:userscript in:name,description is:public');
+      assert.equal(url.searchParams.get('per_page'),'12');
+      githubRequests.push(req.url());
+      if(process.env.MFGX_GITHUB_CATALOG_LIVE==='1')return route.continue();
+      const listed={id:987,name:'UserScripts',full_name:'hoothin/UserScripts',owner:{login:'hoothin'},
+        topics:['userscript'],html_url:'https://github.com/hoothin/UserScripts',private:false,visibility:'public',
+        description:'Fixture description.',license:{spdx_id:'NOASSERTION'},archived:false};
+      return route.fulfill({json:{items:[listed,{...listed,id:555,private:true},{...listed,id:777}]}});
+    });
+    await sourceChoice.selectOption('github');
+    await remote.getByLabel('GitHub search words').fill('userscripts');
+    assert.equal(githubRequests.length,0);
+    await remote.getByRole('button',{name:'Search GitHub',exact:true}).click();
+    const link=remote.getByRole('link',{name:'Review repository on GitHub',exact:true}).first();
+    await link.waitFor();
+    assert.match(await link.getAttribute('href'),/^https:\/\/github\.com\/[A-Za-z0-9-]+\/[A-Za-z0-9_.-]+$/);
+    if(process.env.MFGX_GITHUB_CATALOG_LIVE!=='1'){
+      assert.equal(await link.getAttribute('href'),'https://github.com/hoothin/UserScripts');
+      await remote.getByText('Repository license not reported.',{exact:true}).waitFor();
+      assert.equal(await remote.getByRole('link',{name:'Review repository on GitHub',exact:true}).count(),1);
+    }
+    assert.equal(await remote.getByRole('button',{name:'Check revision history',exact:true}).count(),0);
+    assert.equal(githubRequests.length,1);
+    assert.equal(catRequests.length,1);
+    assert.equal(catalogRequests.length,savedGreasy);
+    assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
+    console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
+
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});
