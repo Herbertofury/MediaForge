@@ -609,6 +609,10 @@
   }
 
   async function withSave(raw,page,options,save,navigator=root.navigator){
+    if(options?.memoryOnly===true){
+      options?.signal?.throwIfAborted();
+      return save(await assemble(raw,page,options));
+    }
     const enabled=typeof navigator?.locks?.request==='function'&&typeof navigator?.storage?.getDirectory==='function';
     if(!enabled)return save(await assemble(raw,page,options));
     // Per-extension lock, not per tab: neither a second worker nor a reopened
@@ -616,7 +620,16 @@
     return navigator.locks.request(STAGE_DIRECTORY,{ifAvailable:true},async lock=>{
       if(!lock)fail('Another MediaForge panel is saving a stream.');
       options?.signal?.throwIfAborted();
-      const directory=await (await navigator.storage.getDirectory()).getDirectoryHandle(STAGE_DIRECTORY,{create:true});
+      let directory;
+      try {
+        directory=await (await navigator.storage.getDirectory()).getDirectoryHandle(STAGE_DIRECTORY,{create:true});
+      } catch(error) {
+        // No manifest or fragment has been requested at this point. Preserve
+        // the failed storage route, but let the UI offer a separate bounded
+        // memory-only job that never accesses the refused browser storage.
+        if(!['SecurityError','NotAllowedError','InvalidStateError','UnknownError','NotReadableError','QuotaExceededError'].includes(error?.name))throw error;
+        throw Object.assign(new Error('Temporary browser storage was unavailable. Nothing was saved.'),{code:'STREAM_STORAGE_UNAVAILABLE'});
+      }
       const splitNames=['pending-split-input.bin','pending-split-fragments.bin','pending-split-output.mp4'];
       async function purge(){
         for(const name of [STAGE_FILE,...(typeof options?.stagedMux==='function'?splitNames:[])]){
