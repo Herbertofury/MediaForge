@@ -42,7 +42,51 @@ async function verify() {
   const area=doc.getElementById('preset-results');
   if(area.querySelectorAll('li').length!==3 || area.querySelector('a,img') || area.textContent.includes('secret-fixture') ||
     !text.includes('Keyword shape: 1') || !text.includes('Bookmark shape: 1') || !text.includes('Advanced / unsupported: 1')) throw Error('Unexpected local review result');
-  return {verified:true,settings:true,catalog:7,presetRows:3};
+  const library=await import('./src/workshop/local-library.mjs');
+  const body='// ==UserScript==\r\n// @name Firefox receipt \u2603\r\n// ==/UserScript==\r\nwindow.workshopBackupExecuted=true;\r\n';
+  const bytes=new TextEncoder().encode(body);
+  const {id}=await library.fingerprintLocalBytes(bytes.buffer);
+  const base64=btoa(String.fromCharCode(...bytes));
+  const libraryPanel=doc.getElementById('local-library');
+  const backupStatus=doc.getElementById('backup-status');
+  const backupInput=doc.getElementById('backup-file');
+  const backupRestore=doc.getElementById('backup-restore');
+  const phase=new URL(location.href).searchParams.get('phase');
+  if(!['install','update'].includes(phase))throw Error('Expected a real fixture install or update phase');
+  const before=await library.listLocalCopies();
+  if(before.length!==(phase==='update'?1:0))throw Error('Draft not durably retained or unexpectedly present');
+  libraryPanel.open=true;
+  doc.getElementById('inactive-backup').open=true;
+  function acceptText(prefix,action) {
+    return new Promise((resolve,reject)=>{
+      const observer=new MutationObserver(()=>{
+        if(!backupStatus.textContent.startsWith(prefix)) return;
+        observer.disconnect();clearTimeout(timeout);resolve();
+      });
+      const timeout=setTimeout(()=>{observer.disconnect();reject(Error(backupStatus.textContent||'Backup timed out'));},5000);
+      observer.observe(backupStatus,{childList:true,subtree:true,characterData:true});
+      action();
+    });
+  }
+  function choose(digest) {
+    const file=new File([JSON.stringify({format:'mediaforge-inactive-library',version:1,files:[{sha256:digest,base64}]})],
+      'backup.json',{type:'application/json'});
+    const transfer=new DataTransfer();transfer.items.add(file);
+    backupInput.files=transfer.files;
+    backupInput.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  await acceptText('A backup file does not match its fingerprint.',()=>choose('0'.repeat(64)));
+  if(!backupRestore.disabled || (await library.listLocalCopies()).length!==before.length)throw Error('Corrupt backup was restorable');
+  await acceptText('1 verified inactive copy.',()=>choose(id));
+  if(backupRestore.disabled || (await library.listLocalCopies()).length!==before.length)throw Error('Preview wrote a draft or restore stayed disabled');
+  const expected=phase==='update'?'0 restored inactive; 1 already saved.':'1 restored inactive; 0 already saved.';
+  await acceptText(expected,()=>doc.getElementById('backup-form').requestSubmit());
+  const originals=await library.listLocalCopies();
+  const restored=await library.readLocalCopy(id);
+  if(originals.length!==1 || originals[0].id!==id ||
+    new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
+    JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
+  return {verified:true,settings:true,catalog:7,presetRows:3,inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
