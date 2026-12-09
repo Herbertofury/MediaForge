@@ -135,3 +135,19 @@ test('explicit site revocation verifies removal before releasing only its exact 
  assert.deepEqual(entries,[other]);
  assert.equal(await revokeReviewedSite(request),0);
 });
+
+test('registered-original read detects stale bytes, scope and unrelated IDs without changing registration',async()=>{
+ const {readReviewedNativeOriginal,reviewNativeScript}=await engine;
+ const data=bytes('// @description Unicode \u2603');
+ const {digest,registration}=await reviewNativeScript(data,origin);
+ let current=registration;
+ const args={origin,id:registration.id,expectedDigest:digest,api:{getScripts:async ({ids})=>{
+   assert.deepEqual(ids,[registration.id]);return [current];
+ },register:async()=>assert.fail('read only'),unregister:async()=>assert.fail('read only')}};
+ const original=await readReviewedNativeOriginal(args);
+ assert.deepEqual(original.bytes,new Uint8Array(data));
+ assert.equal(original.digest,digest);
+ await assert.rejects(readReviewedNativeOriginal({...args,expectedDigest:'x'.repeat(64)}),/version changed/);
+ current={...registration,allFrames:true};
+ await assert.rejects(readReviewedNativeOriginal(args),/browser settings differ/);
+});

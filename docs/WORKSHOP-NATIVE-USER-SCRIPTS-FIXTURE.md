@@ -101,3 +101,11 @@ On Windows Firefox 162.0, the temporary test XPI exposed the intended site,
 showed an inert review, and kept registration disabled when both scopes
 were absent. The test does not accept the real browser's permission prompt,
 contact the selected HTTPS site, or certify Firefox userscript execution.
+
+A verified registration in the companion shows its current SHA-256.
+**Download registered original** rereads the browser's exact site,
+settings, and bytes against that display. If they changed, refresh the
+review rather than exporting a different version. The download never
+changes permissions or registration. In a disposable Chromium fixture,
+the on-disk file matched the reviewed CRLF/UTF-8 source byte for byte,
+and the same single browser registration remained active.

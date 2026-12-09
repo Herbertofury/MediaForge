@@ -141,6 +141,16 @@ export async function reviewedNativeRegistrationState({api,permissions,receipt})
   }
 }
 
+// Download only the exact version and site shown when the owner opens the list.
+// No call here can register, request permissions, or fetch a source.
+export async function readReviewedNativeOriginal({api,id,origin,expectedDigest}) {
+  if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id))throw Error('Unknown registered script');
+  const site=scope(origin);
+  const current=await readSlot(api,id,site);
+  if(current.digest!==expectedDigest)throw Error('The registered version changed. Refresh its review before downloading.');
+  return {digest:current.digest,bytes:new TextEncoder().encode(current.registration.js[0].code)};
+}
+
 // Caller must hold the companion lock. Read back first and last so withdrawing
 // access cannot make a missing registration look like successful revocation.
 export async function revokeReviewedSite({api,permissions,origin}) {
