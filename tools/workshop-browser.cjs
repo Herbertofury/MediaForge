@@ -1507,16 +1507,36 @@ let emittedBackupFiles=0;
     await editorText.fill((await editorText.inputValue()).replace('GM_log','GM_setValue'));
     assert.equal(await compatibility.locator('#source-editor-companion-rows li').count(),0);
     await compatCheck.click();
-    await compatibility.getByText(/^Declare @grant none or only the supported/).waitFor();
+    await compatibility.getByText(/Unsupported: GM_setValue\./).waitFor();
+    await editorText.fill((await editorText.inputValue()).replace('// @grant GM_setValue','// @grant GM_log\n// @require https://private-example.invalid/secret-script'));
+    await compatCheck.click();
+    await compatibility.getByText(/cannot honor @require/).waitFor();
+    assert.doesNotMatch(await compatibility.locator('#source-editor-companion-status').textContent(),/private-example|secret-script/);
+    assert.deepEqual(attempts,[],'refused declarations never fetch their dependencies');
+    const editedCompat=compatSource.replace('GM_log','GM_setValue');
+    // A textarea contains normalized LF. Feeding CRLF to trusted keyboard
+    // insertion depends on browser/platform line-break handling.
+    const normalizedCompat=editedCompat.replace(/\r\n/g,'\n');
+    await editorText.fill(normalizedCompat);
+    assert.equal(await editorText.inputValue(),normalizedCompat);
+    console.log('Workshop companion refusal: exact unsupported API and declaration labels without source URLs or requests.');
     const editDownload=editor.getByRole('button',{name:'Download edited copy',exact:true});
-    const denyEdit=await context.newCDPSession(page);
-    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'deny'});
+    const beforeRefusal=await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id));
+    await page.evaluate(()=>{
+      const api=chrome.downloads, original=api.download;
+      api.download=()=>{
+        api.download=original;
+        return Promise.reject(new Error('Fixture browser refused this draft download.'));
+      };
+    });
     await editDownload.click();
-    await editor.getByText(/^Script draft save not confirmed.*draft remains/).waitFor();
-    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:path.join(owner,'playwright-downloads'),eventsEnabled:true});
+    const editorSaveStatus=editor.locator('#source-editor-status');
+    await editorSaveStatus.filter({hasText:/^Script draft save not confirmed.*Fixture browser refused this draft download.*draft remains/}).waitFor({timeout:5000})
+      .catch(async error=>{throw Error('Edited save reported: '+await editorSaveStatus.textContent(),{cause:error});});
+    assert.deepEqual(await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id)),beforeRefusal);
     const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
     await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
-    assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(compatSource.replace('GM_log','GM_setValue')));
+    assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(editedCompat));
     await editor.getByRole('button',{name:'Discard draft'}).click();
     console.log('Workshop scoped compatibility review: verified exact draft declarations offline and refused unsupported grants before any installation.');
     console.log('Workshop edited export: refused browser save is visible in Studio and retry saves exact edited bytes.');

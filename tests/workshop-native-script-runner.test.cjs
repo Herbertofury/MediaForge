@@ -232,6 +232,24 @@ test('stylesheet APIs are explicit and every injected source is inspected before
  await assert.rejects(readReviewedNativeOriginal({...args,api:{getScripts:async()=>[{...plan.registration,js:bad}]}}),/differ/);
 });
 
+test('compatibility names unsupported declarations without exposing their values or changing accepted grants',async()=>{
+ const {reviewNativeScript}=await engine;
+ await assert.rejects(reviewNativeScript(bytes('// @require https://private.invalid/?token=secret','// @connect private.invalid'),origin),error=>{
+   assert.match(error.message,/@require, @connect/);
+   assert.doesNotMatch(error.message,/private|token|secret/);
+   return true;
+ });
+ const withGrant=value=>new TextEncoder().encode(new TextDecoder().decode(bytes()).replace('// @grant none',value)).buffer;
+ await assert.rejects(reviewNativeScript(withGrant('// @grant GM_setValue\n// @grant https://private.invalid/?token=secret'),origin),error=>{
+   assert.match(error.message,/Unsupported: GM_setValue and 1 other declaration/);
+   assert.doesNotMatch(error.message,/private|token|secret/);
+   return true;
+ });
+ await assert.rejects(reviewNativeScript(withGrant('// @grant GM_log\n// @grant GM_log'),origin),/duplicate @grant declarations/);
+ await assert.rejects(reviewNativeScript(withGrant('// @grant none\n// @grant GM_log'),origin),/cannot be combined/);
+ assert.deepEqual((await reviewNativeScript(withGrant('// @grant GM_log'),origin)).grants,['GM_log']);
+});
+
 
 test('metadata aliases preserve inert reviewed values, freeze fields and do not widen scope',async()=>{
  const {reviewNativeScript,readReviewedNativeOriginal}=await engine;

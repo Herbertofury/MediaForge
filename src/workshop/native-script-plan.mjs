@@ -23,6 +23,23 @@ const styleBridge=Object.freeze({
 const infoGrants=new Set(['GM_info','GM.info']);
 const logGrant='GM_log';
 const logBridge='var GM_log = (message) => { console.log(message); };';
+const grantHelp='Declare @grant none or only the supported style, script metadata and console APIs.';
+function acceptsGrant(grant){
+  return Object.hasOwn(styleBridge,grant)||infoGrants.has(grant)||grant===logGrant;
+}
+// Only known declaration names and syntactically bounded GM identifiers appear
+// in a refusal. Never echo metadata values, destinations, or script content.
+function declarationRefusal(known){
+  const names=known.slice(0,5).map(key=>'@'+key).join(', ');
+  return 'This preview cannot honor '+(names?names+(known.length>5?', and others':''):'one or more script declarations')+'. Nothing was installed.';
+}
+function unsupportedGrantRefusal(grants){
+  const names=grants.filter(key=>/^GM(?:_|\.)[a-zA-Z][a-zA-Z0-9_]{0,35}$/u.test(key));
+  const shown=names.slice(0,3);
+  const others=grants.length-shown.length;
+  const detail=shown.join(', ')+(others?(shown.length?' and ':'')+others+' other declaration'+(others===1?'':'s'):'');
+  return 'Declare @grant none or only the supported APIs. Unsupported: '+detail+'.';
+}
 function metadataBridge({code,fields,grants,matches,excludeMatches,timing}){
   const info={scriptHandler:'MediaForge Workshop',version:'0.1.0',scriptWillUpdate:false,
     scriptMetaStr:extractUserscriptHeader(code),
@@ -70,16 +87,22 @@ export async function reviewNativeScript(buffer, site) {
   const bytes = buffer.slice(0);
   const code = new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(bytes);
   const rules = inspectUserscriptMetadata(code);
-  if (rules.status !== 'ok' || rules.fields.name?.length !== 1 || rules.unknown.length ||
-      Object.keys(rules.fields).some(key => !descriptive.has(key) && !/^(name|description):/.test(key))) {
-    throw Error('This preview cannot honor one or more script declarations');
-  }
   const requestedGrants=rules.fields.grant??[];
+  if(requestedGrants.includes('none')&&requestedGrants.some(grant=>grant!=='none'))
+    throw Error(grantHelp+' @grant none cannot be combined with another API.');
+  if (rules.status !== 'ok' || rules.fields.name?.length !== 1) {
+    throw Error('This preview cannot honor missing, malformed or ambiguous script metadata.');
+  }
+  const unknown=new Set(rules.unknown);
+  const unsupported=Object.keys(rules.fields).filter(key=>!unknown.has(key)&&!descriptive.has(key)&&!/^(name|description):/.test(key));
+  if(unknown.size||unsupported.length)throw Error(declarationRefusal(unsupported));
   const grants=[...new Set(requestedGrants)].sort();
   const noApis=grants.length===1 && grants[0]==='none';
-  if(!grants.length||grants.length!==requestedGrants.length||
-     (!noApis&&grants.some(grant=>!Object.hasOwn(styleBridge,grant)&&!infoGrants.has(grant)&&grant!==logGrant))) {
-    throw Error('Declare @grant none or only the supported style, script metadata and console APIs');
+  if(!grants.length)throw Error(grantHelp);
+  if(grants.length!==requestedGrants.length)throw Error(grantHelp+' Remove duplicate @grant declarations.');
+  if(!noApis){
+    const refused=grants.filter(grant=>!acceptsGrant(grant));
+    if(refused.length)throw Error(unsupportedGrantRefusal(refused));
   }
   const matches = patterns(rules.fields.match ?? [], origin);
   if (!matches.length) throw Error('Declare at least one exact-site @match');
