@@ -900,9 +900,9 @@
       title: document.title,
       thumb: fallback === 'photo' ? url : '',
       // The browser may decompress HTTP content encoding before saving.
-      // Encoded and transfer sizes can differ from the saved body. Treat a
-      // withheld decoded size as unknown rather than guessing from either.
-      sizeBytes: Number(entry?.decodedBodySize) || 0,
+      // A transfer can include framing, compression, an error, or only part
+      // of a file. Only a browser-observed complete response provides a size.
+      sizeBytes: entry?.responseStatus===200 ? Number(entry.decodedBodySize)||0 : 0,
       source: `network:${initiator || 'resource'}`
     };
   }

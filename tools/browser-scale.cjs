@@ -33,6 +33,9 @@ const tenth=n=>Math.round(n*10)/10;
    return res.writeHead(200,{'Content-Type':'image/svg+xml','Content-Encoding':'gzip','Cache-Control':'no-store','Access-Control-Allow-Origin':'*',
      ...(sizeFixtureCalls===1?{'Timing-Allow-Origin':'*'}:{})}).end(encoded);
   }
+  if(req.url==='/partial-size.svg'){
+   return res.writeHead(206,{'Content-Type':'image/svg+xml','Content-Range':'bytes 0-31/25131'}).end(encodedBody.slice(0,32));
+  }
   if(req.url==='/extensionless-art')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail);
   if(/^\/noise\.json\?n=\d+$/.test(req.url))return res.writeHead(200,{'Content-Type':'application/json'}).end('{}');
   if(req.url==='/feature.svg')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail.replace('</svg>','<desc>'+'Full-size fixture media '.repeat(500)+'</desc></svg>'));
@@ -84,10 +87,10 @@ const tenth=n=>Math.round(n*10)/10;
     read();
    });
   }, timingUrl);
-  const observedSize=()=>worker.evaluate(async({id,url})=>{
+  const observedSize=(url=timingUrl)=>worker.evaluate(async({id,url})=>{
    const state=await chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0});
    return state.records.find(record=>record.url===url)?.sizeBytes;
-  },{id,url:timingUrl});
+  },{id,url});
   const measured=await timing();
   assert.equal(measured.bytes,Buffer.byteLength(encodedBody));
   assert.equal(measured.encoded,encoded.length);
@@ -97,7 +100,16 @@ const tenth=n=>Math.round(n*10)/10;
   assert.deepEqual(opaque,{bytes:0,encoded:0,transfer:0},'later no-TAO response hides measurements');
   assert.equal(await observedSize(),measured.bytes,'a later unknown size cannot overwrite known exact bytes');
   assert.equal(sizeFixtureCalls,2,'media discovery made no extra request');
-  console.log('Media resource sizes: real gzipped payload uses exact decoded bytes and an opaque repeat cannot erase that measurement.');
+  const partialUrl=origin+'/partial-size.svg';
+  const partial=await source.evaluate(async url=>{
+   const response=await fetch(url,{headers:{Range:'bytes=0-31'}});
+   const body=await response.arrayBuffer();
+   return [response.status,body.byteLength];
+  },partialUrl);
+  assert.deepEqual(partial,[206,32]);
+  await source.waitForFunction(url=>performance.getEntriesByName(url,'resource').some(r=>r.responseStatus===206&&r.decodedBodySize===32),partialUrl);
+  assert.equal(await observedSize(partialUrl),0,'partial response is not the whole asset size');
+  console.log('Media resource sizes: decoded bytes verified; opaque repeats preserve size and partial responses stay unknown.');
   if(process.env.MFGX_RESOURCE_BURST==='1'){
    await source.evaluate(async()=>{
     for(let start=0;start<360;start+=24){
