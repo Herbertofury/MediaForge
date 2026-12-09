@@ -7,6 +7,7 @@ const {timing}=require('./gif-file-timing.cjs');
  const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
  const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
  let browser,server,held=[],requests=0,closedRetryRequests=0,deniedReads=0,verifyResponse,sourceReads=0,sourceRecovered=false;
+ let problemReads=0,problemClosed=false;
  const sourceRequests=[];
  try{
   // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
@@ -26,6 +27,13 @@ const {timing}=require('./gif-file-timing.cjs');
     }
     if(req.url==='/hold.webm'){held.push(res);return;}
     if(req.url==='/denied.webm'){deniedReads++;return res.writeHead(403).end();}
+    if(req.url==='/problem.webm'){
+      problemReads++;
+      res.on('close',()=>{problemClosed=true;});
+      held.push(res);
+      res.writeHead(200,{'Content-Type':'application/problem+json'}).write('{"title":"Not a video",');
+      return; // Keep the response open until the actual converter cancels it.
+    }
     if(req.url==='/clip-retry.webm')return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
     if(req.url==='/retry-closed.webm'){
       if(++closedRetryRequests===1){held.push(res);return;}
@@ -81,6 +89,16 @@ const {timing}=require('./gif-file-timing.cjs');
   const gif=await fs.readFile(saved[0].filename);
   assert.equal(gif.subarray(0,6).toString(),'GIF89a');
   assert.equal(gif.at(-1),0x3b);
+  const invalid=await start(root+'/problem.webm');
+  const invalidConverter=await workerFor(invalid.jobId);
+  await invalidConverter.getByText(/The source returned a problem document instead of a direct video/).waitFor({timeout:8000});
+  const deadline=Date.now()+4000;
+  while(!problemClosed&&Date.now()<deadline)await new Promise(resolve=>setTimeout(resolve,30));
+  assert.equal(problemClosed,true,'rejection must cancel the ongoing response before tab closure');
+  assert.equal(problemReads,1,'a response identified as an API error must not retry itself');
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,1);
+  await invalidConverter.close();
+  console.log('GIF problem response: canceled a live API error stream before reading or decoding it; no extra request or output.');
   const interrupted=await start(root+'/hold.webm');
   const hanging=await workerFor(interrupted.jobId);
   await hanging.getByText('Fetching the original video locally…',{exact:true}).waitFor();
