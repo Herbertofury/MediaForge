@@ -1101,11 +1101,12 @@ const historyRows=document.getElementById('catalog-history-rows');
 const historyCancel=document.getElementById('catalog-history-cancel');
 const followAction=document.getElementById('catalog-history-follow-action');
 const followStatus=document.getElementById('catalog-history-follow-status');
-let historyWorker=null,historyTrigger=null;
+let historyWorker=null,historyTrigger=null,historyChoice=0;
 function stopHistory(){
   historyWorker?.terminate();historyWorker=null;historyCancel.hidden=true;
 }
 function resetHistory(){
+  ++historyChoice;
   stopHistory();historyPanel.hidden=true;historyRows.replaceChildren();historyTrigger=null;
   followAction.replaceChildren();followStatus.textContent='';
 }
@@ -1195,9 +1196,9 @@ followsPanel.addEventListener('toggle',()=>{
 
 async function checkFromSearch(listing,trigger){
   let follow=null;
-  const expectedHistory=historyWorker;
+  const choice=++historyChoice;
   try {follow=(await listFollows()).find(row=>row.id===listing.id)||null;} catch {}
-  if(trigger.isConnected&&document.getElementById('catalog-remote').open&&historyWorker===expectedHistory)
+  if(trigger.isConnected&&document.getElementById('catalog-remote').open&&historyChoice===choice)
     checkListingHistory(listing,trigger,follow);
 }
 

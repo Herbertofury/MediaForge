@@ -66,3 +66,15 @@ test('Greasy Fork history uses one exact anonymous bounded metadata request',asy
   await assert.rejects(checkRevisionHistory(24204,'24204-picviewer-ce',
     () => new Response('[]',{status:429})),/limiting history/);
 });
+
+test('a followed revision compares identity without trusting its version label',async()=>{
+  const {compareFollow}=await import('../src/workshop/catalog-follows.mjs');
+  const old={revision:'1745758',label:'2026.1.31.1',date:'2026-01-31T09:37:26.000Z'};
+  const latest={revision:'1745794',label:old.label,date:'2026-01-31T10:58:50.000Z'};
+  assert.equal(compareFollow(old,null),'unknown');
+  assert.equal(compareFollow(old,{...old,label:'renamed'}),'unchanged');
+  assert.equal(compareFollow(old,latest),'same-label');
+  assert.equal(compareFollow(old,{...latest,label:'2026.2.1.1'}),'new-revision');
+  assert.equal(compareFollow(latest,old),'different');
+  assert.equal(compareFollow(latest,{...old,date:latest.date}),'different');
+});
