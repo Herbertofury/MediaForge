@@ -240,7 +240,8 @@
         <form id="preset-form" class="rules-form">
           <label for="preset-file">Search preset JSON</label>
           <input id="preset-file" type="file" accept=".json,application/json" required>
-          <button class="button button-quiet" type="submit">Preview collection</button>
+          <button class="button button-quiet" type="submit" id="preset-review">Preview collection</button>
+          <button class="button button-quiet" type="button" id="preset-cancel" hidden>Cancel collection preview</button>
         </form>
         <p id="preset-status" class="inspection-state" role="status" tabindex="-1"></p>
         <div id="preset-results" hidden>

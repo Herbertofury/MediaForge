@@ -378,6 +378,8 @@ import { MAX_RULE_FILE_BYTES } from './src/workshop/pagetual-rule-review.mjs';
 
 const presets=document.getElementById('preset-form');
 const presetFile=document.getElementById('preset-file');
+const presetReview=document.getElementById('preset-review');
+const presetCancel=document.getElementById('preset-cancel');
 const presetStatus=document.getElementById('preset-status');
 const presetResults=document.getElementById('preset-results');
 const presetRows=document.getElementById('preset-rows');
@@ -408,11 +410,12 @@ presetOpen.addEventListener('click',()=>{
 const presetNext=document.getElementById('preset-next');
 const presetLabels={keyword:'Keyword shape',bookmark:'Bookmark shape',advanced:'Advanced / unsupported',invalid:'Invalid'};
 const PRESET_PAGE_SIZE=24;
-let presetWorker, presetTimer, previewRows=[], presetOffset=0;
+let presetJob, previewRows=[], presetOffset=0;
 function resetPresetReview(){
-  presetWorker?.terminate();
-  presetWorker=undefined;
-  clearTimeout(presetTimer);
+  presetJob?.cancel();
+  presetJob=undefined;
+  presetReview.disabled=false;
+  presetCancel.hidden=true;
   presetResults.hidden=true;
   clearPresetChoice();
   presetRows.replaceChildren();
@@ -453,10 +456,21 @@ function renderPresetReview(){
   presetNext.disabled=presetOffset+visible.length>=previewRows.length;
 }
 presetFile.addEventListener('change',resetPresetReview);
+presetCancel.addEventListener('click',()=>{
+  if(!presetJob)return;
+  resetPresetReview();
+  presetStatus.textContent='Collection preview canceled. You can retry the same file.';
+  presetReview.focus();
+});
+document.getElementById('preset-preview').addEventListener('toggle',event=>{
+  if(presetJob&&!event.currentTarget.open)resetPresetReview();
+});
+window.addEventListener('pagehide',()=>{if(presetJob)resetPresetReview();});
 presetPrev.addEventListener('click',()=>{presetOffset=Math.max(0,presetOffset-PRESET_PAGE_SIZE); renderPresetReview();});
 presetNext.addEventListener('click',()=>{presetOffset+=PRESET_PAGE_SIZE; renderPresetReview();});
-presets.addEventListener('submit',event=>{
+presets.addEventListener('submit',async event=>{
   event.preventDefault();
+  if(presetJob)return;
   resetPresetReview();
   const file=presetFile.files[0];
   if (!file || file.size>MAX_PRESET_BYTES) {
@@ -466,29 +480,30 @@ presets.addEventListener('submit',event=>{
   }
   presetStatus.textContent='Checking the collection locally.';
   try {
-    const worker=presetWorker=new Worker(new URL('./src/workshop/search-preset-preview-worker.mjs',import.meta.url),{type:'module'});
-    const finish=report=>{
-      if(presetWorker!==worker) return;
-      resetPresetReview();
-      if(report?.status==='reviewed'){
-        previewRows=report.rows;
-        presetStatus.textContent=Object.entries(report.counts).map(([state,count])=>presetLabels[state]+': '+count).join(' · ');
-        renderPresetReview();
-        presetResults.hidden=false;
-      } else {
-        presetStatus.textContent={
-          'invalid-json':'This file is not valid UTF-8 JSON.',
-          'expected-groups':'Expected a SearchJumper collection with grouped sites.',
-          'too-many':'Preview up to 128 groups and 1,200 entries per collection.',
-          'too-large':'Choose one JSON collection of 512 KiB or less.',
-        }[report?.status]||'This browser could not finish the local preview.';
-      }
-      presetStatus.focus();
-    };
-    worker.addEventListener('message',({data})=>finish(data),{once:true});
-    worker.addEventListener('error',()=>finish(),{once:true});
-    presetTimer=setTimeout(()=>finish(),5000);
-    worker.postMessage(file);
+    const worker=new Worker(new URL('./src/workshop/search-preset-preview-worker.mjs',import.meta.url),{type:'module'});
+    const job=presetJob=runOneShotWorker(worker,file,5000);
+    presetReview.disabled=true;
+    presetCancel.hidden=false;
+    presetCancel.focus();
+    const outcome=await job.result;
+    if(presetJob!==job)return;
+    resetPresetReview();
+    const report=outcome.state==='message'?outcome.data:null;
+    if(report?.status==='reviewed'){
+      previewRows=report.rows;
+      presetStatus.textContent=Object.entries(report.counts).map(([state,count])=>presetLabels[state]+': '+count).join(' · ');
+      renderPresetReview();
+      presetResults.hidden=false;
+    } else {
+      presetStatus.textContent={
+        'invalid-json':'This file is not valid UTF-8 JSON.',
+        'expected-groups':'Expected a SearchJumper collection with grouped sites.',
+        'too-many':'Preview up to 128 groups and 1,200 entries per collection.',
+        'too-large':'Choose one JSON collection of 512 KiB or less.',
+      }[report?.status]||(outcome.state==='deadline'?'The collection preview took too long. You can retry the same file.':
+        'This browser could not finish the local preview. You can retry the same file.');
+    }
+    presetStatus.focus();
   } catch {
     resetPresetReview();
     presetStatus.textContent='This browser could not finish the local preview.';
