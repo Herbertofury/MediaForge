@@ -77,7 +77,13 @@ export function resolveGifRange(duration, startSeconds='', endSeconds='') {
 }
 
 export async function completeGifVideoBlob(response) {
+  const discard=()=>{
+    // Reject headers early without leaving an irrelevant response streaming
+    // until the converter's timeout or its next explicit attempt.
+    try { if(response.body&&!response.body.locked)void response.body.cancel().catch(()=>{}); }catch {}
+  };
   if (!response.ok) {
+    discard();
     const error=new Error([401,403,451].includes(response.status)
       ? `Video access was refused (${response.status}). Open the original post with authorized access and try again.`
       : `Source fetch failed (${response.status}).`);
@@ -88,7 +94,12 @@ export async function completeGifVideoBlob(response) {
     throw error;
   }
   const mime=String(response.headers?.get('Content-Type')||'').split(';')[0].trim().toLowerCase();
+  if (mime==='application/problem+json'||mime==='application/problem+xml'){
+    discard();
+    throw new Error('The source returned a problem document instead of a direct video. Open the original item and check that it plays.');
+  }
   if (/^(?:text\/|image\/|application\/(?:json|(?:x-)?mpegurl|vnd\.apple\.mpegurl|dash\+xml))/.test(mime)) {
+    discard();
     throw new Error('The source returned a page, playlist, or image instead of a direct video.');
   }
   const encoding=String(response.headers?.get('Content-Encoding')||'').trim().toLowerCase();
@@ -96,6 +107,7 @@ export async function completeGifVideoBlob(response) {
   if(response.status===206){
     const range=/^bytes 0-(\d+)\/(\d+)$/i.exec(response.headers?.get('Content-Range')||'');
     if(!range||(encoding&&encoding!=='identity')||BigInt(range[1])+1n!==BigInt(range[2])){
+      discard();
       throw new Error('The video server returned only part of the video. No GIF was saved.');
     }
     expected=BigInt(range[2]);

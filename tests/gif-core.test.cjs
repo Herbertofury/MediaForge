@@ -99,3 +99,22 @@ test('GIF source rejects partial bodies, HTML and explicit access refusal',async
   await assert.rejects(completeGifVideoBlob(response(200,{'Content-Type':'text/html'})),/instead of a direct video/);
   await assert.rejects(completeGifVideoBlob(response(403,{})),{accessRefused:true});
 });
+
+
+test('aborts rejected GIF response bodies before reading, including open problem streams',async()=>{
+  const {completeGifVideoBlob}=await import('../src/gif-utils.mjs');
+  for(const [status,headers,reason] of [
+    [403,{'Content-Type':'text/html'},/access was refused/],
+    [200,{'Content-Type':'application/problem+json; charset=utf-8'},/problem document/],
+    [200,{'Content-Type':'application/problem+xml'},/problem document/],
+    [200,{'Content-Type':'application/json'},/instead of a direct video/],
+    [206,{'Content-Range':'bytes 0-1/9'},/only part/]
+  ]){
+    let cancellations=0;
+    const body=new ReadableStream({cancel(){cancellations++;}});
+    const response=new Response(body,{status,headers});
+    await assert.rejects(completeGifVideoBlob(response),reason);
+    assert.equal(cancellations,1);
+    assert.equal(response.bodyUsed,true);
+  }
+});
