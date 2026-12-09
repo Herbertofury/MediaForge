@@ -108,6 +108,60 @@ class TestBackupDryRun(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "unambiguous ScriptCat"):
                 inactive_backup(path, "scriptcat")
 
+    def greasemonkey_fixture(self, root, *, extra=None, ambiguous=False, overlap=False):
+        path = root / "greasemonkey.zip"
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+            archive.mkdir("Shared Title")
+            archive.writestr("Shared Title/Shared Title.user.js", code("alpha"))
+            archive.writestr("Shared Title/.gm.json", json.dumps({
+                "downloadUrl": None, "enabled": False, "userMatches": ["https://fixture.invalid/*"],
+            }))
+            archive.writestr("Shared Title/.stored.json", b"fixture-secret-not-read")
+            if ambiguous:
+                archive.writestr("Shared Title/resource.user.js", code("resource"))
+            archive.mkdir("Shared Title.2")
+            archive.writestr("Shared Title.2/Example.user.js", b"\xef\xbb\xbf" + code("beta"))
+            archive.writestr("Shared Title.2/.gm.json", json.dumps({
+                "downloadUrl": "https://fixture.invalid/path/Example.user.js?ref=a", "enabled": True,
+            }))
+            archive.writestr("Shared Title.2/dependency.user.js", code("dependency"))
+            archive.writestr("Shared Title.2/.files.json", json.dumps({
+                "https://fixture.invalid/dep": "Shared Title.2/" +
+                    ("Example.user.js" if overlap else "dependency.user.js"),
+            }))
+            if extra:
+                archive.writestr(*extra)
+        return path
+
+    def test_greasemonkey_uses_only_originals_from_each_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.greasemonkey_fixture(Path(tmp))
+            original = path.read_bytes()
+            backup = inactive_backup(path, "greasemonkey")
+            self.assertEqual(path.read_bytes(), original)
+            self.assertEqual(set(backup), {"format", "version", "files"})
+            expected = (code("alpha"), b"\xef\xbb\xbf" + code("beta"))
+            self.assertEqual([b64decode(record["base64"]) for record in backup["files"]], list(expected))
+            self.assertEqual([record["sha256"] for record in backup["files"]],
+                             [hashlib.sha256(blob).hexdigest() for blob in expected])
+            self.assertNotIn("fixture-secret", json.dumps(backup))
+
+    def test_greasemonkey_refuses_unsafe_or_ambiguous_layouts(self):
+        cases = [
+            ({"extra": ("Shared Title/../away", b"x")}, "Unsupported grouped"),
+            ({"extra": ("Shared Title/../away.user.js", code("other"))}, "Unsupported grouped"),
+            ({"extra": ("Shared Title/\\not-safe", b"x")}, "Unsupported grouped"),
+            ({"extra": ("SHARED TITLE/extra", b"x")}, "Duplicate Greasemonkey folder"),
+            ({"extra": ("Shared Title/SHARED TITLE.USER.JS", code("other"))}, "Duplicate"),
+            ({"extra": ("violentmonkey", b"{}")}, "Unsupported grouped"),
+            ({"ambiguous": True}, "primary script is ambiguous"),
+            ({"overlap": True}, "overlaps a companion"),
+        ]
+        for options, expected in cases:
+            with self.subTest(options=list(options)), tempfile.TemporaryDirectory() as tmp:
+                with self.assertRaisesRegex(ValueError, expected):
+                    inactive_backup(self.greasemonkey_fixture(Path(tmp), **options), "greasemonkey")
+
     def test_ambiguous_and_oversized_archives_are_refused(self):
         cases = [
             ({"extra": ("../outside.txt", b"not read")}, "regular root"),

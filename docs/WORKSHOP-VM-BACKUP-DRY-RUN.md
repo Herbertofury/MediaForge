@@ -74,3 +74,26 @@ from the ZIP.
 Two distinctly named scripts exported through the official 1.5.2 local
 backup UI and restored in packaged Windows Chromium matched the exact
 source bytes from that ZIP. See the [pinned ScriptCat exporter](https://github.com/scriptscat/scriptcat/blob/v1.5.2/src/pkg/backup/export.ts).
+
+
+## Greasemonkey 4 local backups
+
+Use Greasemonkey's export feature in Firefox, then convert the ZIP locally:
+
+```text
+python -B tools/workshop_vm_backup.py backup.zip --manager greasemonkey --inactive-backup NEW-workshop-backup.json
+```
+
+Review and restore the resulting JSON as inactive copies. This supports the
+[4.14 export layout](https://github.com/greasemonkey/greasemonkey/blob/6080f9161d8f87780a1fc652e8418f9fd4627974/src/bg/export-db.js),
+with one usual userscript per folder and optional companion files. The
+converter preserves the original bytes, discards active/disabled status,
+never reads stored values, and does not transfer dependencies, resources,
+icons or custom site settings. Keep the original ZIP for those details. It
+refuses missing or ambiguous primary files, duplicate script identities and
+unsafe paths rather than silently importing part of a backup. Archives are
+subject to the same memory and 12-script limits as other conversions.
+
+Compatibility verification replayed the pinned Greasemonkey exporter with
+synthetic script records; this is not an attestation of the Firefox UI,
+legacy Greasemonkey archives, or active runtime migration.
