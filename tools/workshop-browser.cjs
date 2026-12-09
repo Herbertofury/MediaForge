@@ -1616,6 +1616,7 @@ let emittedBackupFiles=0;
     await compatibility.getByText('Matching paths: 1; exclusions: 1',{exact:true}).waitFor();
     await compatibility.getByText('Timing: document-start',{exact:true}).waitFor();
     await compatibility.getByText('Declared grants: GM_log',{exact:true}).waitFor();
+    assert.equal(await compatibility.getByLabel('Draft SHA-256',{exact:true}).inputValue(),digest(Buffer.from(compatSource)));
     assert.doesNotMatch(await compatibility.locator('#source-editor-companion-rows').textContent(),/private-example|private-token|window\./);
     assert.deepEqual(attempts,[],'a compatibility check cannot contact the stated site');
     assert.equal(await page.evaluate(()=>window.workshopParserFixture),undefined,'a compatibility check does not run reviewed code');

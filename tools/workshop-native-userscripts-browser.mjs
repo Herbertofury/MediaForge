@@ -446,6 +446,13 @@ async function toggleConsent(page,toggle){
    document.getElementById('consent-status').textContent.startsWith('A reviewed script'));
  const remove=preview.getByRole('button',{name:'Remove registration',exact:true});
  if(await remove.count())await remove.click();
+ const expectedField=preview.getByLabel('Expected SHA-256 (optional)',{exact:true});
+ await expectedField.fill('0'.repeat(64));
+ await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:visibleSource});
+ await preview.getByText('The file does not match the expected SHA-256. Nothing was registered.',{exact:true}).waitFor();
+ assert.equal(await registerButton.isEnabled(),false);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ await expectedField.fill('');
  const malformed=Buffer.concat([visibleSource,Buffer.from('\r\nconst privateBrokenDeclaration = ;')]);
  await local.setInputFiles({name:'broken-fixture.user.js',mimeType:'text/javascript',buffer:malformed});
  await preview.getByText(/^Classic JavaScript syntax error at line \d+, column \d+\. Nothing was registered\.$/).waitFor();
@@ -453,8 +460,17 @@ async function toggleConsent(page,toggle){
  assert.equal(await preview.locator('#receipt').isVisible(),false);
  assert.doesNotMatch(await preview.locator('#review-status').textContent(),/privateBrokenDeclaration/);
  assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ const reviewedDigest=createHash('sha256').update(visibleSource).digest('hex');
+ await expectedField.fill(reviewedDigest.toUpperCase());
  await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:visibleSource});
- await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
+ await preview.getByText('File matches the expected SHA-256. Review the scope before registering.',{exact:true}).waitFor();
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[],'a matching fingerprint is not consent to register');
+ await expectedField.fill('0'.repeat(64));
+ assert.equal(await registerButton.isEnabled(),false,'changing the expected digest clears prior review');
+ await expectedField.fill(reviewedDigest);
+ await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:visibleSource});
+ await preview.getByText('File matches the expected SHA-256. Review the scope before registering.',{exact:true}).waitFor();
+ console.log('Native companion handoff: wrong digest refused, exact match only unlocks separate review, editing clears it.');
  await registerButton.click();
  await preview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
  const [registeredFile]=await Promise.all([preview.waitForEvent('download'),

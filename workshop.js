@@ -2759,9 +2759,14 @@ companionCheck.addEventListener('click',async()=>{
   }
   const {grants,timing,matches,excluded,fingerprint}=result.data;
   companionStatus.textContent='This draft passes local declaration and classic syntax checks. Browser access, runtime behavior, and script safety are not verified.';
+  const digestRow=element('li',''),digestLabel=element('label','Draft SHA-256'),digestField=document.createElement('input');
+  digestField.id='source-companion-digest';digestField.value=fingerprint;digestField.readOnly=true;
+  digestField.spellcheck=false;digestField.autocomplete='off';
+  digestLabel.htmlFor=digestField.id;
+  digestRow.append(digestLabel,digestField);
   companionRows.append(element('li','Matching paths: '+matches+'; exclusions: '+excluded),
     element('li','Timing: '+timing),element('li','Declared grants: '+grants.join(', ')),
-    element('li','Draft fingerprint: '+fingerprint));
+    digestRow);
 });
 
 const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
