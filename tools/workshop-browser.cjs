@@ -1610,12 +1610,12 @@ let emittedBackupFiles=0;
         await catCheck.click();
         await remote.getByText(/^A newer published revision has the same version label/).waitFor();
         await scHistory.getByRole('button',{name:'Remember newer stable revision',exact:true}).click();
-        await remote.getByText(/Remembered revision 386/).waitFor();
+        await remote.locator('#catalog-follows-rows').getByText(/Remembered revision 386/).waitFor();
         assert.equal(catHistoryRequests.length,3);
         await remote.getByRole('button',{name:'Unfollow ScriptCat fixture on ScriptCat',exact:true}).click();
         await catCheck.waitFor({state:'hidden'});
         assert.equal(catHistoryRequests.length,3);
-        console.log('Workshop ScriptCat stable follows: prerequisites unchanged, newer stable identified below a prerelease, no polling or code downloads.');
+        console.log('Workshop ScriptCat stable follows: newer stable identified below a prerelease without background polling or code downloads.');
       }
     }
     await sourceChoice.selectOption('greasyfork');
