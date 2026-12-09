@@ -7,8 +7,14 @@
     {
       "key": "upstream",
       "acceptance": "Research and license all named upstream foundations; pin source and limits.",
-      "status": "candidate",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "7a256dd4a51046189eb56d4494d7c7a8a278db7e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48255865874",
+          "scope": "Reviewed all five named manager foundations and both Hoothin repositories: exact versions, six license-file receipts, 35 inventoried userscripts, 12 byte-verified core or companion headers, and three explicit exclusions. Official trees and pinned blobs were rechecked separately; hosted CI validated the offline ledger and catalog links. The review documents permissible boundaries and blocks unlicensed reuse; it does not confer redistribution rights, execute upstream code, or establish parity."
+        }
+      ]
     },
     {
       "key": "parity",
@@ -126,6 +132,11 @@
       "status": "pending",
       "evidence": [
         {
+          "commit": "8149d2ac0c150d8758b643fdd8d4f6983d80f945",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48256377049",
+          "scope": "Packaged Chromium kept a real keyboard deselection from the instant lane when deep discovery merged the main photo, iframe, shadow DOM, stylesheet and fetched-only media. Best Content and All Media remained distinct. A separate Windows Opera GX fixture also passed. Does not qualify signed-in X or all live sites."
+        },
+        {
           "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
           "scope": "Packaged Chromium gallery refresh kept the action, focus and updated metadata; the selected original remained byte-exact. Settings changes did not force discovery. Does not establish all media features or live site coverage."
@@ -236,7 +247,13 @@
       "key": "upstream-maintenance",
       "acceptance": "Prove upstream version discovery, change review and no needless polling.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "33c49407cef3bd490927e9c9119c7050a0dc7a21",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48256043127",
+          "scope": "Hosted tests verified an explicit exact-tree comparison without downloading bodies; separately checked both live Hoothin default heads and a historical commit with two changed blobs. No polling or changes to user pins. Does not qualify every upstream, an update channel, permission diff or signed-off automatic change."
+        }
+      ]
     },
     {
       "key": "coordination",
