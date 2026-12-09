@@ -115,6 +115,29 @@ async function verify() {
     for(let i=0;i<80;i++){if(await check())return;await new Promise(r=>setTimeout(r,30));}
     throw Error('Next link could not be verified: '+statusNext.textContent);
   };
+  let savedListings;
+  const shelf=doc.getElementById('saved-catalog');
+  if(shelf){
+    const {readSaved,setSaved}=await import('./src/workshop/catalog-saved.mjs');
+    const row={source:'gitlab',name:'Firefox catalog fixture',url:'https://gitlab.com/fixture/catalog/source'};
+    const storage=frame.contentWindow.localStorage;
+    if(phase==='install'){
+      if(readSaved(storage).length)throw Error('Fresh Firefox shelf is not empty');
+      setSaved(storage,row,true);
+    }
+    doc.getElementById('catalog-remote').open=true;
+    shelf.open=true;
+    await until(()=>shelf.querySelector('#saved-catalog-rows li a')?.href===row.url);
+    const a=shelf.querySelector('#saved-catalog-rows li a');
+    if(a.textContent!==row.name||a.rel!=='noopener noreferrer'||
+       !shelf.querySelector('#saved-catalog-rows li').textContent.includes('GitLab'))
+      throw Error('Saved Firefox listing lost canonical provenance');
+    if(phase==='update'){
+      shelf.querySelector('#saved-catalog-rows li button').click();
+      await until(()=>readSaved(storage).length===0&&!shelf.querySelector('#saved-catalog-rows li'));
+    }
+    savedListings=phase==='install'?'reviewed':'retained-and-removed';
+  }
   await until(async()=>(await browser.tabs.get(sourceTab)).status==='complete');
   doc.getElementById('chapter-export').open=true;
 
@@ -138,7 +161,8 @@ async function verify() {
   await until(()=>statusNext.textContent==='Next article ready to review. Nothing was added.');
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
-  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored'};
+  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
+    ...(savedListings?{savedListings}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});

@@ -44,3 +44,11 @@ previewed without saving, restored two byte-exact inactive originals, ignored
 a script-named dependency, and preserved the unrelated existing draft. With
 `--verify-upgrade`, both temporary package versions passed. The test
 fixture does not install Greasemonkey or test its current export UI.
+
+
+When the held package includes Saved listings, the same disposable fixture
+also displays one canonical saved repository link and provider without
+requesting it. It verifies that the link remains intact across a real
+same-ID temporary update, then removes it using the actual shelf control.
+This verifies local shelf persistence and removal, not Firefox store
+distribution, network catalog search, or native script execution.
