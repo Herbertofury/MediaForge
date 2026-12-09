@@ -1360,7 +1360,10 @@ remoteForm.addEventListener('submit',event=>{
       return;
     }
     if(reply?.ok!==true || !Array.isArray(reply.rows)){
-      remoteStatus.textContent=reply?.message || 'Could not read the '+provider+' catalog.';
+      const interruption=reply?.message || 'The catalog search did not finish.';
+      remoteStatus.textContent=source==='both'&&progress.size?
+        [...progress.values()].join(' ')+' '+interruption+' Results already shown are kept.':
+        reply?.message || 'Could not read the '+provider+' catalog.';
       return;
     }
     appendCatalogRows(source,reply.rows);
