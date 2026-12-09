@@ -254,6 +254,12 @@
           <option value="crlf">CRLF (Windows)</option>
           <option value="cr">CR</option>
         </select>
+
+        <div class="inspect-actions">
+          <button class="button button-quiet" type="button" id="source-editor-review">Review draft declarations</button>
+        </div>
+        <p class="inspection-state" id="source-editor-review-status" role="status"></p>
+        <div class="compare-result" id="source-editor-review-rows"></div>
         <div class="inspect-actions">
           <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
           <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>

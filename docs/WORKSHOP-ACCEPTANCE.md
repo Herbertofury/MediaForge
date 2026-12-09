@@ -167,3 +167,16 @@ Edited files with uniform line endings keep that existing format and any
 UTF-8 BOM. Edited files with mixed line endings require an explicit format
 choice. Drafts do not autosave, and this plain-text editor does not check
 JavaScript syntax or prove compatibility.
+
+Before saving an edit, choose **Review draft declarations** to compare the
+draft header against the original. The same comparison rules as the
+standalone header tool flag site scope, grants, dependencies, execution
+settings and unknown directives for review. Another edit clears the result
+rather than leaving a stale review on screen. This is not script execution,
+installation, syntax validation, or a safety verdict.
+
+For a disposable Firefox editor proof, run
+`python -B tools/workshop_firefox_editor_smoke.py CANDIDATE_ZIP NEW_OUTPUT GECKODRIVER FIREFOX`.
+The probe installs a temporary test XPI in a new profile, opens the real
+editor, and verifies the downloaded UTF-8 BOM, CRLF and edited text bytes
+on disk. It does not reuse a signed-in profile or publish an XPI.

@@ -547,6 +547,11 @@ compareForm.addEventListener('submit', event => {
   }
   if (report.identityChanged) compareResult.append(element('p','The name or namespace changed. Check that this is the intended script.'));
   if (report.unknown.length) compareResult.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'. Review these even if unchanged.'));
+  showDeclarationChanges(compareResult,report);
+  compareStatus.focus();
+});
+
+function showDeclarationChanges(target,report){
   if (report.changes.length) {
     const display = value => value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,
       char => '\\u'+char.codePointAt(0).toString(16).padStart(4,'0'));
@@ -563,11 +568,10 @@ compareForm.addEventListener('submit', event => {
       row.append(pair);
       list.append(row);
     }
-    compareResult.append(list);
-    if (report.changes.length > 24) compareResult.append(element('p','First 24 changes shown. Inspect both headers individually for the full declarations.'));
+    target.append(list);
+    if (report.changes.length > 24) target.append(element('p','First 24 changes shown. Inspect both headers individually for the full declarations.'));
   }
-  compareStatus.focus();
-});
+}
 
 function keepReviewedCopyButton(currentFile, proposedCopy) {
   const actions=element('div','');
@@ -1393,14 +1397,14 @@ editorFile.addEventListener('change',async()=>{
   try {
     const draft=openSourceDraft(await selected.arrayBuffer());
     if(generation!==editorGeneration||hasDraftEdits())return;
-    sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+    clearDraftReview();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
     editorPanel.hidden=false;
     editorStatus.textContent=draft.endings==='mixed'?'This file uses mixed line endings. An edited export requires a choice; an unchanged export keeps the exact original bytes.':'Draft opened locally. The original is unchanged.';
     editorText.focus();
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
 });
 editorDiscard.addEventListener('click',()=>{
-  ++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  clearDraftReview();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
   editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
 });
 document.getElementById('source-editor-download').addEventListener('click',()=>{
@@ -1429,4 +1433,40 @@ editorSave.addEventListener('click',async()=>{
     if(result==='saved'&&document.getElementById('local-library').open)void renderLocalCopies();
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
   finally {editorSave.disabled=editorDiscard.disabled=editorFile.disabled=false;}
+});
+
+const draftReviewStatus=document.getElementById('source-editor-review-status');
+const draftReviewRows=document.getElementById('source-editor-review-rows');
+function clearDraftReview(){
+  draftReviewStatus.textContent='';
+  draftReviewRows.replaceChildren();
+}
+editorText.addEventListener('input',clearDraftReview);
+document.getElementById('source-editor-review').addEventListener('click',()=>{
+  clearDraftReview();
+  if(!sourceDraft)return;
+  const proposed=extractUserscriptHeader(editorText.value);
+  if(!proposed){
+    draftReviewStatus.textContent='The draft has no complete userscript header. No scope comparison was shown.';return;
+  }
+  const original=extractUserscriptHeader(sourceDraft.normalized);
+  if(!original){
+    draftReviewStatus.textContent='The original has no complete userscript header. Review this draft’s declarations without a baseline.';
+    const inspection=inspectUserscriptMetadata(proposed);
+    if(inspection.status==='ok'){
+      showDeclarationChanges(draftReviewRows,{changes:Object.entries(inspection.fields).map(([key,after])=>({key,before:[],after,review:true}))});
+    }
+    return;
+  }
+  const report=compareUserscriptMetadata(original,proposed);
+  if(report.status!=='compared'){
+    draftReviewStatus.textContent='The draft header could not be compared. Check the full declarations.';return;
+  }
+  const important=report.changes.filter(change=>change.review).length;
+  draftReviewStatus.textContent=report.changes.length?
+    report.changes.length+' declaration changes; '+important+' marked for review. No code was run.':
+    'No declaration changes. This does not check the JavaScript body.';
+  if(report.identityChanged)draftReviewRows.append(element('p','The name or namespace changed. Check the script identity.'));
+  if(report.unknown.length)draftReviewRows.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'.'));
+  showDeclarationChanges(draftReviewRows,report);
 });

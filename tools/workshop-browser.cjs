@@ -762,6 +762,23 @@ let emittedBackupFiles=0;
     assert.equal(await editorText.inputValue(),edited);
     const [draftExport]=await Promise.all([page.waitForEvent('download'),editorDownload.click()]);
     assert.deepEqual(await fs.readFile(await draftExport.path()),Buffer.from(editorInput.replace('a=1','a=29')));
+
+    const reviewDraft=editor.getByRole('button',{name:'Review draft declarations',exact:true});
+    await reviewDraft.click();
+    await editor.getByText('No declaration changes. This does not check the JavaScript body.',{exact:true}).waitFor();
+    await editorText.fill(edited.replace('// ==/UserScript==',
+      '// @match https://never-load.invalid/*\n// @grant GM_getValue\n// ==/UserScript=='));
+    assert.equal(await editor.locator('#source-editor-review-status').textContent(),'');
+    await reviewDraft.click();
+    await editor.getByText('2 declaration changes; 2 marked for review. No code was run.',{exact:true}).waitFor();
+    const reviewRows=editor.locator('#source-editor-review-rows');
+    await reviewRows.getByText('@grant / REVIEW',{exact:true}).waitFor();
+    await reviewRows.getByText('@match / REVIEW',{exact:true}).waitFor();
+    await reviewRows.getByText('https://never-load.invalid/*',{exact:true}).waitFor();
+    assert.equal(await reviewRows.getByRole('link').count(),0);
+    await editorText.fill(edited);
+    assert.equal(await reviewRows.locator('li').count(),0);
+    console.log('Workshop editor declaration review: scope and grants surfaced before save, invalidated after editing, no network or permission grant.');
     await editor.getByRole('button',{name:'Save inactive copy'}).click();
     await editor.getByText('Saved a separate inactive copy. Nothing was installed or run.',{exact:true}).waitFor();
     await editor.getByRole('button',{name:'Discard draft'}).click();
