@@ -225,14 +225,19 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 if args.verify_full_library and reason=='install':
                     expected['fullLibrary']=True
                 with ZipFile(candidate) as packaged:
-                    if args.verify_greasemonkey and b'id="backup-restore-choices"' in packaged.read('workshop.html'):
+                    workshop_html = packaged.read('workshop.html')
+                    if args.verify_greasemonkey and b'id="backup-restore-choices"' in workshop_html:
                         expected['selectiveManagerRestore']=True
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
                     if 'src/workshop/chapter-project.mjs' in packaged.namelist():
                         expected['chapterProject']=True
-                    if b'id="chapter-next-selector"' in packaged.read('workshop.html'):
+                    if b'id="chapter-next-selector"' in workshop_html:
                         expected['customNext']=True
+                    if b'id="saved-catalog-search"' in workshop_html and b'id="saved-catalog-import"' in workshop_html:
+                        expected['savedListingReview']=True
+                    if b'id="chapter-discard"' in workshop_html:
+                        expected['chapterPreviewProtection']=True
                     if 'src/workshop/chapters-epub.mjs' in packaged.namelist():
                         expected['offlineEpub']=True
                 assert expected in rows,rows
@@ -243,6 +248,10 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     print('Firefox selective restore: exact chosen original, whole archive count, and retained earlier draft during '+reason+'.')
                 if 'savedListings' in expected:
                     print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
+                if 'savedListingReview' in expected:
+                    print('Firefox saved listings: local filtering retained exact links; preview and discard did not modify storage during '+reason+'.')
+                if 'chapterPreviewProtection' in expected:
+                    print('Firefox chapter preview: repeated read retained edited title and text; discard added nothing during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
                 if 'customNext' in expected:

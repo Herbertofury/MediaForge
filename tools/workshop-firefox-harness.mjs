@@ -204,7 +204,7 @@ async function verify() {
     for(let i=0;i<80;i++){if(await check())return;await new Promise(r=>setTimeout(r,30));}
     throw Error('Next link could not be verified: '+statusNext.textContent);
   };
-  let savedListings;
+  let savedListings,savedListingReview;
   const shelf=doc.getElementById('saved-catalog');
   if(shelf){
     const {readSaved,setSaved}=await import('./src/workshop/catalog-saved.mjs');
@@ -221,6 +221,33 @@ async function verify() {
     if(a.textContent!==row.name||a.rel!=='noopener noreferrer'||
        !shelf.querySelector('#saved-catalog-rows li').textContent.includes('GitLab'))
       throw Error('Saved Firefox listing lost canonical provenance');
+    const search=doc.getElementById('saved-catalog-search');
+    const file=doc.getElementById('saved-catalog-import');
+    if(search&&file){
+      const realm=doc.defaultView;
+      const item=shelf.querySelector('#saved-catalog-rows > li');
+      search.value='absent saved listing';
+      search.dispatchEvent(new realm.Event('input',{bubbles:true}));
+      if(!item.hidden)throw Error('Firefox did not hide the nonmatching saved listing');
+      search.value='GitLab';
+      search.dispatchEvent(new realm.Event('input',{bubbles:true}));
+      if(item.hidden||item.querySelector('a')!==a)throw Error('Firefox replaced or lost its matching saved listing');
+      doc.getElementById('saved-catalog-backup').open=true;
+      const nextRow={source:'github',name:'Firefox portable trial',url:'https://github.com/fixture/portable'};
+      const transfer=new realm.DataTransfer();
+      transfer.items.add(new realm.File([JSON.stringify({format:'mediaforge-saved-listings',version:1,listings:[nextRow]})],'saved.json'));
+      file.files=transfer.files;
+      file.dispatchEvent(new realm.Event('change',{bubbles:true}));
+      const status=doc.getElementById('saved-catalog-backup-status');
+      const review=doc.getElementById('saved-catalog-review');
+      await until(()=>status.textContent.startsWith('1 listing ready'));
+      if(review.querySelector('a')||!review.textContent.includes(nextRow.url)||readSaved(storage).length!==1)
+        throw Error('Firefox backup review changed storage or rendered a live link');
+      doc.getElementById('saved-catalog-discard').click();
+      if(review.children.length!==0||readSaved(storage)[0]?.url!==row.url)
+        throw Error('Discarding Firefox backup review changed the shelf');
+      savedListingReview=true;
+    }
     if(phase==='update'){
       shelf.querySelector('#saved-catalog-rows li button').click();
       await until(()=>readSaved(storage).length===0&&!shelf.querySelector('#saved-catalog-rows li'));
@@ -236,6 +263,20 @@ async function verify() {
   const draftText=doc.getElementById('chapter-text').value;
   if(draftText!=='Firefox reader fixture\n\nKeep & preserve <img src=https://never-load.invalid/.> as text.')
     throw Error('Unexpected article text: '+draftText);
+  const chapterDiscard=doc.getElementById('chapter-discard');
+  if(chapterDiscard){
+    const title=doc.getElementById('chapter-title');
+    title.value='Temporary edited Firefox title';
+    doc.getElementById('article-read').click();
+    await until(()=>chapterStatus.textContent.startsWith('Add or discard this chapter preview'));
+    if(title.value!=='Temporary edited Firefox title'||doc.getElementById('chapter-text').value!==draftText)
+      throw Error('Repeated read lost the Firefox preview');
+    chapterDiscard.click();
+    if(!doc.getElementById('chapter-form').hidden||doc.getElementById('chapter-rows').children.length)
+      throw Error('Firefox discard wrote a chapter');
+    doc.getElementById('article-read').click();
+    await until(()=>chapterStatus.textContent.startsWith('Review the article'));
+  }
   doc.getElementById('chapter-form').requestSubmit();
   await until(()=>chapterStatus.textContent.startsWith('Added to this tab'));
   doc.getElementById('chapter-download-html').click();
@@ -282,7 +323,8 @@ async function verify() {
   return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
     ...(FULL_LIBRARY&&phase==='install'?{fullLibrary:true}:{}),
     ...(selectiveManagerRestore?{selectiveManagerRestore:true}:{}),
-    ...(chapterProject?{chapterProject:true}:{}),...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
+    ...(chapterProject?{chapterProject:true}:{}),...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{}),
+    ...(savedListingReview?{savedListingReview:true}:{}),...(chapterDiscard?{chapterPreviewProtection:true}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
