@@ -73,6 +73,8 @@ class ReleaseGateTests(unittest.TestCase):
             gate.evaluate(self.policy, "0.5.71")
 
     def test_partial_receipts_require_provenance_and_cannot_satisfy_the_gate(self):
+        for requirement in self.policy["requirements"]:
+            requirement.update(status="pending", evidence=[])
         row = self.policy["requirements"][0]
         row.update(status="candidate", evidence=[{"commit": "a" * 40,
             "run": "https://github.com/Herbertofury/MediaForge/actions/runs/12", "scope": "A tested fixture only."}])
