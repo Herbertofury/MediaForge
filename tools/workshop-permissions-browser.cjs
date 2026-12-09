@@ -17,7 +17,14 @@ async function main(){
       ignoreDefaultArgs:['--disable-extensions'],args:['--disable-extensions-except='+extension,'--load-extension='+extension]
     });
     const web=[];
-    await context.route(/^https?:\/\//u,route=>{web.push(route.request().url());return route.abort();});
+    const startupPages=new Set(context.pages());
+    await context.route(/^https?:\/\//u,route=>{
+      const req=route.request();
+      let startup=false;
+      try{startup=startupPages.has(req.frame().page());}catch{}
+      if(!startup)web.push(new URL(req.url()).hostname);
+      return route.abort();
+    });
     const worker=context.serviceWorkers()[0]||await context.waitForEvent('serviceworker');
     const page=await context.newPage();
     await page.goto(new URL('/workshop.html',worker.url()).href);
