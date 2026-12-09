@@ -286,3 +286,8 @@ assets and notes are not displayed or opened by Workshop. A bare Git tag
 is not a [published release](https://docs.github.com/en/rest/releases/releases#list-releases).
 No follow, install, background feed or asset download is started by this
 action.
+
+The page sampler displays the source host and binds the sample to that exact
+origin (including port). If a source tab was reused for another origin,
+open Workshop from that page instead. No URL path or query is stored or
+shown by the sampler.
