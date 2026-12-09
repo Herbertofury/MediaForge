@@ -336,6 +336,13 @@
                  aria-describedby="backup-count-hint backup-count-status">
           <p id="backup-count-hint" class="hint">Enter the number of scripts you expected to export. This checks the total, not identities.</p>
           <p id="backup-count-status" class="hint" role="status"></p>
+          <details class="view-profile">
+            <summary>Verify exact originals (optional)</summary>
+            <label for="backup-inventory">Expected SHA-256 fingerprints</label>
+            <p id="backup-inventory-hint" class="hint">Paste one SHA-256 fingerprint per line, without filenames, from your known-good originals. This checks the entire backup locally before restoring your selection.</p>
+            <textarea id="backup-inventory" rows="3" wrap="soft" spellcheck="false" autocomplete="off" aria-describedby="backup-inventory-hint backup-inventory-status"></textarea>
+          </details>
+          <p id="backup-inventory-status" class="hint" role="status"></p>
           <fieldset id="backup-restore-preview" hidden>
             <legend>Originals to restore</legend>
             <label><input id="backup-restore-all" type="checkbox"> All verified originals</label>

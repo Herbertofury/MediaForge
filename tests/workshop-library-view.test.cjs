@@ -23,3 +23,15 @@ test('numeric names and size order are stable without changing stored order',asy
   assert.deepEqual(viewLocalCopies(rows,'','size'),[rows[1],rows[2],rows[0]]);
   assert.deepEqual(rows.map(row=>row.addedAt),[3,2,1]);
 });
+
+test('independent backup fingerprints are bounded, strict and order-independent',async()=>{
+  const {parseBackupInventory,compareBackupInventory,MAX_COPIES}=await engine;
+  const hashes=Array.from({length:MAX_COPIES},(_,i)=>i.toString(16).padStart(64,'0'));
+  const expected=parseBackupInventory(hashes.toReversed().join('\r\n')+'\r\n');
+  const copies=hashes.map(id=>({entry:{id}}));
+  assert.deepEqual(compareBackupInventory(expected,copies),{missing:0,unexpected:0});
+  assert.deepEqual(compareBackupInventory(expected,[...copies.slice(0,-1),copies[0]]),{missing:1,unexpected:1});
+  assert.throws(()=>parseBackupInventory(hashes.join('\n')+'\n'+'f'.repeat(64)),/120|one SHA-256/);
+  assert.throws(()=>parseBackupInventory('a'.repeat(64)+'\n'+'A'.repeat(64)),/duplicate/);
+  assert.throws(()=>parseBackupInventory('a'.repeat(64)+' private.user.js'),/no filenames/);
+});

@@ -83,6 +83,21 @@ count before it writes a new file:
 Set the count to the number of userscripts in the export, not including
 userstyles. The conversion does not modify the original JSON.
 
+For an independent inventory, open **Verify exact originals (optional)** in
+the restore form. Paste the SHA-256 fingerprints you recorded from known-good
+originals, one per line without filenames. The entire reviewed backup has to
+match those bytes even if you restore only a selection. A same-count
+substitution is refused before changing the library. You can correct the
+inventory without reading or choosing the file again. Pasted fingerprints
+stay in this view and are not saved or sent; no code runs. An inventory made
+from the backup itself cannot prove which originals should have been there.
+
+For a disposable vendor test with known fixture bytes, set
+MFGX_VENDOR_EXPECTED_INVENTORY to the pre-export list when running
+tools/workshop-complete-backup-browser.cjs with the vendor archive and its
+converter output. This tests the wrong and corrected inventories through the
+actual restore controls, including the complete 120-copy case.
+
 Backup **review** uses a temporary worker. Cancel finishes the old review
 without restoring anything; selecting a different file also ends the old
 worker. Review still returns every verified original to one explicit, atomic
