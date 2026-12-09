@@ -14,6 +14,7 @@ async function main() {
   try {
     context = await chromium.launchPersistentContext(owner, {
       headless: true, viewport: {width: 1120, height: 840}, reducedMotion: 'reduce',
+      downloadsPath:path.join(owner,'playwright-downloads'),
       ...(process.env.CHROMIUM ? {executablePath: process.env.CHROMIUM} : {channel: 'chromium'}),
       args: ['--disable-extensions-except='+extension, '--load-extension='+extension]
     });
@@ -107,14 +108,19 @@ async function main() {
     assert.equal(await density.isChecked(),true);
     assert.equal(await page.getByRole('checkbox',{name:'Enable / shortcut for catalog search',exact:true}).isChecked(),false);
     await label.click();
-    const viewDownloadDir=path.join(owner,'downloaded-view');
-    await fs.mkdir(viewDownloadDir);
-    const prefsCdp=await context.newCDPSession(page);
-    await prefsCdp.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:viewDownloadDir});
+    const viewDownloadDir=path.join(owner,'playwright-downloads');
+    const beforeView=await page.evaluate(async()=> (await chrome.downloads.search({})).map(item=>item.id));
     await prefs.getByRole('button',{name:'Save view settings',exact:true}).click();
     await prefs.getByText('View settings saved.',{exact:true}).waitFor();
-    const savedView=await fs.readFile(path.join(viewDownloadDir,'mediaforge-workshop-view.json'),'utf8');
-    assert.deepEqual(JSON.parse(savedView),profile);
+    const views=await page.evaluate(async before=>(await chrome.downloads.search({state:'complete'}))
+      .filter(item=>!before.includes(item.id)).map(({filename,fileSize})=>({filename,fileSize})),beforeView);
+    assert.equal(views.length,1);
+    assert.ok(views[0].fileSize>0);
+    const viewFiles=(await fs.readdir(viewDownloadDir,{withFileTypes:true})).filter(entry=>entry.isFile());
+    assert.equal(viewFiles.length,1,'expected one file in the fixture-owned download folder');
+    const savedView=await fs.readFile(path.join(viewDownloadDir,viewFiles[0].name));
+    assert.equal(savedView.length,views[0].fileSize);
+    assert.deepEqual(JSON.parse(savedView.toString('utf8')),profile);
     await sendProfile({...profile,settings:{layout:'gallery',compact:false,catalogShortcut:true}});
     await prefs.getByText('Review: Gallery, comfortable, shortcut on. Nothing has changed.',{exact:true}).waitFor();
     await apply.click();

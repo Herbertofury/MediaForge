@@ -97,3 +97,11 @@ It never activates or imports scripts, bookmarks, accounts, or grants.
 Older local view preferences are read when there is no new profile record;
 an import replaces the three settings together or leaves the view unchanged
 if the browser cannot save them.
+
+
+The Windows Chromium candidate had no automated axe-core 4.14.1 violations
+among 27 applicable tagged WCAG 2.0/2.1 A/AA checks at both 320 and 1120 px,
+with the view profile and public catalog panes open. This isolated check
+complements the real keyboard, storage-failure, and file-save fixtures; it
+does not establish page-wide accessibility conformance or screen-reader
+coverage. The audit library is not distributed with MediaForge.
