@@ -234,10 +234,12 @@ file or modify the library. Switch back to the file option to reuse it.
 
 Open **Edit a local script copy**, choose a complete UTF-8 file up to 256
 KiB, then modify the draft in the text area. Opening another file is
-refused while the draft has edits. **Download edited copy** writes a new
+refused while the draft has unsaved edits. **Download edited copy** writes a new
 file, and **Save inactive copy** first checks the userscript metadata and
 saves a separate hash-addressed library copy. Neither runs code or installs
-a script.
+a script. After a save is confirmed, you can open another script without
+discarding the saved revision first. If you type while a save is in progress,
+the saved file contains the earlier snapshot and the newer edits stay open.
 
 An untouched export with **Preserve original** keeps the exact input bytes.
 Edited files with uniform line endings keep that existing format and any
