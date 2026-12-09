@@ -611,7 +611,7 @@ const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');
 const timingList=document.getElementById('operation-timing-rows');
 const timingState=document.getElementById('operation-timing-state');
-const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup'};
+const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup','source-diff':'Compare source text'};
 const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
 const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
 function renderTiming() {
@@ -620,7 +620,7 @@ function renderTiming() {
   timingList.replaceChildren(...entries.map(entry=>{
     const row=element('li','');
     row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
-    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='rules'?' in the rule worker':' in the backup worker')));
+    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='rules'?' in the rule worker':entry.kind==='source-diff'?' in the comparison worker':' in the backup worker')));
     return row;
   }));
   timingState.textContent=entries.length ? entries.length+' recorded in this tab.' : 'No Workshop operations recorded in this tab.';
@@ -1280,7 +1280,7 @@ const sourceDiffStatus=document.getElementById('source-diff-status');
 const sourceDiffRows=document.getElementById('source-diff-rows');
 const sourceDiffCancel=document.getElementById('source-diff-cancel');
 const sourceDiffSubmit=document.getElementById('source-diff-submit');
-let sourceDiffWorker=null;
+let sourceDiffWorker=null,finishSourceTiming=null;
 const sourceBeforeSaved=document.getElementById('source-diff-before-saved');
 const sourceAfterSaved=document.getElementById('source-diff-after-saved');
 const sourceDiffLibraryStatus=document.getElementById('source-diff-library-status');
@@ -1308,9 +1308,11 @@ async function fillSourceChoices(){
 for(const [select,file] of [[sourceBeforeSaved,sourceBefore],[sourceAfterSaved,sourceAfter]]){
   select.addEventListener('change',()=>{file.disabled=Boolean(select.value);clearSourceDiff();});
 }
-function stopSourceDiff(){
+function stopSourceDiff(outcome='canceled',workerMs=null){
   sourceDiffWorker?.terminate();sourceDiffWorker=null;
-  sourceDiffCancel.hidden=true;sourceDiffSubmit.disabled=false;
+  const finish=finishSourceTiming;finishSourceTiming=null;
+  if(finish)finish(outcome,workerMs);
+  sourceDiffCancel.hidden=true;
 }
 function clearSourceDiff(){
   stopSourceDiff();
@@ -1323,27 +1325,29 @@ sourceCompare.addEventListener('toggle',()=>{
   if(sourceCompare.open)void fillSourceChoices();
   else {++sourceLibraryGeneration;if(sourceDiffWorker)clearSourceDiff();}
 });
-window.addEventListener('pagehide',stopSourceDiff);
+window.addEventListener('pagehide',()=>stopSourceDiff());
 sourceDiffCancel.addEventListener('click',()=>{
   clearSourceDiff();sourceDiffStatus.textContent='Comparison canceled. No files were saved.';
   sourceDiffSubmit.focus();
 });
 sourceDiffForm.addEventListener('submit',event=>{
   event.preventDefault();clearSourceDiff();
+  finishSourceTiming=measured('source-diff');
   const before=sourceBeforeSaved.value?{saved:sourceBeforeSaved.value}:sourceBefore.files[0],
     after=sourceAfterSaved.value?{saved:sourceAfterSaved.value}:sourceAfter.files[0];
   if([before,after].some(file=>!file?.saved&&(!file?.size||file.size>256*1024))){
-    sourceDiffStatus.textContent='Choose both complete UTF-8 files up to 256 KiB each.';return;
+    stopSourceDiff('refused');sourceDiffStatus.textContent='Choose both complete UTF-8 files up to 256 KiB each.';return;
   }
   let worker;
   try {worker=new Worker(new URL('./src/workshop/source-diff-worker.mjs',import.meta.url),{type:'module'});}
-  catch {sourceDiffStatus.textContent='Could not start local comparison. Try again.';return;}
+  catch {stopSourceDiff('refused');sourceDiffStatus.textContent='Could not start local comparison. Try again.';return;}
   sourceDiffWorker=worker;sourceDiffCancel.hidden=false;
   sourceDiffStatus.textContent='Comparing both files locally…';
   function finish(report){
     if(sourceDiffWorker!==worker)return;
     const restore=document.activeElement===sourceDiffCancel;
-    stopSourceDiff();if(restore)sourceDiffSubmit.focus();
+    const completed=report?.state==='same'||(report?.state==='changed'&&Array.isArray(report.rows));
+    stopSourceDiff(completed?'complete':'refused',report?.workerMs);if(restore)sourceDiffSubmit.focus();
     if(report?.state==='same'){sourceDiffStatus.textContent='No differences in the two UTF-8 files.';return;}
     if(report?.state==='too-complex'){
       sourceDiffStatus.textContent='The changed region is too large for an exact comparison. No partial result was shown.';return;

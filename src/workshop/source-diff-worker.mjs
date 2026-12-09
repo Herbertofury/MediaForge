@@ -18,7 +18,9 @@ async function resolveSource(source){
 self.addEventListener('message',async ({data})=>{
   try {
     const [before,after]=await Promise.all([resolveSource(data?.before),resolveSource(data?.after)]);
-    self.postMessage(compareSource(before,after));
+    const started=performance.now();
+    const report=compareSource(before,after);
+    self.postMessage({...report,workerMs:performance.now()-started});
   } catch(error){
     self.postMessage({state:'invalid',message:String(error?.message||'Local comparison failed.').slice(0,180)});
   }

@@ -737,6 +737,13 @@ let emittedBackupFiles=0;
     assert.deepEqual(attempts,[],'saved revision comparisons are local');
     await page.evaluate(async id=>(await import('./src/workshop/local-library.mjs')).removeLocalCopy(id),receipt.a);
     console.log('Workshop saved source comparison: exact saved bytes, mixed inputs, refusal after removal, no persistence or network by comparison.');
+    await page.getByText('Workshop performance',{exact:true}).click();
+    const sourceTimings=page.locator('#operation-timing-rows li').filter({hasText:'Compare source text'});
+    await sourceTimings.getByText(/in the comparison worker/).first().waitFor();
+    assert.ok(await sourceTimings.getByText(/Complete .* elapsed/).count()>0);
+    assert.ok(await sourceTimings.getByText(/Not accepted .* elapsed/).count()>0);
+    await page.getByText('Workshop performance',{exact:true}).click();
+    console.log('Workshop source timings: honest operation elapsed and separate worker time, completed and refused states.');
     const historyRequests=[]; let madeNewRevision=false;
     const slug='24204-picviewer-ce';
     await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{
