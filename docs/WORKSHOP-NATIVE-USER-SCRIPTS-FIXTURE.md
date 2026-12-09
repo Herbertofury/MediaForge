@@ -148,3 +148,22 @@ review rather than exporting a different version. The download never
 changes permissions or registration. In a disposable Chromium fixture,
 the on-disk file matched the reviewed CRLF/UTF-8 source byte for byte,
 and the same single browser registration remained active.
+
+### Emergency stop and safe mode
+
+The separate companion now offers **Stop Workshop scripts**. It records a
+local safe-mode latch, removes registrations with the companion's Workshop
+prefix (including unreadable ones), and reads back the native registration
+list. This does not stop JavaScript already running in a loaded page, touch
+any other extension, or revoke the configured site grant. If the browser
+will not verify the stop, the companion says so and directs the owner to
+turn it off in the browser instead.
+
+If there is exactly one readable reviewed registration and no saved paused
+copy, the companion attempts to preserve the exact source and fingerprint.
+A failure to preserve a copy does not prevent removing the registration.
+Existing paused and previous-version records are not erased. Safe mode
+blocks activation and replacement across companion tabs. Leaving safe mode
+does not register anything; even a saved copy needs a fresh review and an
+explicit resume. This is a scoped developer companion, not a claim of
+production userscript or renderer-wide emergency-stop support.

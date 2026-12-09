@@ -18,6 +18,11 @@
      <button id="refresh" class="secondary">Check browser access</button><button id="revoke" class="secondary" hidden>Revoke site access</button></div>
      <p id="outcome" class="quiet" role="status" tabindex="-1"></p>
   </section>
+  <section class="card" aria-labelledby="emergency-title"><h2 id="emergency-title">Emergency stop</h2>
+     <p class="quiet">Stop Workshop scripts on new page loads and block registration in this companion. This does not close tabs, withdraw site access, or undo changes on open pages.</p>
+     <div class="actions"><button id="stop" class="secondary">Stop Workshop scripts</button>
+     <button id="exit-safe" class="secondary" hidden>Leave safe mode</button></div>
+  </section>
   <section class="card" aria-labelledby="active-title"><h2 id="active-title">3. Pause or remove</h2>
      <p class="quiet">Pausing keeps one local copy of the reviewed script in this companion. Pausing and removal stop it on new page loads; they do not undo changes to an open page.</p>
      <ul id="registrations"></ul>
