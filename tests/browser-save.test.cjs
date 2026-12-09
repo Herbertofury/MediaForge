@@ -71,3 +71,14 @@ test('only confirmed user cancellation carries a retry classification',async()=>
     await assert.rejects(verify(f.api,42),failure=>failure.downloadReason===expected);
   }
 });
+
+
+test('uses the media response classification without confirming a JSON document',async()=>{
+  const {unexpectedDocument}=require('../src/media-classifier.js');
+  const item={id:42,state:'complete',mime:'Application/Problem+JSON; charset=utf-8',fileSize:5,exists:true};
+  await assert.rejects(verify(fixture(item).api,42,{unexpectedDocument:mime=>unexpectedDocument(mime,{type:'video'})}),/problem document instead of media/);
+  assert.equal(unexpectedDocument('application/json',{type:'video'}),'JSON document');
+  assert.equal(unexpectedDocument('application/json',{type:'document',name:'playlist.json'}),null);
+  for(const mime of ['application/octet-stream','image/svg+xml','application/xml','text/plain','text/vtt'])
+    assert.equal(unexpectedDocument(mime,{type:'subtitle'}),null);
+});

@@ -758,7 +758,7 @@ function showDownloadReceipt(receipt) {
   if(receipt.unconfirmedStarts)parts.push(`${receipt.unconfirmedStarts} start unconfirmed; check browser Downloads`);
   if(receipt.notAttempted)parts.push(`${receipt.notAttempted} not attempted`);
   for(const [num,label] of [[counts.pending,'in progress'],[(receipt.failedToStart||0)+counts.failed,'failed'],
-    [counts.missing,'missing'],[counts.unexpected,'web page, not media'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
+    [counts.missing,'missing'],[counts.unexpected,counts.unexpected===1?'non-media response':'non-media responses'],[counts.unconfirmed,'unconfirmed'],[receipt.pageLocal,'page-local (not verified)'],
     [receipt.skipped,'skipped'],[receipt.duplicate,'duplicate(s) skipped']]) {
     if(num)parts.push(`${num} ${label}`);
   }
@@ -769,7 +769,9 @@ function showDownloadReceipt(receipt) {
   const issues=problematic.slice(0,30).map(row=>{
     const li=document.createElement('li');
     const reason=row.reason?.toLowerCase().replaceAll('_',' ');
-    li.textContent=`${row.name || 'File'}: ${row.state==='unexpected'?'the browser saved a web page instead of media; the file was left untouched':reason || row.state}`;
+    const documentKind = row.reason==='JSON_INSTEAD_OF_MEDIA'?'JSON document':
+      row.reason==='PROBLEM_INSTEAD_OF_MEDIA'?'problem document':'web page';
+    li.textContent=`${row.name || 'File'}: ${row.state==='unexpected'?'the browser saved a '+documentKind+' instead of media; the file was left untouched':reason || row.state}`;
     return li;
   });
   if(problematic.length>30){

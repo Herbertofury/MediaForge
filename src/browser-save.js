@@ -28,9 +28,13 @@
         else if(item.state==='complete'){
           if(item.exists===false||(expectedBytes!==undefined&&item.fileSize!==expectedBytes)){
             finish('The browser could not verify the complete file.');
-          }else if(unexpectedDocument?.(item.mime)){
-            finish('The server returned a web page instead of media. Check Downloads before retrying.');
-          }else finish('');
+          }else{
+            const type=unexpectedDocument?.(item.mime);
+            if(type){
+              const kind=type==='problem document'||type==='JSON document'?type:'web page';
+              finish('The server returned a '+kind+' instead of media. Check Downloads before retrying.');
+            }else finish('');
+          }
         }
         else if(item.state==='interrupted'){
           const reason=item.error;

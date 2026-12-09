@@ -48,6 +48,14 @@ clears the shortcut. MediaForge does not automatically retry, renew a
 restricted link, or offer the shortcut for access denials, expired media,
 or saves with an uncertain outcome.
 
+If a media URL returns an HTML page, JSON document, or a
+[RFC 9457 problem response](https://www.rfc-editor.org/rfc/rfc9457.html)
+with a success status, the sidebar does not count it as saved media.
+An individual file the browser already saved is left untouched; a ZIP
+containing such a response is not downloaded. This checks the server's
+declared response type, not file contents, and does not reject ordinary
+generic binary media, SVG, or WebVTT.
+
 ## 0.5.3 release candidate
 
 On X use **GIF** on the post or the individual video. The control uses the post’s latest observed media, even if the playable file arrives after the post renders. If an already observed file is stale or incomplete, it can use another direct rendition of the same attachment. The source tab reports saved or explains why the file could not be read. Protected players, page URLs with no playable rendition, and unsupported codecs are not turned into partial GIFs.

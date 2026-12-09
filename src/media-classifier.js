@@ -200,7 +200,13 @@
 
   function unexpectedDocument(mime, record) {
     const kind=String(mime||'').split(';',1)[0].trim().toLowerCase();
-    return (kind==='text/html'||kind==='application/xhtml+xml') && expectedMedia(record);
+    if(!expectedMedia(record))return null;
+    if(kind==='text/html'||kind==='application/xhtml+xml')return 'web page';
+    if(kind==='application/problem+json'||kind==='application/problem+xml')return 'problem document';
+    if(kind==='application/json'||kind==='text/json')return 'JSON document';
+    // Generic octet-stream, SVG, WebVTT and other ambiguous text/XML
+    // responses are not rejected just because of their MIME labels.
+    return null;
   }
 
   function adaptiveSourceKind(record) {
