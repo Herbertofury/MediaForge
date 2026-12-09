@@ -835,9 +835,16 @@
   }
 
   function resourceEntryToRecord(entry) {
-    const url = directMediaUrl(entry?.name);
+    const raw = entry?.name;
     const initiator = String(entry?.initiatorType || '').toLowerCase();
-    if (!url || (!looksLikeMedia(url) && !['img', 'image', 'video', 'audio'].includes(initiator))) return null;
+    const mediaInitiator = initiator==='img'||initiator==='image'||initiator==='video'||initiator==='audio';
+    // Native Resource Timing entries already carry browser-serialized absolute
+    // HTTP(S) URLs. Skip ordinary stylesheet/script/fetch noise without a
+    // second URL parse; keep normalization for all viable media candidates.
+    if (!mediaInitiator && entry?.entryType==='resource' && typeof raw==='string' &&
+        /^https?:\/\//.test(raw) && !looksLikeMedia(raw)) return null;
+    const url = directMediaUrl(raw);
+    if (!url || (!mediaInitiator && !looksLikeMedia(url))) return null;
     const fallback = initiator === 'video' ? 'video' : initiator === 'audio' ? 'audio' : 'photo';
     return {
       type: mediaKindFromUrl(url, fallback),
