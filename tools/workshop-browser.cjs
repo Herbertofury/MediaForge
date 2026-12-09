@@ -810,6 +810,24 @@ let emittedBackupFiles=0;
     assert.equal(await editor.locator('#source-editor-syntax-status').textContent(),'');
     await syntax.click();
     await editor.getByText('Valid module syntax (Acorn 8.19.0). No code was run.',{exact:true}).waitFor();
+    await editorText.fill([
+      'setInterval(()=>{window.workshopParserFixture=true}, 8);',
+      'document.querySelectorAll("*");',
+      'watch.observe(document.body,{subtree:true,attributes:true});',
+      'for (;;) { break; }'
+    ].join('\n'));
+    await syntax.click();
+    await editor.getByRole('heading',{name:'Potential performance hotspots',exact:true}).waitFor();
+    const hints=editor.locator('#source-performance-warnings li');
+    assert.equal(await hints.count(),4);
+    assert.match(await hints.nth(0).textContent(),/^Line 1, column 1: Interval/);
+    assert.match(await hints.nth(1).textContent(),/^Line 2, column 1: Query/);
+    assert.match(await hints.nth(2).textContent(),/^Line 3, column 1: Subtree/);
+    assert.match(await hints.nth(3).textContent(),/^Line 4, column 1: Open-ended/);
+    await editorText.fill(edited);
+    assert.equal(await editor.locator('#source-performance').isVisible(),false);
+    console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');
+
     assert.equal(await page.evaluate(()=>window.workshopParserFixture),undefined);
     assert.deepEqual(attempts,[],'static syntax check did not execute or fetch anything');
     await editorText.fill(edited);

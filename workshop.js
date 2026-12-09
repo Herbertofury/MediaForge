@@ -1505,7 +1505,29 @@ function stopDraftSyntax(){
   draftSyntaxWorker?.terminate();draftSyntaxWorker=null;
   clearTimeout(draftSyntaxTimer);draftSyntaxTimer=null;
 }
-function clearDraftSyntax(){stopDraftSyntax();draftSyntaxStatus.textContent='';}
+const draftPerformance=document.getElementById('source-performance');
+const draftPerformanceNote=document.getElementById('source-performance-note');
+const draftPerformanceRows=document.getElementById('source-performance-warnings');
+const performanceHints={
+  'open-loop':'Open-ended loop: review its exit or yield path.',
+  'short-interval':'Interval at 16 ms or less: check whether events or a longer interval would do the same work.',
+  'whole-document-query':'Query selects every element: narrow it to the relevant container or selector where possible.',
+  'document-observer':'Subtree observation across the page: review its options and disconnect it when the work ends.',
+};
+function clearDraftSyntax(){
+  stopDraftSyntax();draftSyntaxStatus.textContent='';
+  draftPerformance.hidden=true;draftPerformanceNote.textContent='';draftPerformanceRows.replaceChildren();
+}
+function showDraftPerformance(report){
+  if(!report || (!report.findings.length && !report.truncated))return;
+  draftPerformance.hidden=false;
+  draftPerformanceNote.textContent='Source patterns only. No performance measurement or script execution.'+
+    (report.count>report.findings.length?' Showing '+report.findings.length+' of '+report.count+' findings.':'')+
+    (report.truncated?' Large syntax tree; inspection stopped early.':'');
+  for(const hint of report.findings){
+    if(performanceHints[hint.code])draftPerformanceRows.append(element('li','Line '+hint.line+', column '+hint.column+': '+performanceHints[hint.code]));
+  }
+}
 editorText.addEventListener('input',clearDraftSyntax);
 draftSyntaxMode.addEventListener('change',clearDraftSyntax);
 editorSummary.addEventListener('toggle',()=>{if(!editorSummary.open)clearDraftSyntax();});
@@ -1522,7 +1544,10 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
   function finish(answer){
     if(draftSyntaxWorker!==worker)return;
     stopDraftSyntax();
-    if(answer?.state==='valid')draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
+    if(answer?.state==='valid'){
+      draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
+      showDraftPerformance(answer.performance);
+    }
     else if(answer?.state==='syntax')draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
     else draftSyntaxStatus.textContent=answer?.message||'Could not check syntax. No verdict was made.';
   }
