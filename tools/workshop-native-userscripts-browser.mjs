@@ -471,6 +471,7 @@ try{
  await preview.getByText('Safe mode is active. Leave it explicitly before reviewing or registering a script.',{exact:true}).waitFor();
  const checkSaved=preview.getByRole('button',{name:'Review paused script',exact:true});
  await checkSaved.click();
+ await preview.getByText('Confirm the saved paths and fingerprint before resuming.',{exact:true}).waitFor();
  assert.equal(await resume.isEnabled(),false,'Reviewing a local copy does not exit safe mode');
  const leaveSafe=preview.getByRole('button',{name:'Leave safe mode',exact:true});
  await leaveSafe.click();
@@ -478,6 +479,7 @@ try{
  await negative(target);
  assert.equal(await resume.isEnabled(),false,'Leaving safe mode invalidates old review and does not resume');
  await checkSaved.click();
+ await preview.getByText('Confirm the saved paths and fingerprint before resuming.',{exact:true}).waitFor();
  assert.equal(await preview.locator('#digest').textContent(),createHash('sha256').update(visibleSource).digest('hex'));
  await resume.click();
  await preview.getByText('Script resumed. Only new page loads will run it.',{exact:true}).waitFor();

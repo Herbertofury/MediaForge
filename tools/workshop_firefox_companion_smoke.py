@@ -35,13 +35,20 @@ const fresh=await isOff() && ui('grant').disabled && ui('scope-site').textConten
 const lines=['// ==UserScript==','// @name Gecko proof','// @grant none',
   '// @match https://docs.example.com/allowed/*','// ==/UserScript==','void 0;'];
 const realm=frame.contentWindow;
-const transfer=new realm.DataTransfer();
-transfer.items.add(new realm.File([lines.join(String.fromCharCode(10))],'gecko.user.js'));
-ui('source').files=transfer.files;
-ui('source').dispatchEvent(new realm.Event('change',{bubbles:true}));
+function show(rows) {
+  const transfer=new realm.DataTransfer();
+  transfer.items.add(new realm.File([rows.join(String.fromCharCode(10))],'gecko.user.js'));
+  ui('source').files=transfer.files;
+  ui('source').dispatchEvent(new realm.Event('change',{bubbles:true}));
+}
+show([...lines,'const broken = ;']);
+for(let count=0;count<100&&!ui('review-status').textContent.includes('syntax error');count++)
+  await new Promise(r=>setTimeout(r,30));
+const refused=ui('review-status').textContent.includes('syntax error')&&ui('grant').disabled&&ui('receipt').hidden&&await isOff();
+show(lines);
 for(let count=0;count<50&&ui('grant').disabled;count++)await new Promise(r=>setTimeout(r,30));
 const readyToAsk=!ui('grant').disabled && !ui('receipt').hidden && await isOff();
-await fetch(RECEIPT,{method:'POST',credentials:'omit',body:JSON.stringify({fresh,readyToAsk,...(readyToAsk?{}:{status:ui('review-status').textContent,grant:ui('grant').disabled,receipt:ui('receipt').hidden})})});
+await fetch(RECEIPT,{method:'POST',credentials:'omit',body:JSON.stringify({fresh,refused,readyToAsk,...(readyToAsk?{}:{status:ui('review-status').textContent,grant:ui('grant').disabled,receipt:ui('receipt').hidden})})});
 """
 
 
@@ -54,8 +61,9 @@ def fixture(root, receipt):
     manifest["host_permissions"] = ["http://127.0.0.1/*"]
     manifest["background"]["scripts"].append("fixture-start.js")
     with ZipFile(root / "companion-test.xpi", "x", ZIP_DEFLATED) as out:
-        for file in sorted(source.iterdir()):
-            out.writestr(file.name, json.dumps(manifest) if file.name == "manifest.json" else file.read_bytes())
+        for file in sorted(p for p in source.rglob("*") if p.is_file()):
+            relative = file.relative_to(source).as_posix()
+            out.writestr(relative, json.dumps(manifest) if relative == "manifest.json" else file.read_bytes())
         out.writestr("fixture-start.js", "browser.runtime.onInstalled.addListener(() => browser.tabs.create({url:browser.runtime.getURL('fixture.html')}));")
         out.writestr("fixture.html", '<!doctype html><meta charset="utf-8"><script type="module" src="fixture.mjs"></script>')
         out.writestr("fixture.mjs", "const RECEIPT="+json.dumps(receipt)+";\n"+CHECK)
@@ -111,8 +119,8 @@ def qualify(args):
                     if result:
                         break
                     time.sleep(.1)
-                assert result==[{"fresh":True,"readyToAsk":True}],result
-                print("Firefox companion: exact configured HTTPS origin; both permissions absent after installation and review; registration disabled.")
+                assert result==[{"fresh":True,"refused":True,"readyToAsk":True}],result
+                print("Firefox companion: exact configured HTTPS origin; invalid syntax refused; both permissions absent after installation and valid review; registration disabled.")
             finally:
                 try:
                     if session:
