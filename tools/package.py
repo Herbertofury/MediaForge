@@ -131,12 +131,18 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/worker-budget.mjs',)
     if workshop and b'id="local-library-form"' in blob('workshop.html'):
         runtime += ('src/workshop/local-library.mjs',)
+        if b'./strict-json.mjs' in blob('src/workshop/local-library.mjs'):
+            runtime += ('src/workshop/strict-json.mjs',)
         if b'./manager-backup-zip.mjs' in blob('src/workshop/local-library.mjs'):
             runtime += ('src/workshop/manager-backup-zip.mjs',)
     if workshop and b'id="backup-cancel"' in blob('workshop.html'):
         runtime += ('src/workshop/backup-preview-worker.mjs',)
     if workshop and b'id="catalog-remote-form"' in blob('workshop.html'):
         runtime += ('src/workshop/greasy-fork-catalog.mjs', 'src/workshop/catalog-search-worker.mjs')
+    if workshop and b'id="chapter-project-file"' in blob('workshop.html'):
+        runtime += ('src/workshop/chapter-project.mjs', 'src/workshop/chapter-project-worker.mjs')
+        if 'src/workshop/strict-json.mjs' not in runtime and b'./strict-json.mjs' in blob('src/workshop/chapter-project.mjs'):
+            runtime += ('src/workshop/strict-json.mjs',)
     if workshop and b'id="chapter-download-epub"' in blob('workshop.html'):
         runtime += ('src/workshop/chapters-epub.mjs',)
     if workshop and b'id="catalog-follows"' in blob('workshop.html'):

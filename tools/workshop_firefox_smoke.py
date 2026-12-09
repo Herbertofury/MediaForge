@@ -209,6 +209,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 with ZipFile(candidate) as packaged:
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
+                    if 'src/workshop/chapter-project.mjs' in packaged.namelist():
+                        expected['chapterProject']=True
                     if b'id="chapter-next-selector"' in packaged.read('workshop.html'):
                         expected['customNext']=True
                     if 'src/workshop/chapters-epub.mjs' in packaged.namelist():
@@ -221,21 +223,26 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
                 if 'customNext' in expected:
                     print('Firefox Workshop: manually selected same-origin link previewed only after confirmation during '+reason+'.')
-                return 'offlineEpub' in expected
-            supports_epub=install(xpi,initial_version,'install',None)
+                if 'chapterProject' in expected:
+                    print('Firefox Workshop: local chapter project reviewed and explicitly merged during '+reason+'.')
+                return 'offlineEpub' in expected, 'chapterProject' in expected
+            support=install(xpi,initial_version,'install',None)
+            supports_epub,supports_project=support
             if upgrade:
-                assert install(upgrade[0],upgrade[1],'update',initial_version)==supports_epub
+                assert install(upgrade[0],upgrade[1],'update',initial_version)==support
 
             expected_count = 2 if upgrade else 1
             for _ in range(100):
                 completed = [item for item in downloads.rglob('*') if item.is_file()]
                 pngs = [item for item in completed if item.suffix == '.png']
-                jsons = [item for item in completed if item.suffix == '.json']
+                projects = [item for item in completed if item.suffix=='.json' and item.name.startswith('mediaforge-chapter-project')]
+                jsons = [item for item in completed if item.suffix=='.json' and item not in projects]
                 htmls = [item for item in completed if item.suffix == '.html']
                 epubs = [item for item in completed if item.suffix == '.epub']
                 if (len(pngs) == len(jsons) == len(htmls) == expected_count and
                         len(epubs) == (expected_count if supports_epub else 0) and
-                        len(completed) == (4 if supports_epub else 3) * expected_count):
+                        len(projects) == (expected_count if supports_project else 0) and
+                        len(completed) == (3 + supports_epub + supports_project) * expected_count):
                     break
                 time.sleep(.1)
             assert len(pngs)==expected_count and all(item.parent.name=='Firefox proof output' and item.read_bytes()==IMAGE for item in pngs)
@@ -248,6 +255,13 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 page=item.read_text(encoding='utf-8')
                 assert 'Firefox reader fixture' in page and 'Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.' in page
                 assert '<img ' not in page and '<script' not in page and 'Content-Security-Policy' in page
+            assert len(projects)==(expected_count if supports_project else 0)
+            for item in projects:
+                project=json.loads(item.read_text(encoding='utf-8'))
+                assert project['format']=='mediaforge-chapter-project' and project['version']==1
+                assert len(project['chapters'])==1
+                assert project['chapters'][0]['host']=='127.0.0.1'
+                assert project['chapters'][0]['text']=='Firefox reader fixture\n\nKeep & preserve <img src=https://never-load.invalid/.> as text.'
             assert len(epubs)==(expected_count if supports_epub else 0)
             for item in epubs:
                 with ZipFile(item) as book:

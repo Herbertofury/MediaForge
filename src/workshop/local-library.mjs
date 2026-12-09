@@ -1,4 +1,5 @@
 import {inspectUserscriptMetadata} from './script-metadata.js';
+import {parseStrictJSON} from './strict-json.mjs';
 
 export const MAX_LIBRARY_BYTES = 256 * 1024;
 export const MAX_COPIES = 120;
@@ -184,34 +185,12 @@ export async function exportInactiveBackup(selected) {
   return JSON.stringify({format:backupFormat,version:1,files});
 }
 
-// JSON.parse validates JSON grammar; this separate lexical pass refuses
-// ambiguous duplicate keys (including escaped spellings) and excessive nesting.
-function verifyBackupKeys(text){
-  const stack=[];
-  for(let i=0;i<text.length;i++){
-    const c=text[i];
-    if(c==='{'||c==='['){
-      if(stack.length>=64)throw Error('Backup contains too many nested sections.');
-      stack.push(c==='{'?new Set():null);
-    }else if(c==='}'||c===']')stack.pop();
-    else if(c==='"'){
-      const start=i++;
-      for(;text[i]!=='"';i++)if(text[i]==='\\')i++;
-      let next=i+1;
-      while(text[next]===' '||text[next]==='\t'||text[next]==='\n'||text[next]==='\r')next++;
-      if(text[next]!==':')continue;
-      const key=JSON.parse(text.slice(start,i+1)),seen=stack.at(-1);
-      if(seen.has(key))throw Error('Backup contains duplicate JSON fields. Nothing was restored.');
-      seen.add(key);
-    }
-  }
-}
 export function parseBackupJSON(bytes){
-  let data,text;
-  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
-  catch {throw Error('This is not a valid backup JSON document.');}
-  verifyBackupKeys(text);
-  return data;
+  return parseStrictJSON(bytes,{
+    invalid:'This is not a valid backup JSON document.',
+    tooDeep:'Backup contains too many nested sections.',
+    duplicate:'Backup contains duplicate JSON fields. Nothing was restored.',
+  });
 }
 function decodeOriginal(encoded){
   if(typeof encoded!=='string'||!encoded.length||encoded.length>4*Math.ceil(MAX_LIBRARY_BYTES/3))

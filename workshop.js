@@ -1332,7 +1332,8 @@ const chapterRows=document.getElementById('chapter-rows');
 const chapterDownload=document.getElementById('chapter-download');
 const chapterDownloadHtml=document.getElementById('chapter-download-html');
 const chapterDownloadEpub=document.getElementById('chapter-download-epub');
-const chapterExporters=[chapterDownload,chapterDownloadHtml,chapterDownloadEpub];
+const chapterProjectSave=document.getElementById('chapter-project-save');
+const chapterExporters=[chapterDownload,chapterDownloadHtml,chapterDownloadEpub,chapterProjectSave];
 const refreshChapterExports=()=>{for(const button of chapterExporters)button.disabled=chapterSaving||!chapterDraft.length;};
 const chapterDraft=[];
 const chapterLimit=12;
@@ -1454,16 +1455,16 @@ async function saveLocalBlob(blob,filename,label){
       canceledMessage:label+' save canceled. You can retry.'});
   } finally {URL.revokeObjectURL(href);}
 }
-async function downloadLocalChapters(output,type,filename,label){
+async function downloadLocalChapters(output,type,filename,label,status=chapterStatus){
   if(chapterSaving)return;
   chapterSaving=true;
   refreshChapterExports();
-  chapterStatus.textContent='Waiting for the browser to confirm the save. The draft remains in this tab.';
+  status.textContent='Waiting for the browser to confirm the save. The draft remains in this tab.';
   try {
     await saveLocalBlob(output instanceof Blob?output:new Blob([output],{type}),filename,label);
-    chapterStatus.textContent=label+' saved. The draft remains in this tab.';
+    status.textContent=label+' saved. The draft remains in this tab.';
   } catch(error) {
-    chapterStatus.textContent=label+' save not confirmed. '+String(error?.message||error).slice(0,160)+' The draft remains in this tab.';
+    status.textContent=label+' save not confirmed. '+String(error?.message||error).slice(0,160)+' The draft remains in this tab.';
   } finally {
     chapterSaving=false;
     refreshChapterExports();
@@ -1486,6 +1487,81 @@ chapterDownloadEpub.addEventListener('click',()=>{
   if(chapterSaving||!chapterDraft.length)return;
   try {void downloadLocalChapters(buildChaptersEpub(chapterDraft),'application/epub+zip','mediaforge-chapters.epub','Offline EPUB');}
   catch(error){chapterStatus.textContent=error.message+' The draft remains in this tab.';}
+});
+
+import {MAX_PROJECT_BYTES,buildChapterProject,mergeChapterProject} from './src/workshop/chapter-project.mjs';
+const projectFile=document.getElementById('chapter-project-file');
+const projectStatus=document.getElementById('chapter-project-status');
+const projectCancel=document.getElementById('chapter-project-cancel');
+const projectAdd=document.getElementById('chapter-project-add');
+const projectRows=document.getElementById('chapter-project-rows');
+let projectJob=null,projectReview=null;
+function clearProjectReview(){
+  projectJob?.cancel();projectJob=null;projectReview=null;
+  projectRows.replaceChildren();
+  projectAdd.hidden=true;projectCancel.hidden=true;
+}
+chapterProjectSave.addEventListener('click',()=>{
+  if(chapterSaving||!chapterDraft.length)return;
+  try {void downloadLocalChapters(buildChapterProject(chapterDraft),'application/json;charset=utf-8','mediaforge-chapter-project.json','Chapter project',projectStatus);}
+  catch(error){projectStatus.textContent=error.message+' The draft remains in this tab.';}
+});
+projectFile.addEventListener('change',async()=>{
+  const file=projectFile.files[0];
+  clearProjectReview();projectFile.value='';
+  if(!file){projectStatus.textContent='No file selected. The draft is unchanged.';return;}
+  if(!file.size||file.size>MAX_PROJECT_BYTES){
+    projectStatus.textContent='Choose a nonempty chapter project under 2.5 MB. The draft is unchanged.';return;
+  }
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/chapter-project-worker.mjs',import.meta.url),{type:'module'});}
+  catch {projectStatus.textContent='Could not start the project review. The draft is unchanged.';return;}
+  projectStatus.textContent='Reviewing only the selected file.';
+  projectCancel.hidden=false;
+  const job=projectJob=runOneShotWorker(worker,file,8000);
+  const answer=await job.result;
+  if(projectJob!==job)return;
+  projectJob=null;
+  if(answer.state!=='message'||!answer.data?.ok){
+    clearProjectReview();
+    projectStatus.textContent=answer.state==='deadline'?'Project review timed out. Select the file to retry.':answer.data?.message||'Could not review the project. The draft is unchanged.';
+    return;
+  }
+  projectReview=answer.data.chapters;
+  for(const chapter of projectReview){
+    const row=element('li',''),detail=element('details','');
+    detail.append(element('summary',chapter.name),element('p','From '+chapter.host));
+    detail.addEventListener('toggle',()=>{
+      const text=detail.querySelector('pre');
+      if(detail.open&&!text){
+        const preview=element('pre',chapter.text);
+        preview.tabIndex=0;preview.setAttribute('aria-label','Reviewed chapter text');
+        detail.append(preview);
+      }
+      else if(!detail.open&&text)text.remove();
+    });
+    row.append(detail);projectRows.append(row);
+  }
+  projectAdd.hidden=false;
+  projectStatus.textContent=projectReview.length+' chapters ready to review. Nothing was added.';
+});
+projectCancel.addEventListener('click',()=>{
+  clearProjectReview();projectStatus.textContent='Project review discarded. The draft is unchanged.';projectFile.focus();
+});
+document.getElementById('chapter-project').addEventListener('toggle',event=>{
+  if(!event.currentTarget.open&&(projectReview||projectJob)){
+    clearProjectReview();projectStatus.textContent='Project review discarded. The draft is unchanged.';
+  }
+});
+projectAdd.addEventListener('click',()=>{
+  if(!projectReview)return;
+  try{
+    const merged=mergeChapterProject(chapterDraft,projectReview);
+    chapterDraft.splice(0,chapterDraft.length,...merged.chapters);
+    clearProjectReview();renderChapters();
+    projectStatus.textContent=merged.added+' added, '+merged.skipped+' exact duplicates skipped. Existing chapters stayed in order.';
+    projectStatus.focus();
+  }catch(error){projectStatus.textContent=error.message;}
 });
 
 import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';

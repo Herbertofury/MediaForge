@@ -310,3 +310,11 @@ Hidden, missing, complex or ambiguous candidates never navigate. Editing
 the selector clears prior review; confirmation rechecks the current
 source, the selector, and the exact target. No rule code, prefetch,
 automatic page turning, or saved selector is introduced.
+
+**Save or reopen a chapter project** preserves reviewed chapters as a
+versioned local JSON file so the draft can be resumed without storing
+page contents automatically. Import reads a bounded UTF-8 file off-thread.
+It previews the title, host, and text without opening any source links.
+Only a separate merge adds unique chapters to the current draft in order.
+Exact duplicates leave existing entries intact; invalid files and any merge
+that exceeds the chapter limit leave the whole draft unchanged.

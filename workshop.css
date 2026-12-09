@@ -206,6 +206,9 @@ footer span { color: var(--accent); }
 
 #chapter-form { display:grid; grid-template-columns:minmax(0,1fr); }
 #chapter-form :is(input,textarea) { width:100%; }
+#chapter-project :is(input,pre) { max-inline-size:100%; }
+#chapter-project-rows pre { margin:0; padding:8px; max-block-size:14rem; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; font: .85rem/1.55 var(--mono); }
+
 #chapter-text { resize:vertical; min-height:7rem; }
 #chapter-form button { justify-self:start; }
 

@@ -70,3 +70,9 @@ Firefox can also review a manually selected visible same-origin next link
 and preview its article after confirmation. The disposable Firefox 162
 fixture exercised the path both before and after a real temporary package
 update without adding any chapter automatically.
+
+When the candidate includes portable chapter projects, the same disposable
+Firefox fixture saves the actual JSON file and reviews and adds a local
+project on both the initial package and the real same-ID temporary update.
+Existing drafts are not changed until explicit confirmation, and the saved
+file retains the reviewed text and the source host.
