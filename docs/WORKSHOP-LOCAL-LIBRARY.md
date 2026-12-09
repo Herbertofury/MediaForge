@@ -45,15 +45,18 @@ data. Fingerprints detect damage; they do not prove who wrote a script.
 **Download library backup** includes all saved originals, up to the full
 120-copy library limit. Backups with more than 12 originals use native
 version 2; smaller backups remain version 1, readable by the earlier
-Workshop. External manager archives keep their original smaller safety
-limits. To back up just a few, tick **Include in backup** on up to 12 copies
+Workshop. Supported external manager exports can also contain up to 120
+originals if the input fits the 4 MiB cap. ZIP review retains its 6 MiB
+expanded total, 256 KiB per-entry ceiling and 512-entry limit.
+To back up just a few, tick **Include in backup** on up to 12 copies
 across pages and click **Download selected backup**. If another tab removes
 a selected original, the backup is refused rather than omitting it.
 
 A restore previews names and versions parsed from the actual file bytes. It
 requires a separate action, skips exact copies, and adds every new copy in one
 transaction or none if the library is full. Nothing runs on restore. This is
-not a cross-manager backup importer or a full browser settings restore.
+limited to supported manager archive formats and does not migrate settings,
+stored values, permissions or active registrations.
 
 Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing

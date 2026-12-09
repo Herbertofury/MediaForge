@@ -92,3 +92,42 @@ test('Greasemonkey retains exact declared originals and ignores dependency and s
   const wrong=files.map(row=>row.name==='Original/Original.user.js'?{...row,data:bytes(second)}:row);
   await assert.rejects(review(wrong),/filename does not match/);
 });
+test('full count manager exports recover the same 120 inactive originals',async()=>{
+  const {previewInactiveBackup}=await import('../src/workshop/local-library.mjs');
+  const {createHash,webcrypto}=require('node:crypto');
+  if(!globalThis.crypto)globalThis.crypto=webcrypto;
+  const seq=Array.from({length:120},(_,i)=>{
+    const name='Managed '+String(i).padStart(3,'0');
+    const data=bytes(source.replace('Original',name)+'// \u00e9 '+i+'\r\n');
+    return {name,data};
+  });
+  const manifest=Object.fromEntries(seq.map(({name},i)=>[name,{position:120-i,config:{enabled:i%2}}]));
+  const files=seq.map(({name,data})=>({name:name+'.user.js',data}));
+  const archives=[
+    ['tampermonkey',bytes(JSON.stringify({version:'1',scripts:seq.map(({data})=>({source:data.toString('base64')}))})),seq],
+    ['scriptcat',await fixture([...files,...seq.flatMap(({name})=>[
+      {name:name+'.options.json',data:bytes('inert')},{name:name+'.storage.json',data:bytes('inert')},
+    ]),{name:'scriptcat-config.json',data:bytes('inert')}]),seq],
+    ['violentmonkey',await fixture([...files,{name:'violentmonkey',data:bytes(JSON.stringify({scripts:manifest}))}]),seq.slice().reverse()],
+    ['greasemonkey',await gmZip(seq.flatMap(({name,data})=>[
+      {name:name+'/',data:bytes('')},
+      {name:name+'/'+name+'.user.js',data},
+      {name:name+'/.gm.json',data:bytes('{"downloadUrl":null,"enabled":true}')},
+      {name:name+'/.stored.json',data:bytes('inert')},
+    ])),seq],
+  ];
+  for(const [manager,archive,ordered] of archives){
+    const review=await previewInactiveBackup(new Blob([archive]));
+    assert.equal(review.source,manager);
+    assert.deepEqual(review.copies.map(({entry,bytes:body})=>[entry.id,Buffer.from(body)]),
+      ordered.map(({data})=>[createHash('sha256').update(data).digest('hex'),data]),manager);
+  }
+  const tooMany=bytes(JSON.stringify({version:'1',scripts:Array(121).fill({source:seq[0].data.toString('base64')})}));
+  await assert.rejects(previewInactiveBackup(new Blob([tooMany])),/1 to 120/);
+  const tooManyZip=await fixture([...files,{name:'Extra.user.js',data:bytes(source)},
+    {name:'violentmonkey',data:bytes(JSON.stringify({scripts:manifest}))}]);
+  await assert.rejects(previewInactiveBackup(new Blob([tooManyZip])),/1 to 120/);
+  const tooManyEntries=await fixture([...base,...Array.from({length:509},(_,i)=>({name:'resource'+i,data:bytes('x')}))]);
+  await assert.rejects(previewInactiveBackup(new Blob([tooManyEntries])),/Unsupported ZIP layout/);
+  await assert.rejects(previewInactiveBackup(new Blob([bytes('x'.repeat(4*1024*1024+4097))])),/Large backup files/);
+});
