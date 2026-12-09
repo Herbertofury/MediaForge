@@ -26,6 +26,16 @@ await fs.writeFile(path.join(extension,'control.html'),'<!doctype html><meta cha
 for (const [source,target] of [['control.html','preview.html'],['preview.css','preview.css'],['preview.mjs','preview.mjs']]) {
  await fs.copyFile(new URL('./workshop-native-preview/'+source,import.meta.url),path.join(extension,target));
 }
+for(const [source,target] of [
+ ['../src/workshop/worker-budget.mjs','worker-budget.mjs'],
+ ['../src/workshop/native-classic-syntax.mjs','src/workshop/native-classic-syntax.mjs'],
+ ['../vendor/acorn/acorn.mjs','vendor/acorn/acorn.mjs'],
+ ['./workshop-native-preview/syntax-worker.mjs','syntax-worker.mjs'],
+]){
+ const dest=path.join(extension,target);
+ await fs.mkdir(path.dirname(dest),{recursive:true});
+ await fs.copyFile(new URL(source,import.meta.url),dest);
+}
 const server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  const lifecycle=url.pathname==='/lifecycle';
@@ -379,6 +389,15 @@ try{
    document.getElementById('consent-status').textContent.startsWith('A reviewed script'));
  const remove=preview.getByRole('button',{name:'Remove registration',exact:true});
  if(await remove.count())await remove.click();
+ const malformed=Buffer.concat([visibleSource,Buffer.from('\r\nconst privateBrokenDeclaration = ;')]);
+ await local.setInputFiles({name:'broken-fixture.user.js',mimeType:'text/javascript',buffer:malformed});
+ await preview.getByText(/^Classic JavaScript syntax error at line \d+, column \d+\. Nothing was registered\.$/).waitFor();
+ assert.equal(await registerButton.isEnabled(),false);
+ assert.equal(await preview.locator('#receipt').isVisible(),false);
+ assert.doesNotMatch(await preview.locator('#review-status').textContent(),/privateBrokenDeclaration/);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:visibleSource});
+ await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
  await registerButton.click();
  await preview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
  const [registeredFile]=await Promise.all([preview.waitForEvent('download'),
@@ -387,6 +406,12 @@ try{
  assert.deepEqual(await fs.readFile(await registeredFile.path()),visibleSource);
  assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
  console.log('Native companion registered original: browser download matches reviewed bytes and keeps the registration unchanged.');
+ await local.setInputFiles({name:'broken-replacement.user.js',mimeType:'text/javascript',buffer:malformed});
+ await preview.getByText(/^Classic JavaScript syntax error at line /).waitFor();
+ assert.equal(await preview.getByRole('button',{name:'Apply reviewed replacement',exact:true}).isEnabled(),false);
+ assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
+ console.log('Native companion syntax guard: invalid local files cannot register or replace a valid existing script.');
+
  await positive();
  await negative(excluded);
  await positive();

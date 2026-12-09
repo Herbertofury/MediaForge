@@ -27,6 +27,11 @@ class TestCompanion(unittest.TestCase):
             self.assertNotIn('content_scripts', received)
             self.assertNotIn('externally_connectable', received)
             self.assertEqual(received['minimum_chrome_version'], '138')
+            root = Path(__file__).resolve().parent.parent
+            for relative in ('vendor/acorn/acorn.mjs', 'vendor/acorn/LICENSE', 'src/workshop/native-classic-syntax.mjs'):
+                self.assertEqual((dest / relative).read_bytes(), (root / relative).read_bytes())
+            self.assertTrue((dest/'syntax-worker.mjs').is_file())
+
             self.assertEqual(json.loads((dest/'companion-site.mjs').read_text().splitlines()[0].split('=',1)[1].strip().rstrip(';')),
                              'https://docs.example.com')
             with self.assertRaises(FileExistsError):

@@ -175,3 +175,11 @@ userscript world. Workshop does not capture, persist, or upload console
 messages; the grant does not add a browser permission or page-world
 global. This does not implement a broader GM logging API or a network or
 storage bridge. Exact original source export is unchanged.
+
+
+Before the separate companion offers registration, replacement, or restore,
+a bounded local worker parses the selected classic JavaScript. A syntax error
+reports its location without displaying source, and browser state is unchanged.
+Selecting a corrected file starts a new review; it does not run the file.
+This is a syntax gate, not proof of intent, permissions, runtime behavior, or
+support for ES modules. Acorn is bundled with its existing license.
