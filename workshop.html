@@ -251,7 +251,10 @@
         <input id="chapter-title" type="text" maxlength="160">
         <label for="chapter-text">Reviewed chapter text</label>
         <textarea id="chapter-text" rows="6" readonly></textarea>
-        <button type="submit" class="button button-primary">Add chapter to draft</button>
+        <div class="inspect-actions">
+          <button type="submit" class="button button-primary">Add chapter to draft</button>
+          <button type="button" class="button button-quiet" id="chapter-discard">Discard chapter preview</button>
+        </div>
       </form>
       <p id="chapter-status" class="inspection-state" role="status" tabindex="-1"></p>
       <ol id="chapter-rows" class="local-library-rows"></ol>
