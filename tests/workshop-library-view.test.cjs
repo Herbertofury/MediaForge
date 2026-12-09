@@ -1,0 +1,25 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const engine=import('../src/workshop/local-library.mjs');
+const rows=[
+  {id:'a'.repeat(64),name:'Example 10',version:'1.2',size:80,addedAt:3},
+  {id:'b'.repeat(64),name:'Ｅxample 2',version:'3.0',size:200,addedAt:2},
+  {id:'c'.repeat(64),name:'Other',version:'3.0',size:200,addedAt:1},
+];
+
+test('filters only local name, version and fingerprint metadata',async()=>{
+  const {viewLocalCopies}=await engine;
+  assert.deepEqual(viewLocalCopies(rows,'  EXAMPLE   3.0  '),[rows[1]]);
+  assert.deepEqual(viewLocalCopies(rows,'BBBBBBBB 2'),[rows[1]]);
+  assert.deepEqual(viewLocalCopies(rows,'other 1.2'),[]);
+  assert.deepEqual(viewLocalCopies([{...rows[1],id:'24'.repeat(32)}],'example 24'),[]);
+  assert.equal(viewLocalCopies(rows,'','invalid-setting'),rows);
+});
+
+test('numeric names and size order are stable without changing stored order',async()=>{
+  const {viewLocalCopies}=await engine;
+  assert.deepEqual(viewLocalCopies(rows,'','name'),[rows[1],rows[0],rows[2]]);
+  assert.deepEqual(viewLocalCopies(rows,'','size'),[rows[1],rows[2],rows[0]]);
+  assert.deepEqual(rows.map(row=>row.addedAt),[3,2,1]);
+});

@@ -73,6 +73,27 @@ export function listLocalCopies() {
   });
 }
 
+// Runs over bounded metadata only. No script bodies, locale-specific fuzzy
+// guesses, external search or debounce/polling is needed for this library.
+const foldLibrary=value=>String(value??'').normalize('NFKC').toLowerCase();
+export function viewLocalCopies(entries,query='',order='recent'){
+  const words=foldLibrary(query).slice(0,160).trim().split(/\s+/u).filter(Boolean)
+    .map(value=>({value,fingerprint:/^[0-9a-f]{6,64}$/u.test(value)}));
+  const shown=words.length?entries.filter(entry=>{
+    const name=foldLibrary(entry.name),version=foldLibrary(entry.version);
+    // A short number should match a name or version, not random SHA bytes.
+    return words.every(({value,fingerprint})=>name.includes(value)||version.includes(value)||
+      (fingerprint&&entry.id.startsWith(value)));
+  }):entries;
+  const recent=(a,b)=>b.addedAt-a.addedAt||String(a.id).localeCompare(b.id);
+  if(order==='name'){
+    const names=new Intl.Collator(undefined,{numeric:true,sensitivity:'base'});
+    return [...shown].sort((a,b)=>names.compare(a.name,b.name)||recent(a,b));
+  }
+  if(order==='size')return [...shown].sort((a,b)=>b.size-a.size||recent(a,b));
+  return shown;
+}
+
 export function saveLocalCopy(snapshot, {preserveId} = {}) {
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata);

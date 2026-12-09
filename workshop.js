@@ -3,7 +3,7 @@ import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/wor
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -697,12 +697,21 @@ const localPreview=document.getElementById('local-library-preview');
 const localSave=document.getElementById('local-library-save');
 const localStatus=document.getElementById('local-library-status');
 const localRows=document.getElementById('local-library-rows');
+const libraryQuery=document.getElementById('local-library-query');
+const libraryOrder=document.getElementById('local-library-order');
+const libraryFilterStatus=document.getElementById('local-library-filter-status');
+const libraryView=document.getElementById('local-library-view');
 const libraryPages=document.getElementById('local-library-pages');
 const libraryPageLabel=document.getElementById('local-library-page');
 const libraryPrev=document.getElementById('local-library-prev');
 const libraryNext=document.getElementById('local-library-next');
 const backupSelected=new Set();
-let libraryPage=0,libraryRender=0,libraryCount=0,backupWriting=false;
+const libraryOrderKey='mediaforge.workshop.library-order.v1';
+let libraryPage=0,libraryRender=0,libraryEntries=[],libraryCount=0,backupWriting=false;
+try {
+  const savedOrder=localStorage.getItem(libraryOrderKey);
+  if(['recent','name','size'].includes(savedOrder))libraryOrder.value=savedOrder;
+}catch { /* A browser that disables localStorage can still sort this session. */ }
 let localGeneration=0, localPending;
 const sayLocal=text=>{localStatus.textContent=text;};
 const storedName=entry=>entry.name || 'Unnamed script';
@@ -712,10 +721,17 @@ async function renderLocalCopies() {
   try {
     const entries=await listLocalCopies();
     if(turn!==libraryRender)return;
+    libraryEntries=entries;
     libraryCount=entries.length;
     const present=new Set(entries.map(entry=>entry.id));
     for(const id of backupSelected)if(!present.has(id))backupSelected.delete(id);
-    const pages=Math.max(1,Math.ceil(libraryCount/MAX_BACKUP_COPIES));
+    drawLocalCopies();
+  } catch {if(turn===libraryRender)sayLocal('The local library is unavailable. Your original files were not changed.');}
+}
+function drawLocalCopies(){
+    const filtered=Boolean(libraryQuery.value.trim());
+    const entries=viewLocalCopies(libraryEntries,libraryQuery.value,libraryOrder.value);
+    const pages=Math.max(1,Math.ceil(entries.length/MAX_BACKUP_COPIES));
     libraryPage=Math.max(0,Math.min(libraryPage,pages-1));
     const start=libraryPage*MAX_BACKUP_COPIES;
     localRows.replaceChildren(...entries.slice(start,start+MAX_BACKUP_COPIES).map(entry=>{
@@ -799,14 +815,21 @@ async function renderLocalCopies() {
       row.append(title,context,identity,selection,actions);
       return row;
     }));
-    document.getElementById('local-library-empty').hidden=entries.length>0;
+    document.getElementById('local-library-empty').hidden=libraryCount>0;
+    libraryView.hidden=libraryCount===0;
+    const summary=filtered?(entries.length?entries.length+' of '+libraryCount+' inactive copies match.':'No saved scripts match this filter.'):'';
+    if(libraryFilterStatus.textContent!==summary)libraryFilterStatus.textContent=summary;
     libraryPages.hidden=pages<=1;
-    libraryPageLabel.textContent='Page '+(libraryPage+1)+' of '+pages+' · '+libraryCount+' inactive copies';
+    libraryPageLabel.textContent='Page '+(libraryPage+1)+' of '+pages+' · '+entries.length+' inactive copies';
     libraryPrev.disabled=libraryPage===0;
     libraryNext.disabled=libraryPage===pages-1;
     syncBackupSelection();
-  } catch {if(turn===libraryRender)sayLocal('The local library is unavailable. Your original files were not changed.');}
 }
+libraryQuery.addEventListener('input',()=>{libraryPage=0;drawLocalCopies();});
+libraryOrder.addEventListener('change',()=>{
+  try {localStorage.setItem(libraryOrderKey,libraryOrder.value);}catch {}
+  libraryPage=0;drawLocalCopies();
+});
 for(const [button,step] of [[libraryPrev,-1],[libraryNext,1]])button.addEventListener('click',async()=>{
   libraryPage+=step;
   await renderLocalCopies();

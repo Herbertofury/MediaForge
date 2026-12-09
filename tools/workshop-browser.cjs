@@ -452,6 +452,23 @@ async function main() {
     assert.deepEqual(chosenBackup.files,selections.filter(row=>[firstId,secondId].includes(row.id))
       .map(row=>({sha256:row.id,base64:Buffer.from(row.raw).toString('base64')})).sort((a,b)=>a.sha256.localeCompare(b.sha256)));
     await page.getByText('Backup saved. No approvals or settings included.',{exact:true}).waitFor();
+    const localFilter=page.getByRole('searchbox',{name:'Filter saved scripts',exact:true});
+    const localOrder=page.getByLabel('Sort saved scripts',{exact:true});
+    await localOrder.selectOption('name');
+    assert.equal(await libraryRows.locator('strong').first().textContent(),'Paged 0');
+    await localFilter.fill('PaGeD 24');
+    await page.getByText('1 of 25 inactive copies match.',{exact:true}).waitFor();
+    assert.deepEqual(await libraryRows.locator('strong').allTextContents(),['Paged 24']);
+    assert.equal(await page.locator('#backup-selection-status').textContent(),'2 selected for this backup (up to 12).');
+    await localFilter.fill(firstId.slice(0,16));
+    assert.equal(await libraryRows.locator('input:checked').count(),1);
+    await localFilter.fill('nothing matches');
+    await page.getByText('No saved scripts match this filter.',{exact:true}).waitFor();
+    assert.equal(await libraryRows.count(),0);
+    await localFilter.clear();
+    await localOrder.selectOption('recent');
+    await page.getByRole('button',{name:'Next scripts',exact:true}).click();
+    console.log('Workshop library views: local metadata filter, numeric name ordering, and selections preserved even while hidden.');
     await page.evaluate(async id=>{const lib=await import('/src/workshop/local-library.mjs');await lib.removeLocalCopy(id);},secondId);
     let staleDownloads=0;
     const countStale=()=>staleDownloads++;

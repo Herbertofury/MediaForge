@@ -7,6 +7,10 @@ including the original encoding marker and line endings, in this browser profile
 It does not sync, execute, install, fetch resources, or register a script.
 
 The library holds up to 120 copies of up to 256 KiB each, showing 12 at a time.
+Filter by script name, version, or the first six or more SHA-256 fingerprint characters, and sort by
+recency, name, or size. The view only uses local metadata, and filter terms
+are not saved. Changing the view does not change the library or your backup
+selection, including selected copies that are temporarily hidden.
 Identical SHA-256
 copies are deduplicated even if you rename the source file. Different versions
 are not overwritten. Download a copy before clearing browser extension data if
