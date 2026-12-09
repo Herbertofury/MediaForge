@@ -22,7 +22,7 @@ try{
       count.value=String(value);
       count.dispatchEvent(new Event('input'));
     };
-    setExpected(fixture.hashes.length===12?11:fixture.hashes.length+1);
+    setExpected(fixture.hashes.length===120?119:fixture.hashes.length+1);
     const raw=await (await fetch(browser.runtime.getURL(fixture.file))).arrayBuffer();
     const transfer=new DataTransfer();
     transfer.items.add(new File([raw],'synthetic-manager-export.zip',{type:'application/zip'}));
