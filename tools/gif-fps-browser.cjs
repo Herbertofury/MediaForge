@@ -5,17 +5,30 @@ const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
 const {timing}=require('./gif-file-timing.cjs');
 (async()=>{
- const dir=await fs.mkdtemp(path.join(os.tmpdir(),'mediaforge-fps-'));
+ const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
+ const dir=await fs.mkdtemp(path.join(parent,'mediaforge-fps-'));
  const runtime=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
  const textured=process.env.MFGX_FPS_TEXTURED==='1';
+ const sourceFps=Number(process.env.MFGX_SOURCE_FPS||50);
+ assert.ok([50,120].includes(sourceFps)&&!(sourceFps===120&&textured),'Use a 50 FPS fixture or the 120 FPS frame barcode.');
+ const barcode=sourceFps===120;
  const baseline=process.env.MFGX_PALETTE_BASELINE;
  // Optional controlled comparison: swap only the palette module on loopback.
- const renderFixture=textured?'testsrc2=s=256x192:r=50:d=1':"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128";
+ const renderFixture=barcode?"nullsrc=s=64x48:r=120:d=1,geq=lum='if(bitand(N,pow(2,floor(X/8))),210,40)':cb=128:cr=128":
+   textured?'testsrc2=s=256x192:r=50:d=1':"nullsrc=s=64x48:r=50:d=1,geq=lum='40+3*N+mod(X,12)':cb=128:cr=128";
+ const barcodeFilter='scale=8:1:flags=area,format=gray';
+ const frameIds=raw=>Array.from({length:raw.length/8},(_,i)=>
+   raw.subarray(i*8,i*8+8).reduce((n,value,bit)=>n+(value>125?1<<bit:0),0));
  const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/src/gif-clean-palette.wasm','/vendor/gifenc/gifenc.mjs']);
  let browser, server;
  try{
   const source=path.join(dir,'fixture.webm');
   execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i',renderFixture,'-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
+  if(barcode){
+   const raw=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-i',source,'-vf',barcodeFilter,'-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
+   assert.equal(raw.length,120*8);
+   assert.deepEqual(frameIds(raw),Array.from({length:120},(_,i)=>i),'input has every distinct 120 FPS frame index');
+  }
   server=http.createServer(async(req,res)=>{
    try{
     if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
@@ -62,14 +75,20 @@ const {timing}=require('./gif-file-timing.cjs');
    assert.ok(Math.min(...report.delays)>=2);
    const gif=path.join(dir,'proof-'+fps+'.gif');
    await fs.writeFile(gif,bytes);
-   const decoded=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-ignore_loop','1','-i',gif,'-vf','scale=1:1,format=gray','-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
-   assert.equal(decoded.length,fps);
-   if(!textured){
+   const decoded=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-ignore_loop','1','-i',gif,'-vf',barcode?barcodeFilter:'scale=1:1,format=gray','-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
+   assert.equal(decoded.length,fps*(barcode?8:1));
+   let sampledSourceFrames;
+   if(barcode){
+    sampledSourceFrames=frameIds(decoded);
+    assert.ok(sampledSourceFrames.every((id,i)=>i===0||id>sampledSourceFrames[i-1]),'output frame indices must be unique and ordered');
+    assert.ok(sampledSourceFrames.every((id,i)=>Math.abs(id-Math.floor(i*sourceFps/fps))<=1),
+      'output uses the source frame near each target timestamp: '+sampledSourceFrames.join(','));
+   }else if(!textured){
     assert.ok(decoded[0]+85<decoded.at(-1),'changing source frames must stay in order');
     assert.ok(decoded.every((value,i)=>i===0||decoded[i-1]<value),'distinct frames must retain progression');
    }
-   console.log(JSON.stringify({fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),rustFrames:result.rustFrames,first:decoded[0],last:decoded.at(-1)}));
+   console.log(JSON.stringify({sourceFps,fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),rustFrames:result.rustFrames,...(barcode?{sampledSourceFrames}:{first:decoded[0],last:decoded.at(-1)})}));
    await context.close();
   }
- }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));await fs.rm(dir,{recursive:true,force:true});}
+ }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));assert.equal(path.dirname(await fs.realpath(dir)),parent);await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});
