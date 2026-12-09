@@ -18,6 +18,25 @@ Latency figures are diagnostic, not hard CI budgets: this deliberately
 bounded baseline is not field INP, an equivalent upstream userscript
 comparison, or proof of site/browser-wide responsiveness.
 
+### X timeline mutation coalescing (development)
+
+With the same package and disposable profile setup, run
+`node tools/x-mutation-batch-browser.cjs` before and after the proposed
+change. It serves a controlled X-shaped document without using a live
+account and verifies 72 ordered media posts, exactly one original action
+and one MediaForge action per post, and real keyboard input. The fixture
+alternates ordinary nested insertion and a burst above 2,048 elements,
+which exercises the full-rescan fallback. An optional `--bare` run leaves
+the same source controls and post order untouched.
+
+In an eight-run Windows smoke comparison (four observations per burst
+type after warm-up), median observer-turn elapsed fell from 1.90 to
+1.25 ms in Playwright Chromium and from 1.70 to 1.05 ms in Opera GX for
+nested inserts. For larger bursts it fell from 4.60 to 3.25 ms and
+4.55 to 3.05 ms respectively. The sampler times the turn after DOM insertion,
+not site load, per-script CPU or field responsiveness. No timing threshold
+is enforced in CI; exact controls, keyboard input and post order are.
+
 ### Native versus original-manager runtime pilot
 
 Use the official [Violentmonkey 2.50.0 MV3 ZIP](https://github.com/violentmonkey/violentmonkey/releases/tag/v2.50.0)
