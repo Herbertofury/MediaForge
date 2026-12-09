@@ -10,7 +10,7 @@ for name in ('zip','out','driver','firefox'):
     p.add_argument(name,type=lambda s:Path(s).resolve())
 p.add_argument("--manager-backup", nargs=3, action="append", default=[],
                metavar=("MANAGER", "ZIP", "EXPECTED_JSON"),
-               help="test synthetic manager archive restore instead of editor download")
+               help="test an independently verified manager archive instead of editor download")
 a=p.parse_args();a.out.mkdir()
 sources={}
 for manager, zip_path, expected_path in a.manager_backup:
@@ -21,8 +21,8 @@ for manager, zip_path, expected_path in a.manager_backup:
     if archive.stat().st_size>4*1024*1024 or expected.stat().st_size>4*1024*1024:
         p.error("Test archive or its expected receipt exceeds the limit")
     hashes=sorted(row["sha256"] for row in json.loads(expected.read_bytes())["files"])
-    if not 1<=len(hashes)<=12 or len(hashes)!=len(set(hashes)) or not all(re.fullmatch(r"[a-f0-9]{64}",item) for item in hashes):
-        p.error("Provide 1 to 12 expected distinct script hashes")
+    if not 1<=len(hashes)<=120 or len(hashes)!=len(set(hashes)) or not all(re.fullmatch(r"[a-f0-9]{64}",item) for item in hashes):
+        p.error("Provide 1 to 120 expected distinct script hashes")
     sources[manager]=(archive,hashes)
 
 receipts=[]
@@ -87,7 +87,7 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
             session='/session/'+launch['sessionId']
             assert raw(base,'POST',session+'/moz/addon/install',{'path':str(xpi),'temporary':True})==helper['ADDON']
             expected=b'\xef\xbb\xbf// ==UserScript==\r\n// @name Firefox editor\r\n// ==/UserScript==\r\nconst val=2;\r\n'
-            for _ in range(250):
+            for _ in range(450 if any(len(value[1])>12 for value in sources.values()) else 250):
                 if any(r.get('stage')=='failed' for r in receipts):
                     raise AssertionError(receipts)
                 if sources and {r['info'] for r in receipts if r.get('stage')=='archive-verified'}==set(sources):

@@ -147,7 +147,10 @@ downloads the manager's ZIP, and compares the converter's result against
 the exact submitted originals. The packaged browser then verifies both the
 direct archive and the converted Workshop version 2 file. A mismatched count
 must leave the library unchanged; a restore with the right count must match
-every original SHA-256. On Windows ScriptCat 1.5.2 exported 13 originals in Chromium;
-the two restore paths passed in both Chromium and Edge 158.0.4370.61. The separate 120-copy fixture
-does not imply that all 120 were exported from the official manager UI.
-No settings, stored values, active scripts or store installation are tested.
+every original SHA-256. On Windows the official ScriptCat 1.5.2 dashboard
+exported both 13 and 120 independently recorded originals in Chromium.
+The 120-original ZIP and converted version 2 backup each passed in
+Chromium, Edge 158.0.4370.61 and Opera GX. A temporary Firefox 162.0
+profile also restored all 120 from the real vendor ZIP after refusing a
+count of 119. None of these tests qualifies other vendors' live dashboards
+at that scale, settings, stored values, active scripts or store installation.

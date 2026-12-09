@@ -293,6 +293,16 @@
           "commit": "63e89b3f9cf09a2afeed4575a736dd25fb814714",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249545942",
           "scope": "Actual Tampermonkey 5.5.1 TextArea export round-tripped two synthetic exact originals in Windows Chromium and refused a wrong count. The hosted run tested the standard packaged harness and synthetic JSON only. File/ZIP download permissions, Firefox dashboard, settings and activation remain unverified."
+        },
+        {
+          "commit": "bc4612ae87c7faace321222e042a0326296f218e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48334558410",
+          "scope": "Hosted packaged Chromium exported and restored all 120 inactive originals, rejecting a corrupt tail and a large foreign file without writes. Separate Windows Chromium and Opera GX covered maximum native entry size, and temporary Firefox verified an exact 120-copy restore. No active registration, settings, values, or signed browser distribution."
+        },
+        {
+          "commit": "8faccaf7654375437696f4ead24322bdde7dc469",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48334283486",
+          "scope": "Hosted packaged Chromium converted a 120-script fixture by CLI and restored equal SHA-256 files. Separately, the official ScriptCat 1.5.2 dashboard exported 120 synthetic local originals; direct and converted Windows Chromium, Opera GX and Edge restored the same 120, and temporary Firefox independently verified the direct ZIP. No other vendor's live UI qualified at 120, and no activation, stored values, permissions or browser-store claims."
         }
       ]
     },
