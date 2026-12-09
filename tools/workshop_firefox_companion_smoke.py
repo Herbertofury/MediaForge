@@ -31,7 +31,8 @@ async function isOff() {
     !(await browser.permissions.contains({permissions:request.permissions})) &&
     !(await browser.permissions.contains({origins:request.origins}));
 }
-const fresh=await isOff() && ui('grant').disabled && ui('scope-site').textContent==='https://docs.example.com';
+const fresh=await isOff() && ui('grant').disabled && ui('scope-site').textContent==='https://docs.example.com'
+  && !ui('scope-detail').hidden && ui('scope-detail').textContent.includes('any HTTPS port');
 const lines=['// ==UserScript==','// @name Gecko proof','// @grant none',
   '// @match https://docs.example.com/allowed/*','// ==/UserScript==','void 0;'];
 const realm=frame.contentWindow;
@@ -120,7 +121,7 @@ def qualify(args):
                         break
                     time.sleep(.1)
                 assert result==[{"fresh":True,"refused":True,"readyToAsk":True}],result
-                print("Firefox companion: exact configured HTTPS origin; invalid syntax refused; both permissions absent after installation and valid review; registration disabled.")
+                print("Firefox companion: named HTTPS host and all-port scope disclosed; invalid syntax refused; both permissions absent after installation and valid review; registration disabled.")
             finally:
                 try:
                     if session:

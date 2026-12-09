@@ -20,6 +20,22 @@ test('keeps exact bytes, scope and timing without any manager capabilities', asy
  assert.deepEqual(reviewed.registration.excludeMatches,[origin+'/review/private/*']);
 });
 
+test('Chromium exact HTTPS scope binds allowed and excluded paths to 443',async()=>{
+ const {reviewNativeScript,inspectReviewedNativeRegistration}=await engine;
+ const source=bytes('// @exclude-match https://example.invalid/review/private/*');
+ const legacy=await reviewNativeScript(source,origin);
+ const exact=await reviewNativeScript(source,origin,true);
+ assert.equal(exact.digest,legacy.digest);
+ assert.deepEqual(exact.registration.js,legacy.registration.js);
+ assert.deepEqual(exact.registration.matches,[origin+':443/review/*']);
+ assert.deepEqual(exact.registration.excludeMatches,[origin+':443/review/private/*']);
+ assert.equal((await inspectReviewedNativeRegistration(exact.registration,origin,true)).digest,exact.digest);
+ await assert.rejects(inspectReviewedNativeRegistration(legacy.registration,origin,true),/differ from/);
+ for(const mode of ['includeGlobs','excludeGlobs']){
+   await assert.rejects(inspectReviewedNativeRegistration({...exact.registration,[mode]:['*']},origin,true),/differ from/);
+ }
+});
+
 test('refuses cross-site patterns, dependencies, aliases, malformed bytes and unsupported timing', async()=>{
  const {reviewNativeScript}=await engine;
  for(const directive of ['// @match https://*.example.invalid/*','// @match https://other.invalid/*',
