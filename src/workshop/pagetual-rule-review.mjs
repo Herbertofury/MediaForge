@@ -1,3 +1,5 @@
+import {parseStrictJSONText} from './strict-json.mjs';
+
 const PREVIEW_FIELDS = new Set(['name','author','url','example','nextLink','pageElement']);
 const HOOK_FIELDS = ['init','pagePre','pageInit','pageAction','iframeInit','delay','preloadImages','nextLinkByJs'];
 export const MAX_RULE_FILE_BYTES = 512 * 1024;
@@ -21,8 +23,10 @@ function nextLinkExample(row){
 export function inspectRuleCollection(input) {
   if (typeof input !== 'string' || input.length > MAX_RULE_FILE_BYTES) return {status:'too-large'};
   let parsed;
-  try { parsed = JSON.parse(input.replace(/^\uFEFF/u,'')); }
-  catch { return {status:'invalid-json'}; }
+  try { parsed = parseStrictJSONText(input.replace(/^\uFEFF/u,''),{
+    invalid:'invalid-json',duplicate:'duplicate-fields',tooDeep:'too-deep',
+  }); }
+  catch (error) { return {status:['duplicate-fields','too-deep'].includes(error.message)?error.message:'invalid-json'}; }
   if (!Array.isArray(parsed)) return {status:'expected-list'};
   if (parsed.length > MAX_ROWS) return {status:'too-many'};
   const counts = {candidate:0, original:0, review:0, invalid:0};

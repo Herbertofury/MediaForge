@@ -511,6 +511,8 @@ const ruleLabels = {candidate:'Data shape only',original:'Declares script hooks'
 const ruleErrors = {
   'too-large':'Choose a JSON file of 512 KiB or less.',
   'invalid-json':'This file is not valid JSON.',
+  'duplicate-fields':'This file repeats a JSON field. No rule was staged.',
+  'too-deep':'This file nests too many JSON sections. No rule was staged.',
   'expected-list':'Expected a JSON list of rule records.',
   'too-many':'Review up to 1,000 rules at a time.',
   'review-failed':'This browser could not complete the private review.'

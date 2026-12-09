@@ -590,6 +590,12 @@ async function main() {
     await ruleInput.setInputFiles(ruleFile([]));
     assert.equal(await openNext.isVisible(),false,'changing the imported file invalidates the staged rule');
     assert.equal(await nextSelector.inputValue(),'');
+    const duplicate=JSON.stringify(safeRule).replace(/}$/,',"nextLink":"#hidden-overwrite"}');
+    await ruleInput.setInputFiles({name:'ambiguous-rules.json',mimeType:'application/json',buffer:Buffer.from('['+duplicate+']')});
+    await workshop.getByRole('button',{name:'Review rules',exact:true}).click();
+    await workshop.getByText('This file repeats a JSON field. No rule was staged.',{exact:true}).waitFor();
+    assert.equal(await stage.count(),0);
+    assert.equal(await openNext.isVisible(),false);
     console.log('Workshop Pagetual example: local inert selector scoped to exact page, no prefetch or hook execution, changing files clears the review.');
     if(process.env.MFGX_NEXT_SELECTOR_LIVE==='1'){
       const intro='https://doc.rust-lang.org/book/ch01-00-getting-started.html';

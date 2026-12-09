@@ -21,8 +21,14 @@ function verifyKeys(text,errors){
   }
 }
 export function parseStrictJSON(bytes,errors){
-  let data,text;
-  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
+  let text;
+  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch {throw Error(errors.invalid);}
+  return parseStrictJSONText(text,errors);
+}
+export function parseStrictJSONText(text,errors){
+  let data;
+  try {data=JSON.parse(text);}
   catch {throw Error(errors.invalid);}
   verifyKeys(text,errors);
   return data;
