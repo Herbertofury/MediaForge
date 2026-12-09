@@ -1058,8 +1058,33 @@ let emittedBackupFiles=0;
     const presetReview=presetScope.getByRole('button',{name:'Preview collection'});
     assert.equal(await presetScope.getByText('Exact search').count(),0);
     const previewStarted=attempts.length;
+    await page.evaluate(()=>{
+      const NativeWorker=window.Worker;
+      window.presetTerminations=0;
+      window.Worker=class extends NativeWorker {
+        constructor(url,options){
+          super(url,options);
+          this.stalled=String(url).endsWith('/search-preset-preview-worker.mjs');
+          if(this.stalled)window.Worker=NativeWorker;
+        }
+        postMessage(...args){if(!this.stalled)return super.postMessage(...args);}
+        terminate(){if(this.stalled)window.presetTerminations++;return super.terminate();}
+      };
+    });
+    await presetReview.click();
+    const stopPreset=presetScope.getByRole('button',{name:'Cancel collection preview',exact:true});
+    await stopPreset.waitFor();
+    assert.equal(await stopPreset.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await presetReview.isEnabled(),false);
+    await page.keyboard.press('Enter');
+    await presetScope.getByText('Collection preview canceled. You can retry the same file.').waitFor();
+    assert.equal(await presetReview.evaluate(node=>document.activeElement===node),true);
+    assert.equal(await page.evaluate(()=>window.presetTerminations),1);
+    assert.equal(await presetScope.locator('#preset-rows li').count(),0);
+    assert.equal(attempts.length,previewStarted);
     await presetReview.click();
     await presetScope.getByText(/Keyword shape: 1.*Bookmark shape: 25.*Advanced \/ unsupported: 2.*Invalid: 1/).waitFor();
+    console.log('Workshop SearchJumper cancellation: stalled worker terminated once, no partial results, and the same file retried.');
     assert.equal(await presetScope.locator('#preset-rows li').count(),24);
     await presetScope.getByText('Exact search',{exact:true}).hover();
     assert.equal(await presetScope.locator('a[href], img').count(),0);
