@@ -181,7 +181,7 @@ const tenth=n=>Math.round(n*10)/10;
    const frame=source.frames().find(candidate=>candidate.url()===origin+'/frame');
    assert.ok(frame);
    await frame.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<span>ordinary frame content</span>'.repeat(500)));
-   for(const [target,change] of [[0,'/changed-route'],[child.frameId,'/changed-frame']]){
+   for(const [target,change,returnToSameURL] of [[0,'/changed-route',false],[child.frameId,'/changed-frame',false],[0,'/changed-route',true]]){
    const installed=await worker.evaluate(async ({id,target})=>(await chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},func:()=>{
     if(typeof globalThis.scheduler?.yield!=='function')return false;
     const previous=Object.getOwnPropertyDescriptor(scheduler,'yield'),original=scheduler.yield;
@@ -215,11 +215,12 @@ const tenth=n=>Math.round(n*10)/10;
     const selectedFrame=target===0?source:source.frames().find(frame=>frame.url()===origin+'/frame');
     assert.ok(selectedFrame);
     const mediaName=change.slice(1)+'.svg';
-    await selectedFrame.evaluate(({change,mediaName})=>{
+    await selectedFrame.evaluate(({change,mediaName,returnToSameURL})=>{
+     if(returnToSameURL){history.pushState({fixture:2},'','/temporary-route');history.replaceState({fixture:3},'',change);return;}
      history.pushState({fixture:1},'',change);
      const link=document.createElement('a');link.href='/'+mediaName;link.textContent='New route original';
      document.body.append(link);
-    },{change,mediaName});
+    },{change,mediaName,returnToSameURL});
     await worker.evaluate(({id,target})=>chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},func:()=>globalThis.__releaseRouteTest?.()}),{id,target});
     assert.deepEqual(await pending,{ok:false,reason:'page-changed'},'the stale reply cannot include any cross-route rows');
     const next=await panel.evaluate(id=>sendRuntime({type:'mfgx:scanTab',tabId:id}),id);
@@ -230,6 +231,7 @@ const tenth=n=>Math.round(n*10)/10;
    }
    }
    console.log('Media route isolation: active top and child route changes returned no mixed rows; fresh scans found the new routes.');
+   console.log('Media route cancellation: transient leave and return cannot publish a stale snapshot.');
   }
   const cdp=await context.newCDPSession(panel);
   await cdp.send('Performance.enable');
