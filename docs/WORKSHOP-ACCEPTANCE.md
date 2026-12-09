@@ -328,3 +328,10 @@ No asset, settings page, raw installer, or authorization is requested.
 The December 9 live anonymous Codeberg endpoint responded with HTTP 429;
 the tested positive result is a controlled API fixture, not a live listing
 acceptance claim. Rate limits are shown without retry or fallback.
+
+The offline source diagnostics can identify a narrow pattern where a named
+function passes its own name directly to a timeout of up to one second.
+This is a source-shape hint, not proof that anything runs, repeats, consumes
+a particular amount of time, or can safely be rewritten. Indirect and
+ambiguous forms are deliberately not inferred. No timer is started during
+review.

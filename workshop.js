@@ -2299,6 +2299,7 @@ const draftPerformanceRows=document.getElementById('source-performance-warnings'
 const performanceHints={
   'open-loop':'Open-ended loop: review its exit or yield path.',
   'short-interval':'Interval at 16 ms or less: check whether events or a longer interval would do the same work.',
+  'self-scheduled-timeout':'Named function passes its own name to a short timeout. Check whether an event or a stop condition can replace repeated polling.',
   'whole-document-query':'Query selects every element: narrow it to the relevant container or selector where possible.',
   'repeated-document-query':'This loop or interval queries the page repeatedly. Check whether you can reuse results, query a smaller container, or react only to relevant changes.',
   'repeated-layout-read':'This loop or interval reads page layout repeatedly. Check whether reads can be grouped or reused without changing results.',

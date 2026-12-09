@@ -116,3 +116,26 @@ test('pinpoints repeat work in inline observer and frequent event callbacks only
  assert.equal(got.count,6);
  assert.doesNotMatch(JSON.stringify(got),/private-fixture/);
 });
+
+
+test('detects only direct short self-rescheduling timeout syntax without running code',async()=>{
+  const {inspectPerformanceShapes}=await import('../src/workshop/source-performance.mjs');
+  const {parse}=await import('../vendor/acorn/acorn.mjs');
+  const source=[
+    'function poll(){ globalThis.setTimeout(poll, 500); }',
+    'setTimeout(function again(){ return window.setTimeout(again, 1000); }, 5);',
+    'function once(){ setTimeout(other, 60); }',
+    'function slow(){ setTimeout(slow, 1001); }',
+    'function variable(){ setTimeout(variable, delay); }',
+    'function shadowed(setTimeout){ setTimeout(shadowed, 8); }',
+    'function rebound(){ const setTimeout = custom; setTimeout(rebound, 8); }',
+    'function nested(){ if (allowed) { setTimeout(nested, 50); } }',
+    'const anonymous=()=>setTimeout(anonymous, 60);',
+    '// function fake(){ setTimeout(fake, 60); }'
+  ].join('\n');
+  const result=inspectPerformanceShapes(parse(source,{ecmaVersion:'latest',locations:true}));
+  assert.deepEqual(result.findings.map(({code,line})=>[code,line]),[
+    ['self-scheduled-timeout',1],['self-scheduled-timeout',2]
+  ]);
+  assert.equal(result.truncated,false);
+});

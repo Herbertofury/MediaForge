@@ -61,6 +61,27 @@ function queue(stack,child,trigger,direct=null,writeOnly=false) {
   const source=direct||(trigger&&!callback(child)&&child.type!=='FunctionDeclaration'?trigger:null);
   stack.push(source?[child,!writeOnly,source]:child);
 }
+function markDirectSelfTimers(node,marked) {
+  // Deliberately narrow: named functions with a plain direct statement.
+  // No aliases, call graph, nested closures, inferred frequency or rewrite.
+  if((node.type!=='FunctionDeclaration'&&node.type!=='FunctionExpression')||
+     node.id?.type!=='Identifier'||node.body?.type!=='BlockStatement'||node.body.body.length>128)return;
+  const name=node.id.name, guarded=new Set([name,'setTimeout','window','globalThis']);
+  if(node.params.some(param=>param.type!=='Identifier'||guarded.has(param.name)))return;
+  for(const statement of node.body.body){
+    if(statement.type==='VariableDeclaration'&&statement.declarations.some(row=>row.id.type!=='Identifier'||guarded.has(row.id.name)))return;
+    if((statement.type==='FunctionDeclaration'||statement.type==='ClassDeclaration')&&guarded.has(statement.id?.name))return;
+  }
+  for(const statement of node.body.body){
+    const call=statement.type==='ExpressionStatement'?statement.expression:
+      statement.type==='ReturnStatement'?statement.argument:null;
+    if(call?.type!=='CallExpression'||!globalCall(call.callee,'setTimeout')||
+       !ident(call.arguments[0],name))continue;
+    const delay=call.arguments[1];
+    if(delay?.type==='Literal'&&typeof delay.value==='number'&&delay.value>=0&&delay.value<=1000)marked.add(call);
+  }
+}
+
 function shape(node,repeated,memberRead){
   if(repeated && memberRead && node.type==='MemberExpression' && documentElementRoot(node.object) &&
       layoutProperties.has(node.computed ? node.property.value : node.property.name))
@@ -91,13 +112,14 @@ function shape(node,repeated,memberRead){
   return null;
 }
 export function inspectPerformanceShapes(tree) {
-  const stack=[tree], findings=[];
+  const stack=[tree], findings=[],selfTimers=new WeakSet();
   let visited=0, count=0;
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     const trigger=repeated?entry[2]:null;
     visited++;
-    const code=shape(node,repeated,!repeated||entry[1]);
+    markDirectSelfTimers(node,selfTimers);
+    const code=selfTimers.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
       if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1,
