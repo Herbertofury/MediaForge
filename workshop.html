@@ -183,7 +183,7 @@
 
     <details class="pane rules library" id="chapter-export">
       <summary>Save selected chapters</summary>
-      <p class="hint">Select text or read the main article on the source tab, then review it here. Chapters stay in this Workshop tab until you download them or close it. Form fields and editors are excluded. No pages are fetched.</p>
+      <p class="hint">Select text or read the main article on the source tab, then review it here. Chapters stay in this Workshop tab until you download them or close it. Form fields and editors are excluded. No pages are fetched in the background.</p>
       <div class="inspect-actions"><button type="button" class="button button-quiet" id="chapter-read" hidden>Read a chapter selection</button>
       <button type="button" class="button button-quiet" id="article-read" hidden>Read the main article</button></div>
       <form class="rules-form" id="chapter-form" hidden>
@@ -207,9 +207,11 @@
           <p class="hint" id="chapter-next-destination"></p>
           <div class="inspect-actions">
             <button type="button" class="button button-primary" id="chapter-next-open">Open reviewed next page</button>
+            <button type="button" class="button button-quiet" id="chapter-next-preview" hidden>Open and preview the next article</button>
             <button type="button" class="button button-quiet" id="chapter-next-cancel">Cancel next-page review</button>
           </div>
         </div>
+        <button type="button" class="button button-quiet" id="chapter-next-stop" hidden>Stop waiting for the article</button>
       </details>
     </details>
     <details class="pane rules library" id="local-library">

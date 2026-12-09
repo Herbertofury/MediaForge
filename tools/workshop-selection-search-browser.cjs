@@ -13,7 +13,18 @@ async function main() {
   const parent = await fs.realpath(process.env.MFGX_TEMP_ROOT || os.tmpdir());
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
   const downloads=path.join(profile,'chapter-downloads');
-  const server = createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
+  const previews=[];
+  const server = createServer((req,res)=>{
+    if(req.url.startsWith('/preview/'))previews.push(req.url);
+    if(req.url==='/preview/redirect'){
+      res.writeHead(302,{Location:'/preview/unreviewed'}).end();
+      return;
+    }
+    if(req.url==='/preview/slow'){
+      setTimeout(()=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end('<main><p>Slow canceled article</p></main>'),1100);
+      return;
+    }
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
     '<title>Selection fixture</title><link rel="icon" href="data:,"><p id="text">rÃ©sumÃ© <b>&amp;</b> private # tag</p>'+
     '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
     '<pre id="chapter-two">Final page.\nHeading two.\n&lt;img src=https://example.invalid/not-loaded&gt;&lt;script&gt;never()&lt;/script&gt;</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
@@ -25,7 +36,13 @@ async function main() {
     (req.url==='/landmark/ambiguous'?'<main><p>Other main area</p></main>':'')+
     (req.url==='/sequence?page=1'?'<a rel="next" href="/sequence?page=2">Next</a>':'')+
     (req.url==='/sequence/ambiguous'?'<link rel="next" href="/seen/one"><a rel="next" href="/seen/two">Next</a>':'')+
-    (req.url==='/sequence/cross'?'<a rel="next" href="https://www.google.com/search?q=wrong">Next</a>':'')));
+    (req.url==='/sequence/cross'?'<a rel="next" href="https://www.google.com/search?q=wrong">Next</a>':'')+
+    (req.url==='/preview/start'?'<a rel="next" href="/preview/article">Next</a>':'')+
+    (req.url==='/preview/article'?'<main><h1>Next article</h1><p>Only this reviewed page.</p></main>':'')+
+    (req.url==='/preview/redirect-start'?'<a rel="next" href="/preview/redirect">Next</a>':'')+
+    (req.url==='/preview/unreviewed'?'<main><p>Unreviewed redirect text</p></main>':'')+
+    (req.url==='/preview/slow-start'?'<a rel="next" href="/preview/slow">Next</a>':''));
+  });
   let context;
   try {
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
@@ -288,6 +305,35 @@ async function main() {
     assert.equal(attempted.length,1,'only reviewed local navigation was opened');
     assert.equal(await chapters.locator('ol li').count(),2,'existing chapter text remains available');
     console.log('Workshop next-page navigation: exact same-origin declaration reviewed and rechecked; changed, cross-origin and ambiguous links refused.');
+    const openPreview=chapters.getByRole('button',{name:'Open and preview the next article',exact:true});
+    const stopPreview=chapters.getByRole('button',{name:'Stop waiting for the article',exact:true});
+    await source.goto(origin+'/preview/start');
+    await findNext.click();
+    await chapters.getByText(origin+'/preview/article',{exact:true}).waitFor();
+    assert.deepEqual(previews,['/preview/start'],'finding the link must not send a request to it');
+    await openPreview.click();
+    await chapters.getByText('Next article ready to review. Nothing was added.',{exact:true}).waitFor();
+    assert.equal(source.url(),origin+'/preview/article');
+    assert.equal(await text.inputValue(),'Next article\n\nOnly this reviewed page.');
+    assert.equal(await chapters.locator('ol li').count(),2,'review does not add a chapter');
+    await chapters.getByRole('button',{name:'Add chapter to draft',exact:true}).click();
+    assert.equal(await chapters.locator('ol li').count(),3);
+    await source.goto(origin+'/preview/redirect-start');
+    await findNext.click();
+    await openPreview.click();
+    await chapters.getByText('The site opened a different address. No article was captured.',{exact:true}).waitFor();
+    assert.equal(source.url(),origin+'/preview/unreviewed');
+    assert.equal(await text.isVisible(),false);
+    await source.goto(origin+'/preview/slow-start');
+    await findNext.click();
+    await openPreview.click();
+    await stopPreview.click();
+    await chapters.getByText('Stopped waiting for the article. The page may still open; your draft is unchanged.',{exact:true}).waitFor();
+    await source.waitForURL(origin+'/preview/slow',{waitUntil:'load'});
+    assert.equal(await text.isVisible(),false);
+    assert.equal(await chapters.locator('ol li').count(),3);
+    assert.deepEqual(previews,['/preview/start','/preview/article','/preview/redirect-start','/preview/redirect','/preview/unreviewed','/preview/slow-start','/preview/slow']);
+    console.log('Workshop next article: explicit navigation previewed the exact page without prefetch or automatic save; redirect and cancellation captured nothing.');
     if(process.env.MFGX_NEXT_LIVE==='1'){
       const lesson='https://docs.python.org/3/tutorial/introduction.html',
         expected='https://docs.python.org/3/tutorial/controlflow.html';
@@ -298,6 +344,25 @@ async function main() {
       assert.equal(source.url(),lesson);
       await Promise.all([source.waitForURL(expected,{waitUntil:'domcontentloaded'}),openNext.click()]);
       console.log('Workshop real next-page check: official Python tutorial declaration matched and opened only after review.');
+    }
+    if(process.env.MFGX_NEXT_PREVIEW_LIVE==='1'){
+      const lesson='https://docs.python.org/3/tutorial/venv.html',
+        expected='https://docs.python.org/3/tutorial/whatnow.html';
+      await source.goto(lesson,{waitUntil:'load',timeout:20000});
+      assert.equal(source.url(),lesson);
+      await findNext.click();
+      await chapters.getByText(expected,{exact:true}).waitFor();
+      assert.equal(source.url(),lesson);
+      await openPreview.click();
+      await chapters.getByText('Next article ready to review. Nothing was added.',{exact:true}).waitFor({timeout:14000}).catch(async error=>{
+        console.error('Next article live check:',source.url(),await chapters.locator('#chapter-next-status').textContent(),
+          await chapters.locator('#chapter-status').textContent());
+        throw error;
+      });
+      assert.equal(source.url(),expected);
+      assert.match(await text.inputValue(),/What Now\?/);
+      assert.equal(await chapters.locator('ol li').count(),3,'live article preview did not add a chapter');
+      console.log('Workshop live next article: followed the reviewed Python tutorial link and previewed the official destination without adding it.');
     }
     await source.close();
     await read.click();

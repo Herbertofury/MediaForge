@@ -37,6 +37,24 @@ The source frame rechecks its current URL and the declaration immediately
 before opening. No prefetch, new tab, or content capture happens during
 review. The site can still redirect normally after you authorize navigation.
 
+Choose **Open and preview the next article** to combine that same reviewed
+navigation with a text preview. Workshop waits for the exact approved page
+in the source tab, then offers the normal review step without adding a
+chapter automatically. It will not capture an unexpected redirect. You can
+stop waiting without changing your draft; the page may still finish loading.
+The wait is bounded, and only starts after you choose this action.
+The packaged browser fixture checks exact text, an unexpected redirect,
+explicit cancellation, and no destination request before confirmation.
+The disposable Firefox test build also previews the exact local destination
+and confirms that the existing draft is unchanged.
+Set `MFGX_NEXT_PREVIEW_LIVE=1` to also check the official Python tutorial.
+In the live Chromium check, the [virtual-environment chapter](https://docs.python.org/3/tutorial/venv.html)
+opened and previewed [What Now?](https://docs.python.org/3/tutorial/whatnow.html).
+The longer control-flow chapter opened correctly but was too complex for
+the bounded reader, so it offered the manual-selection route instead.
+Unlike [Pagetual's configurable pagination](https://github.com/hoothin/UserScripts/blob/master/Pagetual/README.md),
+this flow does not stitch pages, run site rules, or preload a destination.
+
 Windows packaged tests refused changed, conflicting, and cross-origin
 links and kept the draft after valid navigation. Chromium additionally
 followed the declared next link on the [official Python tutorial](https://docs.python.org/3/tutorial/introduction.html)

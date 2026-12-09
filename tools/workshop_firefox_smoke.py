@@ -88,7 +88,7 @@ def qualify(args):
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.end_headers()
-                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next"><article><h1>Firefox reader fixture</h1><p>Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.</p></article>' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title>'
+                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next"><article><h1>Firefox reader fixture</h1><p>Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.</p></article>' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title><main><h1>Reviewed next page</h1><p>Exact text from the new document.</p></main>'
                 self.wfile.write(body)
                 return
             if self.path != token+'/original.png':
@@ -205,7 +205,7 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 assert 'Firefox reader fixture' in page and 'Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.' in page
                 assert '<img ' not in page and '<script' not in page and 'Content-Security-Policy' in page
             print('Firefox offline chapter export: actual saved HTML retained reviewed text and blocked source markup.')
-            print('Firefox real reviewed next page: local fixture navigated only after review and explicit open.')
+            print('Firefox real reviewed next page: local fixture opened only on confirmation, previewed exact text, and left the chapter draft unchanged.')
             print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
             print('Firefox inactive backup: corrupt bytes refused; explicit restore preserved exact inactive originals.')
