@@ -65,6 +65,18 @@ identity from matching names; revision checks and local follows are still
 Greasy Fork-specific. No executable content or listing assets are fetched.
 
 
+### Check ScriptCat releases
+
+Choose **Check ScriptCat versions** from a ScriptCat search result. One
+anonymous metadata request reads the first twenty versions listed by its
+[published frontend contract](https://github.com/scriptscat/scriptlist-frontend/blob/3c74c819fcc417c18c42f123bf72bb8c0deb8e8c/src/lib/api/services/scripts/scripts.ts).
+Workshop keeps the provider's revision ID and stable/prerelease label
+separate, including when the display version is reused. It does not
+follow, install, or fetch script files, and it refuses unexpected source
+in a metadata response. Use the separate **Review version history on
+ScriptCat** link for additional pages. There is no background polling.
+A channel label is provider metadata, not a compatibility or safety claim.
+
 ## Compare two public script catalogs
 
 Choose **Compare Greasy Fork and ScriptCat** to opt in. Before submitting,

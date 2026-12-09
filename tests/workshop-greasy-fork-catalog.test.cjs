@@ -184,3 +184,26 @@ test('GitLab search keeps queries, public scopes and nested canonical paths exac
  assert.deepEqual(found,[expected]);assert.equal(requests,1);
  await assert.rejects(searchGitlabCatalog('stop\nnow',async()=>assert.fail('Invalid query reached network')),/search characters/);
 });
+
+test('ScriptCat version metadata preserves stable and prerelease revisions without exposing source',async()=>{
+  const {scriptCatHistoryUrl,scriptCatHistoryRows,checkScriptCatHistory}=await import('../src/workshop/greasy-fork-catalog.mjs');
+  const common={script_id:3045,status:1,version:'0.6.9',createtime:1743246216};
+  const fixture={code:0,data:{total:3,list:[
+    {...common,id:13782,is_pre_release:2,meta_json:{resource:'https://never-load.invalid/secret'}},
+    {...common,id:13783,is_pre_release:1,createtime:1743246217},
+    {...common,id:2,script_id:3000,is_pre_release:1}
+  ]}};
+  assert.equal(scriptCatHistoryUrl(3045).href,'https://scriptcat.org/api/v2/scripts/3045/versions?page=1&size=20');
+  const result=await checkScriptCatHistory(3045,async (url,options)=>{
+    assert.equal(url.href,scriptCatHistoryUrl(3045).href);
+    assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');assert.equal(options.referrerPolicy,'no-referrer');
+    return new Response(JSON.stringify(fixture),{headers:{'Content-Type':'application/json'}});
+  });
+  assert.deepEqual(result.rows.map(({revision,label,channel,reusedLabel})=>[revision,label,channel,reusedLabel]),[
+    ['13783','0.6.9','Prerelease',true],['13782','0.6.9','Stable',true]]);
+  assert.equal(result.historyUrl,'https://scriptcat.org/en/script-show-page/3045/version');
+  assert.doesNotMatch(JSON.stringify(result),/never-load|resource/);
+  assert.throws(()=>scriptCatHistoryRows({code:0,data:{total:1,list:[{...common,id:3,is_pre_release:2,code:'not metadata'}]}},3045),/returned source/);
+  assert.throws(()=>scriptCatHistoryRows({code:0,data:{total:0,list:[common]}},3045),/bounded/);
+  assert.throws(()=>scriptCatHistoryUrl('3045/versions/evil'),/verified/);
+});

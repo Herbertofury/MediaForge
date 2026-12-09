@@ -1471,7 +1471,22 @@ let emittedBackupFiles=0;
     console.log('Workshop Greasy Fork history: distinct published revisions sharing the same version label, only one explicit metadata request, no script files fetched.');
 
 
-    const catRequests=[];
+    const catRequests=[],catHistoryRequests=[];
+    const historyFixtureId=process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1'?3045:6345;
+    await context.route('https://scriptcat.org/api/v2/scripts/'+historyFixtureId+'/versions?*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      assert.equal(url.search,'?page=1&size=20');
+      assert.equal(req.method(),'GET');
+      assert.equal(req.headers().cookie,undefined);
+      assert.equal(req.headers().referer,undefined);
+      catHistoryRequests.push(req.url());
+      if(process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1')return route.continue();
+      const meta={script_id:historyFixtureId,status:1,version:'1.1',createtime:1806000000};
+      return route.fulfill({json:{code:0,data:{total:2,list:[
+        {...meta,id:381,is_pre_release:2},
+        {...meta,id:392,is_pre_release:1,meta_json:{url:'https://never-load.invalid/hidden'}}
+      ]}}});
+    });
     let releasePairedFailure;
     const pairedFailure=new Promise(resolve=>{releasePairedFailure=resolve;});
     await context.route('https://scriptcat.org/api/v2/scripts?*',async route=>{
@@ -1484,7 +1499,7 @@ let emittedBackupFiles=0;
       if(url.searchParams.get('keyword')==='both rate limit'){await pairedFailure;return route.fulfill({status:429,body:'wait'});}
       if(process.env.MFGX_SCRIPTCAT_LIVE==='1'||(url.searchParams.get('keyword')==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1'))return route.continue();
       return route.fulfill({json:{code:0,data:{list:[
-        {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
+        {id:historyFixtureId,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
           script:{version:'1.1'},url:'https://never-load.invalid/script'}
       ]}}});
     });
@@ -1501,6 +1516,24 @@ let emittedBackupFiles=0;
     assert.equal(await remote.getByRole('button',{name:'Check revision history',exact:true}).count(),0);
     assert.equal(catRequests.length,1);
     assert.equal(catalogRequests.length,savedGreasy,'the other provider must not receive the same query');
+    if(process.env.MFGX_SCRIPTCAT_LIVE!=='1'){
+      assert.equal(catHistoryRequests.length,0,'search never fetches ScriptCat version history');
+      await remote.getByRole('button',{name:'Check ScriptCat versions',exact:true}).first().click();
+      const scHistory=remote.getByRole('region',{name:'ScriptCat fixture \u00b7 revision history'});
+      const reviewVersions=scHistory.getByRole('link',{name:'Review version history on ScriptCat',exact:true});
+      await reviewVersions.waitFor();
+      assert.equal(await reviewVersions.getAttribute('href'),'https://scriptcat.org/en/script-show-page/'+historyFixtureId+'/version');
+      assert.equal(await reviewVersions.getAttribute('rel'),'noopener noreferrer');
+      if(process.env.MFGX_SCRIPTCAT_HISTORY_LIVE!=='1'){
+        await scHistory.getByText('Prerelease \u00b7 Revision 392',{exact:true}).waitFor();
+        await scHistory.getByText('Stable \u00b7 Revision 381',{exact:true}).waitFor();
+        assert.equal(await scHistory.getByText(/Version label reused/).count(),2);
+      }else await scHistory.getByText(/(?:Stable|Prerelease) \u00b7 Revision [1-9]/).first().waitFor();
+      assert.equal(catHistoryRequests.length,1);
+      assert.equal(await scHistory.getByRole('button',{name:/Follow from/}).count(),0);
+      assert.deepEqual(attempts,[],'history requests must not fetch code or embedded provider URLs');
+      console.log('Workshop ScriptCat history: one explicit public metadata request, canonical review link, no script execution or follow.');
+    }
     await sourceChoice.selectOption('greasyfork');
     assert.equal(await cat.count(),0);
     assert.deepEqual(attempts,[],'catalog must not contact other resources or script files');
