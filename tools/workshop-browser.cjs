@@ -1099,12 +1099,16 @@ let emittedBackupFiles=0;
       'for (;;) { break; }',
       'setInterval(()=>document.querySelectorAll("article a"), 500);',
       'for(const row of rows){ document.body.offsetWidth; }',
-      'setInterval(()=>fetch("https://example.invalid/source-never-requested"), 200);'
+      'setInterval(()=>fetch("https://example.invalid/source-never-requested"), 200);',
+      'new MutationObserver(() => document.querySelectorAll(".item"));',
+      'window.addEventListener("scroll", () => fetch("/private-fixture"));',
+      'for (const row of list) document.addEventListener("focus", () => use(row));',
+      'document.addEventListener("click", () => document.querySelectorAll(".item"));'
     ].join('\n'));
     await syntax.click();
     await editor.getByRole('heading',{name:'Potential performance hotspots',exact:true}).waitFor();
     const hints=editor.locator('#source-performance-warnings li');
-    assert.equal(await hints.count(),7);
+    assert.equal(await hints.count(),10);
     assert.match(await hints.nth(0).textContent(),/^Line 1, column 1: Interval/);
     assert.match(await hints.nth(1).textContent(),/^Line 2, column 1: Query/);
     assert.match(await hints.nth(2).textContent(),/^Line 3, column 1: Subtree/);
@@ -1113,6 +1117,11 @@ let emittedBackupFiles=0;
     assert.match(await hints.nth(5).textContent(),/^Line 6, column 25: This loop or interval reads page layout repeatedly/);
     assert.match(await hints.nth(6).textContent(),/^Line 7, column 17: This loop or interval can repeat a request/);
     assert.doesNotMatch(await hints.nth(6).textContent(),/source-never-requested/);
+    assert.match(await hints.nth(7).textContent(),/^Line 8, column 28: Inside a mutation observer callback. This callback queries the page repeatedly/);
+    assert.match(await hints.nth(8).textContent(),/^Line 9, column 41: Inside a high-frequency event handler. This callback can repeat a request/);
+    assert.match(await hints.nth(9).textContent(),/^Line 10, column 25: A new event handler can be added/);
+    assert.doesNotMatch(await hints.nth(8).textContent(),/private-fixture/);
+    console.log('Workshop callback diagnostics: exact observer, hot event and inline-listener findings without execution or destination disclosure.');
     console.log('Workshop repeated layout and requests: exact local draft locations without any network or destination disclosure.');
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);

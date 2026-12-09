@@ -75,3 +75,14 @@ interleaved Windows Chromium runs reduced the median largest UI timer gap
 from 58.8 to 5.1 ms. Median preparation took 58.7 ms before and 66.2 ms
 after. Both produced identical JSON bytes. Cancelling before preparation
 completed produced no file, and retry saved all 12 unchanged originals.
+
+
+## Draft callback diagnostics
+
+The Script Studio parser flags potentially repeated page-wide queries, layout
+reads, and literal requests inside inline mutation observer callbacks and
+frequently fired document or window handlers (including scroll, pointer
+movement and resize). It also pinpoints a new inline event handler defined
+inside repeated code. Findings are source hints, not measured overhead or
+proof that a callback runs; named and dynamic callbacks are not inferred.
+The checker never executes the draft or reports its request destinations.

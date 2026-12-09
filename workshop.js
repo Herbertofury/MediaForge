@@ -1892,7 +1892,9 @@ const performanceHints={
   'repeated-layout-read':'This loop or interval reads page layout repeatedly. Check whether reads can be grouped or reused without changing results.',
   'repeated-fetch':'This loop or interval can repeat a request for the same literal URL. Check whether the data must refresh on each pass.',
   'document-observer':'Subtree observation across the page: review its options and disconnect it when the work ends.',
+  'repeated-inline-listener':'A new event handler can be added on each pass. Check whether it should be attached once and removed during cleanup.',
 };
+const callbackLabels={mutation:'Inside a mutation observer callback',event:'Inside a high-frequency event handler'};
 function clearDraftSyntax(){
   stopDraftSyntax();draftSyntaxStatus.textContent='';
   draftPerformance.hidden=true;draftPerformanceNote.textContent='';draftPerformanceRows.replaceChildren();
@@ -1904,7 +1906,12 @@ function showDraftPerformance(report){
     (report.count>report.findings.length?' Showing '+report.findings.length+' of '+report.count+' findings.':'')+
     (report.truncated?' Large syntax tree; inspection stopped early.':'');
   for(const hint of report.findings){
-    if(performanceHints[hint.code])draftPerformanceRows.append(element('li','Line '+hint.line+', column '+hint.column+': '+performanceHints[hint.code]));
+    const original=performanceHints[hint.code];
+    if(!original)continue;
+    const label=callbackLabels[hint.trigger];
+    const nested=label&&original.startsWith('This loop or interval')?
+      original.replace('This loop or interval','This callback'):original;
+    draftPerformanceRows.append(element('li','Line '+hint.line+', column '+hint.column+': '+(label?label+'. ':'')+nested));
   }
 }
 editorText.addEventListener('input',clearDraftSyntax);
