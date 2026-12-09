@@ -80,6 +80,36 @@ class TestBackupDryRun(unittest.TestCase):
                 self.assertEqual(record["sha256"], hashlib.sha256(code(ns)).hexdigest())
             self.assertNotIn("fixture-secret", json.dumps(backup))
 
+    def test_full_count_cli_conversion_is_exact_and_keeps_original_read_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "scriptcat.zip"
+            scripts = [code(f"namespace-{i:03}") for i in range(120)]
+            with zipfile.ZipFile(source, "w", zipfile.ZIP_DEFLATED) as archive:
+                archive.writestr("scriptcat-config.json", b"never parsed")
+                for index, script in enumerate(scripts):
+                    label = f"Script {index:03}"
+                    archive.writestr(label + ".user.js", script)
+                    archive.writestr(label + ".storage.json", b"fixture-secret")
+                    archive.writestr(label + ".options.json", b"never parsed")
+            before = source.read_bytes()
+            dest = root / "reviewed.json"
+            base = [sys.executable, "-B", str(Path(__file__).resolve().parents[1]
+                    / "tools/workshop_vm_backup.py"), str(source), "--manager", "scriptcat",
+                    "--inactive-backup", str(dest), "--expected-count"]
+            failure = subprocess.run(base + ["119"], capture_output=True, text=True, timeout=20)
+            self.assertEqual(failure.returncode, 2)
+            self.assertIn("Expected 119 scripts, found 120", failure.stderr)
+            self.assertFalse(dest.exists())
+            subprocess.run(base + ["120"], check=True, capture_output=True, timeout=20)
+            backup = json.loads(dest.read_bytes())
+            self.assertEqual(backup["version"], 2)
+            self.assertEqual([b64decode(row["base64"], validate=True) for row in backup["files"]], scripts)
+            self.assertEqual([row["sha256"] for row in backup["files"]],
+                             [hashlib.sha256(script).hexdigest() for script in scripts])
+            self.assertEqual(source.read_bytes(), before)
+            self.assertNotIn(b"fixture-secret", dest.read_bytes())
+
     def test_scriptcat_migrates_two_originals_without_reading_private_companions(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scriptcat.zip"
@@ -229,7 +259,7 @@ class TestBackupDryRun(unittest.TestCase):
             ({"version": "1", "scripts": [good, {"source": "YR=="}]}, "noncanonical"),
             ({"version": "1", "scripts": [good, {"source": "XYZ!"}]}, "Invalid Tampermonkey source Base64"),
             ({"version": "1", "scripts": [good, {"source": "/w=="}]}, "utf-8"),
-            ({"version": "1", "scripts": [good] * 13}, "between 1 and 12"),
+            ({"version": "1", "scripts": [good] * 121}, "between 1 and 120"),
         ]
         with tempfile.TemporaryDirectory() as tmp:
             target = Path(tmp) / "input.json"

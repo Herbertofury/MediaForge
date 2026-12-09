@@ -17,8 +17,9 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent
 ARCHIVE_LIMIT = 4 * 1024 * 1024
 ENTRY_LIMIT = 256 * 1024
-MAX_ENTRIES = 48
-WORKSHOP_MAX_COPIES = 12
+MAX_ENTRIES = 512
+WORKSHOP_MAX_COPIES = 120
+VERSION_ONE_MAX_COPIES = 12
 TOTAL_LIMIT = 6 * 1024 * 1024
 VM_ESCAPE = re.compile(r'[-/:*?"<>|%\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')
 
@@ -129,6 +130,8 @@ def inspect_backup(path):
         scripts = dict_field(package, "scripts")
         values = dict_field(package, "values", {})
         filenames = [n for n in index if n.endswith(".user.js")]
+        if len(filenames) > WORKSHOP_MAX_COPIES:
+            raise ValueError(f"Expected at most {WORKSHOP_MAX_COPIES} originals")
         if not filenames or {n[:-8] for n in filenames} != set(scripts):
             raise ValueError("Script files do not match manifest records exactly")
         other_entries = len(index) - len(filenames) - 1
@@ -187,7 +190,7 @@ def scriptcat_originals(path):
             raise ValueError("Choose an unambiguous ScriptCat local backup with its config marker")
         source_names = sorted(name for name in index if name.endswith(".user.js"))
         if not 1 <= len(source_names) <= WORKSHOP_MAX_COPIES:
-            raise ValueError("Choose a ScriptCat backup with between 1 and 12 scripts")
+            raise ValueError(f"Choose a ScriptCat backup with between 1 and {WORKSHOP_MAX_COPIES} scripts")
         for name in source_names:
             prefix = name[:-8]
             if not prefix or prefix + ".options.json" not in index or prefix + ".storage.json" not in index:
@@ -211,7 +214,7 @@ def greasemonkey_originals(path):
             if filename:
                 members[filename] = item
         if not 1 <= len(groups) <= WORKSHOP_MAX_COPIES:
-            raise ValueError("Choose a Greasemonkey backup with between 1 and 12 scripts")
+            raise ValueError(f"Choose a Greasemonkey backup with between 1 and {WORKSHOP_MAX_COPIES} scripts")
         originals = []
         fallback_names = []
         folder_ids = set()
@@ -274,7 +277,7 @@ def tampermonkey_json_originals(path):
         raise ValueError("Expected Tampermonkey File export version 1 (JSON, not ZIP)")
     scripts = data.get("scripts")
     if not isinstance(scripts, list) or not 1 <= len(scripts) <= WORKSHOP_MAX_COPIES:
-        raise ValueError("Choose a Tampermonkey File export with between 1 and 12 scripts")
+        raise ValueError(f"Choose a Tampermonkey File export with between 1 and {WORKSHOP_MAX_COPIES} scripts")
     originals = []
     # Offline data only: nested dependency sources, settings, grants and
     # activation state are never promoted into the output.
@@ -309,10 +312,11 @@ def inactive_backup(path, manager="violentmonkey"):
     else:
         raise ValueError("Unknown manager backup format")
     if len(code) > WORKSHOP_MAX_COPIES:
-        raise ValueError("The Workshop can hold up to 12 scripts; no partial backup was converted")
+        raise ValueError(f"The Workshop can hold up to {WORKSHOP_MAX_COPIES} scripts; no partial backup was converted")
     copies = [{"sha256": sha256(source).hexdigest(),
                "base64": b64encode(source).decode("ascii")} for source in code]
-    return {"format": "mediaforge-inactive-library", "version": 1, "files": copies}
+    version = 2 if len(copies) > VERSION_ONE_MAX_COPIES else 1
+    return {"format": "mediaforge-inactive-library", "version": version, "files": copies}
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -321,7 +325,7 @@ def main():
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
     parser.add_argument("--expected-count", type=int, choices=range(1, WORKSHOP_MAX_COPIES + 1),
-                        metavar="1..12", help="require this many exported scripts before creating any output")
+                        metavar=f"1..{WORKSHOP_MAX_COPIES}", help="require this many exported scripts before creating any output")
     args = parser.parse_args()
     if args.expected_count is not None and args.inactive_backup is None:
         parser.error("--expected-count requires --inactive-backup")
