@@ -64,6 +64,14 @@ blob identities. New files are unreviewed; excluded files remain excluded.
 A finding is not a version approval, license decision, permission review, or
 automatic update. The default comparison makes no request for any script body.
 
+Use `--channel stable` or `--channel prerelease` instead of selecting
+development HEAD to inspect the first 20 entries of the
+[official GitHub release listing](https://docs.github.com/en/rest/releases/releases#list-releases).
+The newest published match in that window must resolve through its exact
+tag to a commit before comparing trees. An empty window is reported as such
+and never falls back to development HEAD. This does not classify tags with
+no associated release, or any publication on another service.
+
 For an explicitly chosen modified core or companion path, add
 `--review-header PATH`. This reads exactly two bounded pinned source files
 in memory, verifies each Git blob and reports changed, added, removed or

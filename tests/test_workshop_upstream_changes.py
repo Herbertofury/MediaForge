@@ -6,7 +6,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from workshop_upstream_audit import EXCLUDED, HOOTHIN, LEDGER, MAX_SOURCE, NoRedirect, receipt
-from workshop_upstream_changes import compare, official_tree, parsed_header, review_header_changes
+from workshop_upstream_changes import compare, official_tree, parsed_header, published_channel, review_header_changes
 
 
 class WorkshopUpstreamChangeTests(unittest.TestCase):
@@ -109,6 +109,51 @@ class WorkshopUpstreamChangeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "header"):
                 parsed_header(data)
         self.assertIsNone(NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://example.invalid"))
+
+    def test_published_channel_resolves_exact_tag_not_target_branch_and_skips_drafts(self):
+        root=f"https://api.github.com/repos/{HOOTHIN}"
+        tag_sha='a'*40
+        commit='b'*40
+        prior='c'*40
+        doc=lambda tag,when,preview=False,draft=False:dict(tag_name=tag,published_at=when,
+              prerelease=preview,draft=draft,target_commitish='not-the-tag')
+        rows=[doc('v2-pre', '2026-09-03T00:00:00Z',True),
+              doc('v3-private', '2026-10-09T00:00:00Z',False,True),
+              doc('v1', '2026-08-02T00:00:00Z'),
+              doc('v2', '2026-09-04T00:00:00Z')]
+        data = {
+            root+'/releases?per_page=20':rows,
+            root+'/git/ref/tags/v2':dict(ref='refs/tags/v2',object=dict(type='tag',sha=tag_sha)),
+            root+'/git/tags/'+tag_sha:dict(sha=tag_sha,object=dict(type='commit',sha=commit)),
+            root+'/git/ref/tags/v2-pre':dict(ref='refs/tags/v2-pre',object=dict(type='commit',sha=prior)),
+        }
+        visited=[]
+        def read(url,_limit):
+            visited.append(url)
+            return json.dumps(data[url])
+        stable=published_channel(HOOTHIN,'stable',read)
+        self.assertEqual((stable['release_tag'],stable['candidate_revision'],stable['checked']),('v2',commit,4))
+        preview=published_channel(HOOTHIN,'prerelease',read)
+        self.assertEqual((preview['release_tag'],preview['candidate_revision']),('v2-pre',prior))
+        self.assertEqual(visited,[root+'/releases?per_page=20',root+'/git/ref/tags/v2',root+'/git/tags/'+tag_sha,
+                                  root+'/releases?per_page=20',root+'/git/ref/tags/v2-pre'])
+
+    def test_empty_or_ambiguous_publish_window_never_falls_back_to_development(self):
+        visited=[]
+        def call(payload):
+            def read(url,_limit):
+                visited.append(url)
+                self.assertTrue(url.endswith('/releases?per_page=20'))
+                return json.dumps(payload)
+            return read
+        self.assertEqual(published_channel(HOOTHIN,'stable',call([])),
+                         {'channel':'stable','checked':0,'window_limit':20,'status':'none-in-window'})
+        safe=dict(tag_name='v1',published_at='2026-09-03T00:00:00Z',prerelease=False,draft=False)
+        with self.assertRaisesRegex(ValueError,'most recent'):
+            published_channel(HOOTHIN,'stable',call([safe,{**safe,'tag_name':'v2'}]))
+        with self.assertRaisesRegex(ValueError,'Unusable public release identity'):
+            published_channel(HOOTHIN,'stable',call([{**safe,'tag_name':'../main'}]))
+        self.assertEqual(len(visited),3)
 
 
 if __name__ == "__main__":
