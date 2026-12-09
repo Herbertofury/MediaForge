@@ -198,6 +198,22 @@ async function main() {
     assert.equal(await backupRestore.isEnabled(),false);
     assert.equal(await libraryRows.count(),1);
     const combined={...backup,files:[backup.files[0],second]};
+    const expectedCount=page.getByLabel('Expected originals (optional)',{exact:true});
+    const countStatus=page.locator('#backup-count-status');
+    await expectedCount.fill('2');
+    await uploadBackup(backup);
+    await countStatus.getByText('Expected 2 originals, but this backup contains 1. Nothing was restored.',{exact:true}).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false);
+    await page.locator('#backup-form').evaluate(form=>form.requestSubmit());
+    assert.equal(await libraryRows.count(),1);
+    await expectedCount.fill('1.5');
+    await countStatus.getByText('Enter a whole number from 1 to 12, or leave this blank.',{exact:true}).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false);
+    await expectedCount.fill('1');
+    assert.equal(await backupRestore.isEnabled(),true,'corrected count unlocks same reviewed file');
+    await expectedCount.fill('2');
+    assert.equal(await backupRestore.isEnabled(),false);
+    console.log('Workshop backup count: a wrong or invalid total blocks restoration; correcting the total reuses the verified preview.');
     await page.evaluate(()=>{
       const NativeWorker=window.Worker;
       window.backupTermination=0;

@@ -233,6 +233,11 @@
         <form class="rules-form" id="backup-form">
           <label for="backup-file">Choose a Workshop backup</label>
           <input id="backup-file" type="file" accept=".json,application/json">
+          <label for="backup-expected-count">Expected originals (optional)</label>
+          <input id="backup-expected-count" type="text" inputmode="numeric" autocomplete="off"
+                 aria-describedby="backup-count-hint backup-count-status">
+          <p id="backup-count-hint" class="hint">Enter the number of scripts you expected to export. This checks the total, not identities.</p>
+          <p id="backup-count-status" class="hint" role="status"></p>
           <button type="button" class="button button-quiet" id="backup-cancel" hidden>Cancel backup review</button>
           <button type="submit" class="button button-primary" id="backup-restore" disabled>Restore inactive copies</button>
         </form>

@@ -827,10 +827,26 @@ const backupInput=document.getElementById('backup-file');
 const backupRestore=document.getElementById('backup-restore');
 const backupStatus=document.getElementById('backup-status');
 const backupCancel=document.getElementById('backup-cancel');
+const backupExpectedCount=document.getElementById('backup-expected-count');
+const backupCountStatus=document.getElementById('backup-count-status');
 // One deadline per explicitly started review/export, with no idle polling.
 const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
+function syncBackupCount(){
+  const raw=backupExpectedCount.value.trim();
+  const valid=raw===''||/^(?:[1-9]|1[0-2])$/u.test(raw);
+  backupExpectedCount.setAttribute('aria-invalid',String(!valid));
+  const found=backupPreview?.length;
+  const wrong=valid&&raw!==''&&found!==undefined&&Number(raw)!==found;
+  const message=!valid?'Enter a whole number from 1 to 12, or leave this blank.':
+    wrong?'Expected '+raw+' originals, but this backup contains '+found+'. Nothing was restored.':'';
+  if(backupCountStatus.textContent!==message)backupCountStatus.textContent=message;
+  const ready=Boolean(found)&&valid&&!wrong&&!backupJob&&!backupInput.disabled;
+  backupRestore.disabled=!ready;
+  return ready;
+}
+backupExpectedCount.addEventListener('input',syncBackupCount);
 function detachBackupJob(job) {
   if(backupJob!==job)return false;
   backupJob=null;
@@ -838,7 +854,7 @@ function detachBackupJob(job) {
   job.worker.terminate();
   backupCancel.hidden=true;
   backupDownload.disabled=backupInput.disabled=false;
-  backupRestore.disabled=!backupPreview?.length;
+  syncBackupCount();
   return true;
 }
 function cancelBackupJob(clearFile=false) {
@@ -891,7 +907,7 @@ backupDownload.addEventListener('click',()=>{
         complete('refused',result.elapsedMs);
       } finally {
         backupDownload.disabled=backupInput.disabled=false;
-        backupRestore.disabled=!backupPreview?.length;
+        syncBackupCount();
       }
     }
     if(canceledFocus)backupDownload.focus();
@@ -907,7 +923,7 @@ window.addEventListener('pagehide',()=>cancelBackupJob());
 backupInput.addEventListener('change',()=>{
   cancelBackupJob();
   backupPreview=undefined;
-  backupRestore.disabled=true;
+  syncBackupCount();
   const file=backupInput.files[0];
   if(!file){sayBackup('');return;}
   const complete=measured('backup');
@@ -927,7 +943,7 @@ backupInput.addEventListener('change',()=>{
     }
     const copies=result.copies;
     backupPreview=copies;
-    backupRestore.disabled=!copies.length;
+    syncBackupCount();
     sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
     if(copies.length){
       const names=element('ul','');
@@ -935,30 +951,30 @@ backupInput.addEventListener('change',()=>{
       backupStatus.append(names);
     }
     complete('complete',result.elapsedMs);
-    if(canceledFocus)(copies.length ? backupRestore : backupInput).focus();
+    if(canceledFocus)(backupRestore.disabled ? (copies.length?backupExpectedCount:backupInput) : backupRestore).focus();
   });
 });
 document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
-  if(!backupPreview?.length || backupRestore.disabled) return;
+  if(!syncBackupCount()) return;
   const copies=backupPreview;
   backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
   try {
     const result=await restoreInactiveBackup(copies);
     if(result.full){
       sayBackup('Not enough room for every copy. Remove unused copies, then retry. Nothing was restored.');
-      backupRestore.disabled=false;
     } else {
       backupPreview=undefined;
       backupInput.value='';
+      backupExpectedCount.value='';
       await renderLocalCopies();
       sayBackup(result.added+' restored inactive; '+result.skipped+' already saved. No scripts were installed.');
     }
   } catch(error) {
     sayBackup(error.message);
-    backupRestore.disabled=false;
   } finally {
     backupDownload.disabled=backupInput.disabled=false;
+    syncBackupCount();
     backupStatus.focus();
   }
 });
