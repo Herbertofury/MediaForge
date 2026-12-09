@@ -181,8 +181,39 @@
     {
       "key": "interface",
       "acceptance": "Verify true-black default, responsive customization, keyboard workflows and accessibility.",
-      "status": "candidate",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "be208cef54ce5ead3b4fd13b020725d898a97389",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48274468271",
+          "scope": "Packaged Chromium verified OLED black default and compact mode at 320 CSS pixels, keeping all catalog entries and keyboard access after reload. Separate Windows Opera GX passed."
+        },
+        {
+          "commit": "1d4cca3e12d556ab31d24fedeb08122fe5711600",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48276191546",
+          "scope": "Packaged Chromium verified responsive list/gallery and compactness, explicit portable view preview/apply, shortcut state, retry after storage refusal, and browser-confirmed exact JSON. Separate Windows Opera GX passed. It did not activate scripts."
+        },
+        {
+          "commit": "3c6aaef36b05b3ce42e78987ae9c11c3499bdd02",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48277050652",
+          "scope": "Packaged Chromium retained usable controls at 200% text at 320 and 1120 CSS pixels and exposed system-colored focus for layout and catalog search. Windows Chromium and Opera GX passed the isolated fixture."
+        },
+        {
+          "commit": "15f43250957f2ed3b946f906eb102ba2743a2dd6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48277648711",
+          "scope": "Windows Firefox 162.0 temporary test XPI and same-ID upgrade both verified reflow at the tested widths with enlarged text; hosted run verified the Chromium package and did not run Firefox. No signed Firefox build claim."
+        },
+        {
+          "commit": "f7d76ba5731d3d916d6c8996b57144158e3a30c2",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48279511495",
+          "scope": "Packaged Chromium and separate Windows Opera GX verified browser-local accent customization, refusal of an unreadable color, recovery from a storage error, persistence, and reset while retaining the black background."
+        },
+        {
+          "commit": "f9ce72eb1edab7aa9224e040c2a05f592e6e0af2",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48281264877",
+          "scope": "Packaged Chromium checked art-label contrast. Separate Windows Chromium pixel checks measured at least 9.50:1 in both art label text rectangles, and 9.80:1 in the trust note, at 320 and 1120 pixels. Scoped axe checks in both sampled palettes had no automatic violations. This is not general WCAG or screen-reader conformance."
+        }
+      ]
     },
     {
       "key": "studio",
