@@ -47,7 +47,8 @@ class Readback(BaseHTTPRequestHandler):
         self.send_response(204)
         self.end_headers()
 with HTTPServer(('127.0.0.1',0),Readback) as receiver:
-    Thread(target=receiver.serve_forever,daemon=True).start()
+    receiver_thread=Thread(target=receiver.serve_forever,daemon=True)
+    receiver_thread.start()
     address='http://127.0.0.1:'+str(receiver.server_port)+'/report'
     helper=runpy.run_path(str(Path(__file__).with_name('workshop_firefox_smoke.py')))
     base_xpi=a.out/'base.xpi'
@@ -107,7 +108,7 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
                 if any(r.get('stage')=='failed' for r in receipts):
                     raise AssertionError(receipts)
                 if sources and {r['info'] for r in receipts if r.get('stage')=='archive-verified'}==set(sources):
-                    print(f"Firefox {launch['capabilities']['browserVersion']}: real {', '.join(sources)} archives restored exact originals; mismatched counts made no writes.",flush=True)
+                    print(f"Firefox {launch['capabilities']['browserVersion']}: real {', '.join(sources)} archives restored exact originals; read-only audit found the missing source, explicit recovery preserved all metadata, and mismatched counts made no writes.",flush=True)
                     break
                 if a.source_zip and any(r.get('stage')=='source-zip-saved' for r in receipts):
                     archives=list(downloads.glob('*.zip'))
@@ -130,3 +131,5 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
                 try: raw(base,'DELETE',session)
                 except Exception: pass
             if driver.poll() is None: driver.terminate()
+            receiver.shutdown()
+            receiver_thread.join(timeout=3)
