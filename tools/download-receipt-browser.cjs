@@ -3,14 +3,15 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
 const {chromium}=require('playwright');
 
 (async()=>{
- const temp=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-download-receipt-'));
+ const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
+ const temp=await fs.mkdtemp(path.join(parent,'mfgx-download-receipt-'));
  const extension=process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname,'..');
  const exact=Buffer.from('verified media fixture bytes');
- let context,server,held=null,denied=0,missing=0,renewed=0;
+ let context,server,held=null,denied=0,missing=0,renewed=0,retryAvailable=false;
  try{
   server=http.createServer((req,res)=>{
    if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
-    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-html.mp4"></video></main>');
+    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-stale.mp4"></video><video preload="none" src="/single-html.mp4"></video></main>');
    if(req.url==='/aged-media'||req.url==='/renewed-media'){
     const src=req.url==='/aged-media'?'<video preload="none" src="/gone-old.mp4"></video><video preload="none" src="/access-refused.mp4"></video>':'<video preload="none" src="/renewed-original.mp4"></video>';
     return res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Expiring media fixture</title><main>'+src+'</main>');
@@ -19,7 +20,9 @@ const {chromium}=require('playwright');
    if(req.url==='/access-refused.mp4'){denied++;return res.writeHead(403,{'Content-Type':'text/plain'}).end('no access');}
    if(req.url==='/renewed-original.mp4'){renewed++;return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);}
    if(req.url==='/single-html.mp4')return res.writeHead(200,{'Content-Type':'text/html; charset=UTF-8'}).end('<title>Media unavailable</title>');
-   if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'){
+   if(req.url==='/single-fail.mp4'&&retryAvailable)
+    return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);
+   if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'||req.url==='/single-stale.mp4'){
     held=res;
     res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':2048}).write('incomplete transfer');
     return;
@@ -89,6 +92,25 @@ const {chromium}=require('playwright');
   assert.ok(failed?.id);
   await panel.evaluate(id=>chrome.downloads.cancel(id),failed.id);
   await panel.getByText(/single-fail\.mp4: Download canceled.*retry/).waitFor({timeout:12000});
+  const retry=panel.getByRole('button',{name:'Retry download',exact:true});
+  await retry.waitFor({timeout:12000});
+  const idsFor=url=>panel.evaluate(async url=>(await chrome.downloads.search({url})).map(item=>item.id),url);
+  const failedUrl=source+'/single-fail.mp4';
+  assert.deepEqual(await idsFor(failedUrl),[failed.id]);
+  await retry.evaluate(node=>node.click());
+  assert.deepEqual(await idsFor(failedUrl),[failed.id],'no retry from a synthetic click');
+  assert.equal(await retry.isVisible(),true);
+  retryAvailable=true;
+  await retry.focus();
+  await panel.keyboard.press('Enter');
+  await panel.getByText(/single-fail\.mp4: Saved\./).waitFor({timeout:12000});
+  const retried=await panel.evaluate(async url=>(await chrome.downloads.search({url,state:'complete'})),failedUrl);
+  assert.equal(retried.length,1);
+  assert.notEqual(retried[0].id,failed.id);
+  assert.deepEqual(await fs.readFile(retried[0].filename),exact);
+  await retry.waitFor({state:'hidden'});
+  console.log('Direct download retry: one explicit keyboard retry of the canceled original saved its exact bytes.');
+
   await button('single-html.mp4').click({timeout:12000});
   await panel.waitForFunction(()=>!/Requesting download|Download started/.test(document.querySelector('#singleDownloadStatus').textContent),null,{timeout:12000});
   assert.match(await single.innerText(),/server returned a web page instead of media/i);
@@ -102,6 +124,18 @@ const {chromium}=require('playwright');
   const [completed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-ok.mp4');
   assert.equal(completed.state,'complete');
   assert.deepEqual(await fs.readFile(completed.filename),exact);
+  await button('single-stale.mp4').click({timeout:12000});
+  await panel.getByText(/single-stale\.mp4: Download started/).waitFor({timeout:12000});
+  const staleUrl=source+'/single-stale.mp4';
+  const [stale]=await idsFor(staleUrl);
+  await panel.evaluate(id=>chrome.downloads.cancel(id),stale);
+  await retry.waitFor({timeout:12000});
+  await sourceTab.reload();
+  await sourceTab.bringToFront();
+  await panel.getByText('Single download fixture',{exact:true}).waitFor({timeout:12000});
+  await retry.waitFor({state:'hidden',timeout:12000});
+  assert.deepEqual(await idsFor(staleUrl),[stale]);
+  console.log('Direct download retry isolation: reloading the same URL revokes the old retry without another save.');
   await panel.getByRole('button',{name:'Dismiss file status'}).click();
   await single.waitFor({state:'hidden'});
   await sourceTab.goto(source+'/aged-media');
@@ -112,11 +146,13 @@ const {chromium}=require('playwright');
   const [refused]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/access-refused.mp4');
   assert.equal(refused?.state,'interrupted');
   assert.equal(refused.error,'SERVER_FORBIDDEN');
+  await retry.waitFor({state:'hidden'});
   await button('gone-old.mp4').click({timeout:12000});
   await panel.getByText(/gone-old\.mp4: The site could not deliver this file/).waitFor({timeout:12000});
   const [gone]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/gone-old.mp4');
   assert.equal(gone?.state,'interrupted');
   assert.equal(gone.error,'SERVER_BAD_CONTENT');
+  await retry.waitFor({state:'hidden'});
   assert.ok(denied>=1&&missing>=1);
   assert.equal(renewed,0);
   const interruptedIds=await panel.evaluate(async()=> (await chrome.downloads.search({})).map(item=>item.id).sort());
@@ -155,6 +191,7 @@ const {chromium}=require('playwright');
    server.closeAllConnections();
    await new Promise(r=>server.close(r));
   }
+  assert.equal(path.dirname(await fs.realpath(temp)),parent,'only clean the owned receipt fixture');
   await fs.rm(temp,{recursive:true,force:true});
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -572,16 +572,45 @@ function verifyBrowserSave(id,{record,...options}={}){
 stopStream?.addEventListener('click',()=>activeStream?.abort());
 
 const singleReceipt=$('#singleDownloadReceipt'), singleStatus=$('#singleDownloadStatus');
-let latestSingleSave=null;
+const retrySingleDownload=$('#retrySingleDownload');
+let latestSingleSave=null,singleRetry=null;
+const directOriginalUrl=rec=>globalThis.MediaForgeX?.bestObservedRecord?.(rec)?.url||rec?.url;
+function offerSingleRetry(value){
+  singleRetry=value;
+  retrySingleDownload.hidden=!value;
+}
+function sameSingleRetry(plan){
+  const current=recordById.get(plan.id);
+  return latestSingleSave===plan.watch&&!plan.watch.signal.aborted&&plan.tab===activeTabId&&
+    plan.key===currentPageKey&&plan.page===pageState?.page?.url&&directOriginalUrl(current)===plan.originalUrl;
+}
 $('#dismissSingleDownload')?.addEventListener('click',()=>{
   latestSingleSave?.abort();
   latestSingleSave=null;
+  offerSingleRetry(null);
   singleReceipt.hidden=true;
 });
-async function downloadAndReport(rec,saveAs){
+retrySingleDownload.addEventListener('click',async event=>{
+  if(!event.isTrusted||!singleRetry)return;
+  const retry=singleRetry;
+  offerSingleRetry(null);
+  try {
+    const source=await chrome.tabs.get(retry.tab);
+    if(sameSingleRetry(retry)&&source?.active&&source.status==='complete'&&
+       source.url===retry.page&&(!source.pendingUrl||source.pendingUrl===retry.page)){
+      void downloadAndReport(recordById.get(retry.id),retry.saveAs);return;
+    }
+  }catch { /* The tab closed or browser access changed. */ }
+  if(latestSingleSave===retry.watch)
+    singleStatus.textContent='The source changed. Open the original page and select an available copy.';
+});
+async function downloadAndReport(rec,saveAs=Boolean(settings.saveAs)){
+  offerSingleRetry(null);
   latestSingleSave?.abort();
   const watch=new AbortController();
   latestSingleSave=watch;
+  const origin={watch,tab:activeTabId,page:pageState?.page?.url,key:currentPageKey,id:recordId(rec),
+    originalUrl:directOriginalUrl(rec),saveAs};
   const name=String(rec.filename||rec.title||'File').slice(0,120);
   const show=text=>{
     if(latestSingleSave!==watch)return;
@@ -602,7 +631,11 @@ async function downloadAndReport(rec,saveAs){
     await verifyBrowserSave(result.downloadId,{signal:watch.signal,record:rec});
     show('Saved.');
   }catch(error){
-    if(!watch.signal.aborted)show(String(error?.message||error).slice(0,240));
+    if(!watch.signal.aborted){
+      show(String(error?.message||error).slice(0,240));
+      if(error?.downloadReason==='USER_CANCELED'&&origin.page&&origin.key&&
+         /^https?:/iu.test(origin.originalUrl||'')&&sameSingleRetry(origin))offerSingleRetry(origin);
+    }
     return watch.signal.aborted?result||{ok:false}:{ok:false,error:String(error?.message||error)};
   }
   return result;
@@ -1091,6 +1124,7 @@ async function saveSettings() {
 for(const id of settingIds){const el=$(`#${id}`);el?.addEventListener(id==='folder'?'change':'input',()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(saveSettings,140);});}
 
 function invalidatePage(){
+  offerSingleRetry(null);
   loadGeneration++; probeGeneration++;
   pageState=null; currentPageKey=''; records=[]; recordById=new Map();
   clearPageSelection();
