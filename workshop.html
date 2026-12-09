@@ -268,6 +268,11 @@
         </select>
         <button class="button button-quiet" type="button" id="source-editor-syntax-check">Check JavaScript syntax</button>
         <p class="inspection-state" id="source-editor-syntax-status" role="status"></p>
+        <section id="source-performance" hidden aria-labelledby="source-performance-heading">
+          <h4 id="source-performance-heading">Potential performance hotspots</h4>
+          <p id="source-performance-note" class="quiet"></p>
+          <ul id="source-performance-warnings"></ul>
+        </section>
         <div class="inspect-actions">
           <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
           <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>
