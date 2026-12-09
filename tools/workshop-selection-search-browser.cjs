@@ -109,6 +109,8 @@ async function main() {
     const cancelSample=sampler.getByRole('button',{name:'Cancel page sample',exact:true});
     const sampleState=sampler.locator('#page-sample-status');
     const comparison=sampler.getByRole('region',{name:'Previous and current sample'});
+    const pinBaseline=sampler.getByRole('button',{name:'Keep a baseline',exact:true});
+    assert.equal(await pinBaseline.isVisible(),false);
     // Establish that a wrong extension page is explicitly refused.
     const unauthorized=await panel.evaluate(async url=>{
       const [tab]=await chrome.tabs.query({url});
@@ -241,6 +243,10 @@ async function main() {
     console.log('Workshop rendering frames: a real slow render was counted without script details and exported as numbers only.');
     console.log('Workshop layout sample: a real unexpected layout shift appeared in the local comparison and numeric export, not claimed as CLS.');
     console.log('Workshop sample export: checked actual browser save, explicit refusal and retry, exact comparable measures, and no page identity or added requests.');
+    await pinBaseline.focus();
+    await workshop.keyboard.press('Space');
+    assert.equal(await pinBaseline.getAttribute('aria-pressed'),'true');
+    assert.equal(await comparison.isVisible(),false,'pinning clears the comparison to an earlier sample');
     await sample.click();
     await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
     assert.equal(await comparison.isVisible(),false,'a new attempt must not display obsolete comparisons');
@@ -275,6 +281,9 @@ async function main() {
     await source.getByRole('button',{name:'Interaction finished',exact:true}).waitFor();
     await sampleState.getByText(/Slowest observed input event: [1-9]\d{2,} ms/).waitFor({timeout:6500});
     const sampleResult=await sampleState.textContent();
+    await comparison.getByText(/^Completed HTTP loads: 2 . 0$/).waitFor({timeout:1000});
+    assert.equal(await pinBaseline.getAttribute('aria-pressed'),'true','a capped sample and a canceled sample did not replace the baseline');
+    console.log('Workshop baseline: real keyboard pinned two observed loads across later capped and canceled samples.');
     assert.equal(sampleResult.includes('Slow fixture interaction'),false);
     assert.equal(await sampler.locator('#page-sample-target').textContent(),'Source: '+new URL(origin).host);
     const originalSource=source.url();
@@ -284,6 +293,8 @@ async function main() {
     await sample.click();
     await sampleState.getByText(changed,{exact:true}).waitFor({timeout:1000});
     assert.equal(await comparison.isVisible(),false,'a new route cannot retain the comparison baseline');
+    assert.equal(await pinBaseline.isVisible(),false,'a new route discards the pinned baseline');
+    assert.equal(await sampler.locator('#pin-page-sample').getAttribute('aria-pressed'),'false');
     assert.doesNotMatch(await sampler.textContent(),/changed-sample-route|private=local/);
     const replacement=await context.newPage();
     await replacement.goto(workshop.url());
