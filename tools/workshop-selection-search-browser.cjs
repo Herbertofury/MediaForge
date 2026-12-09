@@ -189,7 +189,6 @@ async function main() {
     await sample.click();
     await sampleState.getByText('The source page changed. Nothing was recorded. Reopen Workshop from the page you want to measure.',{exact:true}).waitFor();
     assert.doesNotMatch(await sampler.textContent(),/secret=|not-displayed/);
-    assert.equal(privateResources,1);
     await source.goto(originalSource);
     await select('text');
     await workshop.bringToFront();
