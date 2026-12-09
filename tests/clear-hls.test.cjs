@@ -168,6 +168,24 @@ test('origin-private storage failure never refetches or downgrades the source',a
  assert.deepEqual(hits,[]);
 });
 
+test('explicit memory retry never touches denied storage and preserves the same original bytes',async()=>{
+  const {request,hits}=fixture();
+  let storageChecks=0,lockChecks=0,saves=0;
+  const browser={
+    locks:{request:async(_name,_options,fn)=>{lockChecks++;return fn({});}},
+    storage:{getDirectory:async()=>{storageChecks++;throw new DOMException('Storage refused','SecurityError');}},
+  };
+  const consume=async result=>{
+    saves++;
+    assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
+    return result.segments;
+  };
+  await assert.rejects(hls.withSave(main,root+'/watch',{request},consume,browser),{code:'STREAM_STORAGE_UNAVAILABLE'});
+  assert.deepEqual(hits,[]);assert.equal(saves,0);
+  assert.equal(await hls.withSave(main,root+'/watch',{request,memoryOnly:true},consume,browser),1);
+  assert.equal(storageChecks,1);assert.equal(lockChecks,1);assert.equal(saves,1);
+  assert.deepEqual(hits,['/best.m3u8','/init.mp4','/segment.m4s']);
+});
 function multistream(groups) {
   return ['#EXTM3U','#EXT-X-VERSION:7',...groups,
     '#EXT-X-STREAM-INF:BANDWIDTH=7000000,RESOLUTION=480x270,FRAME-RATE=30,CODECS="avc1.42001e,mp4a.40.2"',

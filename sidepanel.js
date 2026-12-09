@@ -533,7 +533,21 @@ async function downloadOne(rec, saveAs=Boolean(settings.saveAs)) {
 }
 
 const streamReceipt=$('#streamReceipt'), streamStatus=$('#streamStatus'), stopStream=$('#stopStream');
-let activeStream=null;
+const retryStreamMemory=$('#retryStreamMemory');
+let activeStream=null,memoryStreamRetry=null;
+function offerMemoryStreamRetry(value){
+  memoryStreamRetry=value;
+  retryStreamMemory.hidden=!value;
+}
+retryStreamMemory.addEventListener('click',event=>{
+  if(!event.isTrusted||!memoryStreamRetry||activeStream)return;
+  const {record,page,tabId,requestSaveAs}=memoryStreamRetry;
+  offerMemoryStreamRetry(null);
+  if(activeTabId!==tabId||pageState?.page?.url!==page){
+    streamMessage('The source tab changed. Open it and start the save again.',false);return;
+  }
+  void saveStream(record,requestSaveAs,true);
+});
 
 function canSaveStream(rec,page=pageState?.page?.url){
   if(!['HLS','DASH'].includes(rec.adaptiveKind) || !page || !globalThis.MediaForgeClearHls) return false;
@@ -623,12 +637,13 @@ async function downloadAndReport(rec,saveAs){
   return result;
 }
 
-async function saveStream(rec,requestSaveAs=false){
+async function saveStream(rec,requestSaveAs=false,memoryOnly=false){
   const page=pageState?.page?.url;
   const tabId=activeTabId;
   const saveAs=requestSaveAs||Boolean(settings.saveAs);
   const folder=settings.folder;
   if(activeStream)return {ok:false,error:'Another stream is already being saved.'};
+  offerMemoryStreamRetry(null);
   if(!canSaveStream(rec,page))return {ok:false,error:'Open the page that owns this playlist.'};
   const controller=new AbortController();
   activeStream=controller;
@@ -640,10 +655,10 @@ async function saveStream(rec,requestSaveAs=false){
   try{
     if(!await samePage())throw new Error('The source tab changed. Open it and try again.');
     const format=rec.adaptiveKind;
-    streamMessage('Checking the clear '+format+' playlist.',true);
+    streamMessage('Checking the clear '+format+' playlist'+(memoryOnly?' for an in-memory save.':'.'),true);
     return await globalThis.MediaForgeClearHls.withSave(rec.url,page,{
       signal:controller.signal,
-      format,
+      format,memoryOnly,
       planDash:format==='DASH'?async manifest=>{
         const planner=await import(chrome.runtime.getURL('vendor/dash-plan/mediaforge_dash_browser_plan.mjs'));
         await planner.default();
@@ -678,6 +693,9 @@ async function saveStream(rec,requestSaveAs=false){
       return {ok:true};
     });
   }catch(error){
+    if(!controller.signal.aborted&&!handedOff&&!memoryOnly&&error?.code==='STREAM_STORAGE_UNAVAILABLE'){
+      offerMemoryStreamRetry({record:rec,page,tabId,requestSaveAs});
+    }
     const message=controller.signal.aborted&&!handedOff?'Stream canceled. Nothing was saved.':
       (error instanceof TypeError&&!handedOff?'The stream could not be read. No alternate source was used.':String(error?.message||'Stream could not be saved.'));
     streamMessage(message,false);
