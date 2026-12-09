@@ -141,6 +141,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/greasy-fork-catalog.mjs', 'src/workshop/catalog-search-worker.mjs')
         if b'./codeberg-listing.mjs' in blob('src/workshop/greasy-fork-catalog.mjs'):
             runtime += ('src/workshop/codeberg-listing.mjs',)
+    if workshop and b'id="workshop-permissions-check"' in blob('workshop.html'):
+        runtime += ('src/workshop/permission-receipt.mjs',)
     if workshop and b'id="source-editor-companion-check"' in blob('workshop.html'):
         runtime += ('src/workshop/native-script-plan.mjs', 'src/workshop/native-compatibility-worker.mjs')
     if workshop and b'id="chapter-project-file"' in blob('workshop.html'):

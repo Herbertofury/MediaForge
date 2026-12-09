@@ -2165,6 +2165,52 @@ sourceDiffForm.addEventListener('submit',event=>{
     : data));
 });
 
+import {summarizeWorkshopPermissions} from './src/workshop/permission-receipt.mjs';
+const permissionCheck=document.getElementById('workshop-permissions-check');
+const permissionStatus=document.getElementById('workshop-permissions-status');
+const permissionRows=document.getElementById('workshop-permissions-rows');
+const permissionPanel=document.getElementById('workshop-permissions');
+let permissionGeneration=0;
+function clearPermissionReceipt(){
+  ++permissionGeneration;permissionStatus.textContent='';permissionRows.replaceChildren();permissionCheck.disabled=false;
+}
+permissionPanel.addEventListener('toggle',()=>{if(!permissionPanel.open)clearPermissionReceipt();});
+permissionCheck.addEventListener('click',async event=>{
+  if(!event.isTrusted)return;
+  clearPermissionReceipt();
+  const generation=permissionGeneration;
+  permissionCheck.disabled=true;
+  permissionStatus.textContent='Reading browser permissions for this extension.';
+  try{
+    const manifest=chrome.runtime.getManifest();
+    let receipt;
+    try {
+      if(typeof chrome.permissions?.getAll!=='function')throw Error();
+      receipt=summarizeWorkshopPermissions(manifest,await chrome.permissions.getAll());
+    }catch{receipt=summarizeWorkshopPermissions(manifest,null);}
+    if(generation!==permissionGeneration)return;
+    const show=items=>items.length?items.join(', '):'none listed';
+    permissionRows.append(element('li','Manifest permissions: '+show(receipt.required)),
+      element('li','Optional permissions: '+show(receipt.optional)));
+    if(!receipt.granted){
+      permissionStatus.textContent='Current browser grants are unavailable. Only manifest declarations are shown.';
+      return;
+    }
+    const coverage={
+      'none':'No host access patterns were returned.',
+      'all-supported':'Browser grant includes all supported URLs.',
+      'all-web':'Browser grant includes all HTTP and HTTPS sites.',
+      'limited-patterns':'Browser returned limited host access patterns.',
+    }[receipt.webCoverage];
+    permissionRows.append(element('li','Current browser permissions: '+show(receipt.granted)),
+      element('li',coverage+' Pattern count: '+receipt.originCount+'. Individual origins are not shown.'),
+      element('li',receipt.userscripts?'Native userscript permission is granted. This does not mean a script is installed or running.':
+        'No native userscript permission was reported for this extension.'));
+    permissionStatus.textContent='Current browser grant snapshot. Host access is not evidence of activity on a page.';
+  }catch{if(generation===permissionGeneration)permissionStatus.textContent='This extension permission receipt could not be read.';}
+  finally{if(generation===permissionGeneration)permissionCheck.disabled=false;}
+});
+
 const editorFile=document.getElementById('source-editor-file');
 const editorPanel=document.getElementById('source-editor-draft');
 const editorText=document.getElementById('source-editor-text');
