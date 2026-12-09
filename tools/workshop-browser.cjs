@@ -322,7 +322,50 @@ async function main() {
     });
     assert.deepEqual(readback,largeFiles.map(f=>f.sha256).sort());
     await page.getByRole('searchbox',{name:'Search the local catalog'}).clear();
+    const performancePanel=page.getByText('Workshop performance',{exact:true});
+    await performancePanel.click();
+    await page.locator('#operation-timing-rows').getByText(/in the backup worker/).first().waitFor();
+    await performancePanel.click();
     console.log('Workshop backup worker: keyboard cancellation, replacement, full 12-file exact restore, and live input while reviewing.');
+    if(process.env.MFGX_BACKUP_BENCH==='1'){
+      const result=await page.evaluate(async model=>{
+        const file=new File([JSON.stringify(model)],'maximum.json',{type:'application/json'});
+        const direct=(await import('/src/workshop/local-library.mjs')).previewInactiveBackup;
+        const workerRun=()=>new Promise((resolve,reject)=>{
+          const worker=new Worker('/src/workshop/backup-preview-worker.mjs',{type:'module'});
+          worker.addEventListener('error',event=>{worker.terminate();reject(Error(event.message));},{once:true});
+          worker.addEventListener('message',event=>{
+            worker.terminate();
+            if(event.data.ok)resolve(event.data.copies);
+            else reject(Error(event.data.message));
+          },{once:true});
+          worker.postMessage(file);
+        });
+        const measurements={main:[],worker:[]};
+        for(let i=0;i<8;i++) {
+          for(const kind of (i%2===0?['main','worker']:['worker','main'])) {
+            let delay=0, interval;
+            try {
+              let last=performance.now();
+              interval=setInterval(()=>{const now=performance.now();delay=Math.max(delay,now-last);last=now;},4);
+              const start=performance.now();
+              const copies=await (kind==='main'?direct(file):workerRun());
+              const elapsed=performance.now()-start;
+              if(copies.length!==model.files.length || copies.some(({entry,bytes},index)=>
+                 entry.id!==model.files[index].sha256 || bytes.byteLength!==256*1024))throw Error('Unequal results');
+              await new Promise(resolve=>setTimeout(resolve,12));
+              if(i)measurements[kind].push({elapsed,delay});
+            } finally {clearInterval(interval);}
+          }
+        }
+        const median=(values,key)=>values.map(row=>row[key]).sort((a,b)=>a-b)[3];
+        return Object.fromEntries(Object.entries(measurements).map(([key,values])=>[key,{
+          elapsed:median(values,'elapsed'),largestTimerGap:median(values,'delay')
+        }]));
+      },maximumBackup);
+      console.log('Workshop backup benchmark (7 interleaved runs, median milliseconds): '+JSON.stringify(result));
+    }
+
 
 
     await page.getByText('Compare script versions',{exact:true}).click();
