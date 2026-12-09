@@ -966,6 +966,7 @@ async function readChapter(article) {
         'too-long':'This selection is too large. Select a smaller passage.',
         'complex':'This page is too complex to read automatically. Select the passage you want instead.',
         'ambiguous':'More than one article is visible. Select the passage you want instead.',
+        'ambiguous-main':'More than one main reading area is visible. Select the passage you want instead.',
         'no-article':'No readable main article was found. Select the passage you want instead.',
       }[r?.reason] || 'The source tab is unavailable.';
       return;

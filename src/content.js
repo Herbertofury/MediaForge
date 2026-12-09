@@ -1643,7 +1643,7 @@
 // First-party article extraction, invoked only by the Workshop user action.
   // It never fetches a URL, interprets site rules, clones HTML or reads editors.
   function reviewedReadableArticle() {
-    const excluded='script,style,template,noscript,nav,aside,footer,form,input,textarea,select,button,[contenteditable],[role="textbox"],[hidden],[inert],[aria-hidden="true"]';
+    const excluded='script,style,template,noscript,nav,aside,footer,form,input,textarea,select,button,[contenteditable],[role~="textbox"],[role~="navigation"],[role~="complementary"],[role~="contentinfo"],[role~="form"],[hidden],[inert],[aria-hidden="true"]';
     const skipped=el=>{
       if(el.matches(excluded))return true;
       const css=getComputedStyle(el);
@@ -1653,20 +1653,31 @@
     const candidates=document.body && document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT,{
       acceptNode:el=>++examined<=4000 && el.matches(excluded) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
     });
-    const articles=[];
+    const mainLandmark='main,[role~="main"]';
+    let article=null, landmark=null, multipleLandmarks=false;
     for(let el=candidates?.nextNode();el;el=candidates.nextNode()){
       if(examined>4000)return {ok:false,reason:'complex'};
-      if(el.localName!=='article' || el.parentElement?.closest('article') || !el.getClientRects().length)continue;
+      const isArticle=el.localName==='article'&&!el.parentElement?.closest('article');
+      const isLandmark=el.matches(mainLandmark)&&!el.parentElement?.closest(mainLandmark);
+      if((!isArticle&&!isLandmark) || !el.getClientRects().length)continue;
       let blocked=false;
       for(let parent=el;parent&&parent!==document.documentElement;parent=parent.parentElement){
         if(skipped(parent)){blocked=true;break;}
       }
       if(blocked)continue;
-      articles.push(el);
-      if(articles.length>1)return {ok:false,reason:'ambiguous'};
+      if(isArticle){
+        if(article)return {ok:false,reason:'ambiguous'};
+        article=el;
+      }
+      if(isLandmark){
+        if(landmark)multipleLandmarks=true;else landmark=el;
+      }
     }
-    if(!articles.length)return {ok:false,reason:'no-article'};
-    const article=articles[0];
+    // A sole semantic article is still authoritative. Without one, many
+    // documentation sites label the reading area with a main landmark.
+    if(!article&&multipleLandmarks)return {ok:false,reason:'ambiguous-main'};
+    article??=landmark;
+    if(!article)return {ok:false,reason:'no-article'};
     const selector='h1,h2,h3,h4,h5,h6,p,blockquote,pre,li,dt,dd,figcaption';
     let visited=0,tooMany=false,used=0,block=null,pending='';
     const paragraphs=[];
