@@ -13,8 +13,8 @@ async function main() {
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
   const server = createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
     '<title>Selection fixture</title><link rel="icon" href="data:,"><p id="text">rÃ©sumÃ© <b>&amp;</b> private # tag</p>'+
-    '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+ 
-    '<pre id="chapter-two">Final page.\nHeading two.</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+ 
+    '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
+    '<pre id="chapter-two">Final page.\nHeading two.</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
     '<p id="long">'+ 'x'.repeat(600) +'</p><div id="editable" contenteditable>Do not move draft text</div>'+
     '<input id="password" type="password" value="fixture-password">'));
   let context;
@@ -110,6 +110,7 @@ async function main() {
     await select('chapter-long');
     await readChapter.click();
     await chapters.getByText('This selection is too large. Select a smaller passage.',{exact:true}).waitFor();
+    await source.goto(origin+'/next');
     await select('chapter-two');
     await readChapter.click();
     await text.waitFor();
@@ -124,6 +125,9 @@ async function main() {
     assert.equal(chaptersFile.suggestedFilename(),'mediaforge-chapters.txt');
     assert.equal(await fs.readFile(await chaptersFile.path(),'utf8'),
       '1. Second chapter\n\nFinal page.\nHeading two.\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
+    await chapters.getByRole('button',{name:'Remove chapter 2',exact:true}).click();
+    await chapters.getByText('Chapter removed from this draft.',{exact:true}).waitFor();
+    assert.equal(await chapters.locator('ol li').count(),1);
     assert.equal(attempted.length,1,'chapter work cannot contact a provider');
     console.log('Workshop selected chapters: reviewed text, exact ordered local download, no implicit requests, editors and other extension pages refused.');
     await source.close();
