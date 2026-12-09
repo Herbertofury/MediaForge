@@ -282,6 +282,28 @@ async function main() {
     await directRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
+    if(process.env.MFGX_TM_ACTUAL_JSON){
+      const expected=JSON.parse(await fs.readFile(process.env.MFGX_TM_EDITOR_ORIGINALS,'utf8')).map(x=>Buffer.from(x,'utf8'));
+      assert.equal(expected.length,2);
+      await expectedCount.fill('3');
+      await backupFile.setInputFiles(process.env.MFGX_TM_ACTUAL_JSON);
+      await page.getByText('Tampermonkey File export. Settings, values and permissions will not be restored.',{exact:true}).waitFor();
+      assert.equal(await backupRestore.isEnabled(),false);
+      assert.equal(await libraryRows.count(),1);
+      await expectedCount.fill('2');
+      await backupRestore.click();
+      await page.getByText('2 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+      for(const source of expected){
+        const row=libraryRows.filter({hasText:digest(source)});
+        const [saved]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
+        assert.deepEqual(await fs.readFile(await saved.path()),source);
+        await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await row.waitFor({state:'detached'});
+      }
+      assert.equal(await libraryRows.count(),1);
+      assert.equal(attempts.length,networkBeforeBackup);
+      console.log('Workshop direct vendor Tampermonkey JSON: wrong count refused; both originals matched the independently recorded editor bytes.');
+    }
     for(const [manager,archive,converted] of [
       ['ScriptCat',process.env.MFGX_SC_DIRECT_BACKUP,process.env.MFGX_SC_CONVERTED_BACKUP],
       ['Violentmonkey',process.env.MFGX_VM_DIRECT_BACKUP,process.env.MFGX_VM_CONVERTED_BACKUP]
