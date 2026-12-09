@@ -2294,6 +2294,36 @@ let emittedBackupFiles=0;
     assert.equal(await metaRow.getByText(/^Public name:/).count(),0,'checked metadata does not persist or refetch');
     assert.equal(ouRequests.length,liveOu?1:2);
     console.log('Workshop OpenUserJS metadata: '+(liveOu?'live pinned listing':'exact URL, rate-limited retry')+'; no source download, relabeling, or background request.');
+    const backupShelf=page.locator('#saved-catalog-backup');
+    await backupShelf.getByText('Back up or restore saved listings',{exact:true}).click();
+    await page.getByRole('searchbox',{name:'Filter saved listings',exact:true}).fill('OpenUserJS');
+    const [shelfBackup]=await Promise.all([
+      page.waitForEvent('download'),backupShelf.getByRole('button',{name:'Download saved-listings backup',exact:true}).click(),
+    ]);
+    await backupShelf.getByText('Saved-listings backup saved. All saved links are included.',{exact:true}).waitFor();
+    assert.equal(shelfBackup.suggestedFilename(),'mediaforge-saved-listings.json');
+    const savedBytes=JSON.parse(await fs.readFile(await shelfBackup.path(),'utf8'));
+    const exactShelf=await page.evaluate(()=>JSON.parse(localStorage.getItem('mediaforge.workshop.saved-listings.v1')));
+    assert.deepEqual(savedBytes,{format:'mediaforge-saved-listings',version:1,listings:exactShelf});
+    assert.equal(exactShelf.length,2,'export includes entries hidden by filters');
+    const restoreFile=backupShelf.getByLabel('Review a saved-listings backup',{exact:true});
+    const restoreButton=backupShelf.getByRole('button',{name:'Add reviewed listings',exact:true});
+    const loadShelf=listings=>restoreFile.setInputFiles({name:'saved.json',mimeType:'application/json',
+      buffer:Buffer.from(JSON.stringify({...savedBytes,listings}))});
+    await loadShelf([{...exactShelf[0],body:'not portable'}]);
+    await backupShelf.getByText(/invalid or repeated listing/).waitFor();
+    assert.equal(await restoreButton.isVisible(),false);
+    const imported={name:'Imported label',source:'github',url:'https://github.com/workshop/portable-list',manual:true};
+    await loadShelf([{...exactShelf[0],name:'Duplicate alternative'},imported]);
+    await backupShelf.getByText('2 listings ready to review. Nothing has been added or opened.',{exact:true}).waitFor();
+    assert.equal(await backupShelf.locator('#saved-catalog-review a').count(),0);
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('mediaforge.workshop.saved-listings.v1'))),exactShelf);
+    await restoreButton.press('Enter');
+    await backupShelf.getByText('1 added, 1 already saved. Existing names and order kept.',{exact:true}).waitFor();
+    assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('mediaforge.workshop.saved-listings.v1'))),[...exactShelf,imported]);
+    assert.deepEqual(attempts,[],'saved-listing backup and restore produce no provider requests');
+    assert.equal(ouRequests.length,liveOu?1:2);
+    console.log('Workshop saved-listings portability: verified all local links on disk, excluded extra fields, and exact non-overwriting merge after review.');
     await secondTab.close();
     console.log('Workshop saved listings: keyboard save, exact cross-provider links, reload and cross-tab removal without network.');
 

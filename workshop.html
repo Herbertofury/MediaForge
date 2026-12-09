@@ -149,6 +149,19 @@
               <input id="saved-catalog-search" type="search" maxlength="160" autocomplete="off" aria-controls="saved-catalog-rows" placeholder="Name or source">
             </div>
             <p id="saved-catalog-status" class="inspection-state" role="status"></p>
+            <details id="saved-catalog-backup" class="pane">
+              <summary>Back up or restore saved listings</summary>
+              <p class="hint">Local file with names, listing addresses and providers only. It may contain private labels. Scripts, site permissions and metadata checks are not included.</p>
+              <button type="button" class="button button-quiet" id="saved-catalog-export" disabled>Download saved-listings backup</button>
+              <label for="saved-catalog-import">Review a saved-listings backup</label>
+              <input id="saved-catalog-import" type="file" accept=".json,application/json">
+              <p id="saved-catalog-backup-status" class="inspection-state" role="status" tabindex="-1"></p>
+              <div class="inspect-actions">
+                <button type="button" class="button button-primary" id="saved-catalog-restore" hidden>Add reviewed listings</button>
+                <button type="button" class="button button-quiet" id="saved-catalog-discard" hidden>Discard saved-listings review</button>
+              </div>
+              <ul id="saved-catalog-review" class="local-library-rows"></ul>
+            </details>
             <ul id="saved-catalog-rows" class="local-library-rows"></ul>
           </details>
           <details id="catalog-follows" class="pane">

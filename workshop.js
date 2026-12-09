@@ -1830,7 +1830,7 @@ projectAdd.addEventListener('click',()=>{
   }catch(error){projectStatus.textContent=error.message;}
 });
 
-import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';
+import {SAVED_KEY,SAVED_BACKUP_BYTES,readSaved,setSaved,manualSavedListing,buildSavedBackup,previewSavedBackup,restoreSavedBackup} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
 const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',codeberg:'Codeberg',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat',all:'all five catalogs'});
@@ -1846,7 +1846,14 @@ const savedRows=document.getElementById('saved-catalog-rows');
 const savedSearch=document.getElementById('saved-catalog-search');
 const savedStatus=document.getElementById('saved-catalog-status');
 const savedActionStatus=document.getElementById('catalog-save-status');
+const savedBackupDownload=document.getElementById('saved-catalog-export');
+const savedBackupFile=document.getElementById('saved-catalog-import');
+const savedBackupStatus=document.getElementById('saved-catalog-backup-status');
+const savedBackupRestore=document.getElementById('saved-catalog-restore');
+const savedBackupDiscard=document.getElementById('saved-catalog-discard');
+const savedBackupRows=document.getElementById('saved-catalog-review');
 let savedCache=[],savedMetadataJob=null,savedReadFailed=false;
+let savedBackupPreview=null,savedBackupRevision=0,savedBackupWriting=false;
 const savedRowViews=new Map();
 const visibleSavedRows=()=>[...savedRows.children].filter(row=>!row.hidden);
 const savedFilterWords=()=>savedSearch.value.toLowerCase().trim().split(/\s+/u).filter(Boolean);
@@ -1913,6 +1920,7 @@ function requestSavedMetadata(row,button,status,rows){
 function refreshSaved(rows,readFailed=false){
   savedCache=rows;
   savedReadFailed=readFailed;
+  savedBackupDownload.disabled=savedBackupWriting||savedReadFailed||rows.length===0;
   const urls=new Set(rows.map(row=>row.url));
   for(const button of remoteRows.querySelectorAll('[data-save-url]')){
     const saved=urls.has(button.dataset.saveUrl);
@@ -1977,6 +1985,79 @@ function readSavedUI(){
   try {refreshSaved(readSaved(localStorage));}
   catch {refreshSaved([],true);}
 }
+function clearSavedBackupReview(){
+  savedBackupPreview=null;
+  savedBackupRevision++;
+  savedBackupRestore.hidden=savedBackupDiscard.hidden=true;
+  savedBackupRows.replaceChildren();
+}
+savedBackupDownload.addEventListener('click',async event=>{
+  if(!event.isTrusted||savedBackupWriting)return;
+  savedBackupWriting=true;
+  savedBackupDownload.disabled=true;
+  try{
+    const output=buildSavedBackup(localStorage);
+    savedBackupStatus.textContent='Waiting for the browser to confirm the backup.';
+    await saveLocalBlob(new Blob([output],{type:'application/json;charset=utf-8'}),
+      'mediaforge-saved-listings.json','Saved-listings backup');
+    savedBackupStatus.textContent='Saved-listings backup saved. All saved links are included.';
+  }catch(error){
+    savedBackupStatus.textContent='Backup not confirmed. '+String(error?.message||error).slice(0,150);
+  }finally{
+    savedBackupWriting=false;
+    savedBackupDownload.disabled=savedReadFailed||!savedCache.length;
+  }
+});
+savedBackupFile.addEventListener('change',async()=>{
+  const file=savedBackupFile.files[0];
+  savedBackupFile.value='';
+  clearSavedBackupReview();
+  const revision=savedBackupRevision;
+  if(!file){savedBackupStatus.textContent='No file selected. Saved listings are unchanged.';return;}
+  if(!file.size||file.size>SAVED_BACKUP_BYTES){
+    savedBackupStatus.textContent='Choose a nonempty saved-listings backup under 150 KB.';
+    return;
+  }
+  savedBackupStatus.textContent='Reading the selected backup locally.';
+  try{
+    const rows=previewSavedBackup(new Uint8Array(await file.arrayBuffer()));
+    if(revision!==savedBackupRevision)return;
+    savedBackupPreview=rows;
+    savedBackupRows.replaceChildren(...rows.map(({name,source,url})=>{
+      const row=element('li','');
+      row.append(element('strong',name),element('p',catalogProviders[source]),element('code',url));
+      return row;
+    }));
+    savedBackupRestore.hidden=savedBackupDiscard.hidden=false;
+    savedBackupStatus.textContent=rows.length+' '+(rows.length===1?'listing':'listings')+
+      ' ready to review. Nothing has been added or opened.';
+  }catch(error){
+    if(revision===savedBackupRevision)
+      savedBackupStatus.textContent=String(error?.message||error).slice(0,160)+' Saved listings are unchanged.';
+  }
+});
+savedBackupDiscard.addEventListener('click',()=>{
+  clearSavedBackupReview();
+  savedBackupStatus.textContent='Backup review discarded. Saved listings are unchanged.';
+  savedBackupStatus.focus();
+});
+savedBackupRestore.addEventListener('click',async event=>{
+  const reviewed=savedBackupPreview;
+  if(!event.isTrusted||!reviewed||savedBackupRestore.disabled)return;
+  savedBackupFile.disabled=savedBackupRestore.disabled=savedBackupDiscard.disabled=true;
+  try{
+    const commit=()=>restoreSavedBackup(localStorage,reviewed);
+    const result=navigator.locks?.request?await navigator.locks.request(SAVED_KEY,commit):commit();
+    clearSavedBackupReview();
+    refreshSaved(result.rows);
+    savedBackupStatus.textContent=result.added+' added, '+result.skipped+' already saved. Existing names and order kept.';
+  }catch(error){
+    savedBackupStatus.textContent=String(error?.message||error).slice(0,160)+' You can retry this review.';
+  }finally{
+    savedBackupFile.disabled=savedBackupRestore.disabled=savedBackupDiscard.disabled=false;
+    savedBackupStatus.focus();
+  }
+});
 async function changeSaved(row,button,wanted){
   const fromShelf=savedPanel.contains(button), focused=button===document.activeElement;
   const index=fromShelf?visibleSavedRows().indexOf(button.closest('li')):-1;
