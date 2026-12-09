@@ -50,8 +50,8 @@ backups, deduplication, and no partial restore when capacity is insufficient.
 Backup **review** uses a temporary worker. Cancel finishes the old review
 without restoring anything; selecting a different file also ends the old
 worker. Review still returns every verified original to one explicit, atomic
-restore. No worker exists before you select a file. Backup export has not
-changed threads.
+restore. No worker exists before you select a file. Backup export uses the same worker lifecycle and can be canceled before
+its download starts.
 
 Controlled Windows Chromium benchmark, seven interleaved runs per method
 after one warmup, same 12 × 256 KiB originals and SHA-256 results. Median
@@ -59,3 +59,9 @@ largest gap in a 4 ms UI timer dropped from 13.3 to 5.5 ms; median review
 completion moved from 114.1 to 123.1 ms. This is responsiveness under this
 test, not browser INP or a universal speed gain. Use
 `MFGX_BACKUP_BENCH=1` with the packaged Workshop browser test to repeat it.
+
+For preparing that same 12-file backup for download, another seven
+interleaved Windows Chromium runs reduced the median largest UI timer gap
+from 58.8 to 5.1 ms. Median preparation took 58.7 ms before and 66.2 ms
+after. Both produced identical JSON bytes. Cancelling before preparation
+completed produced no file, and retry saved all 12 unchanged originals.
