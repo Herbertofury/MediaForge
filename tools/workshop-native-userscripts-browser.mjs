@@ -142,6 +142,23 @@ try{
    await control.evaluate(worldId=>chrome.userScripts.resetWorldConfiguration(worldId),reviewedWorld);
  }
  console.log('Native companion world review: a custom CSP blocked registration; no code ran or slot was created.');
+ const lostReply=await control.evaluate(async ({source,expectedDigest})=>{
+   const {activateReviewedNativeScript}=await import('/runner.mjs');
+   const native=chrome.userScripts;
+   const api={getWorldConfigurations:()=>native.getWorldConfigurations(),
+     getScripts:filter=>native.getScripts(filter),unregister:filter=>native.unregister(filter),
+     async register(rows){await native.register(rows);throw Error('Test interruption after browser accepted the inert registration');}};
+   try{
+     await activateReviewedNativeScript({api,permissions:chrome.permissions,origin:'http://127.0.0.1',
+       bytes:new TextEncoder().encode(source).buffer,expectedDigest});
+     return false;
+   }catch(error){
+     return error.message.includes('No script remains registered')&&(await native.getScripts()).length===0;
+   }
+ },{source:code,expectedDigest});
+ assert.equal(lostReply,true);
+ await negative(target);
+ console.log('Native companion lost admission reply: stopped the actual test slot before any fixture reload.');
  const lifecycleScripts=[
    ['early','document-start',`document.addEventListener('workshop-parser-start',()=>{
      document.documentElement.dataset.early=document.readyState+':'+!!document.getElementById('parser-tail');

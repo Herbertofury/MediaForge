@@ -75,6 +75,9 @@ settings. An opaque slot can still be removed or stopped; the read-only
 receipt check does not mutate it. A disposable browser fixture temporarily
 applies a restrictive test configuration and confirms that registration is
 refused before any code runs. This does not change the user's browser settings.
+The separate lost-reply fixture verifies an already accepted test slot can be
+removed when registration fails to return a reply. Duplicate admission
+leaves issued slots unchanged; it does not borrow or remove an existing slot.
 
 The companion accepts either `@grant none` or the explicitly declared
 `GM_addStyle` (immediate style element) and `GM.addStyle` (Promise) at document
