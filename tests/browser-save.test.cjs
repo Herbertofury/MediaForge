@@ -36,6 +36,12 @@ test('does not accept somebody else’s download or an in-progress snapshot',asy
 test('fails explicitly on an interrupted, absent or partial generated file',async()=>{
   for (const [item,reason] of [
     [{id:42,state:'interrupted',error:'USER_CANCELED'},/Please retry chapter save/],
+    [{id:42,state:'interrupted',error:'SERVER_FORBIDDEN'},/site denied this download/],
+    [{id:42,state:'interrupted',error:'SERVER_UNAUTHORIZED'},/site denied this download/],
+    [{id:42,state:'interrupted',error:'SERVER_BAD_CONTENT'},/Refresh the source page/],
+    [{id:42,state:'interrupted',error:'FILE_NO_SPACE'},/destination is out of space/],
+    [{id:42,state:'interrupted',error:'FILE_SECURITY_CHECK_FAILED'},/blocked this file for safety/],
+    [{id:42,state:'interrupted',error:'NETWORK_FAILED'},/No complete save was verified/],
     [{id:42,state:'complete',fileSize:5},/verify the complete file/],
     [{id:42,state:'complete',fileSize:6,exists:false},/verify the complete file/],
     [undefined,/Check Downloads/],
