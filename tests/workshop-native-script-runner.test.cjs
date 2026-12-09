@@ -69,12 +69,43 @@ test('activation binds approval to source bytes and site permission; deactivatio
    /did not verify this registration or its removal/);
 });
 
+test('custom or unreadable world settings never authorize admission or a reviewed receipt',async()=>{
+ const {reviewNativeScript,activateReviewedNativeScript,reviewedNativeRegistrationState,
+   verifyReviewedNativeWorld}=await engine;
+ const source=bytes(),plan=await reviewNativeScript(source,origin);
+ const {id}=plan.registration;
+ const permissions={contains:async()=>true};
+ let configs=[],active=[],removed=0,writes=0,corruptAfterRegister=false;
+ const api={getWorldConfigurations:async()=>configs,getScripts:async()=>active,
+   register:async rows=>{writes++;active=rows;if(corruptAfterRegister)configs=[{worldId:id,messaging:true}];},
+   unregister:async ({ids})=>{assert.deepEqual(ids,[id]);removed++;active=[];}};
+ const request={api,permissions,bytes:source,origin,expectedDigest:plan.digest};
+ for(const rows of [[{worldId:id,messaging:true}],[{csp:"script-src 'none'"}],
+     [{worldId:id,messaging:'unknown'}],[null],null]){
+   configs=rows;
+   await assert.rejects(activateReviewedNativeScript(request),/custom security|settings could not be verified/);
+ }
+ assert.equal(writes,0);
+ configs=[{worldId:'different-reviewed-fixture',csp:"script-src 'none'"}];
+ await verifyReviewedNativeWorld(api,id);
+ corruptAfterRegister=true;
+ await assert.rejects(activateReviewedNativeScript(request),/Removal was verified/);
+ assert.equal(writes,1);
+ assert.equal(removed,1);
+ assert.deepEqual(active,[]);
+ active=[plan.registration];
+ const receipt={state:'approved',id,digest:plan.digest,origin};
+ assert.deepEqual(await reviewedNativeRegistrationState({api,permissions,receipt}),{state:'unverified'});
+ assert.equal(removed,1,'a read-only receipt check must not alter any registration');
+});
+
 test('confirmed replacement verifies both versions and keeps one registration',async()=>{
  const {reviewNativeScript,replaceReviewedNativeScript}=await engine;
  const source=bytes(), next=bytes('// @description Edited');
  const before=await reviewNativeScript(source,origin), after=await reviewNativeScript(next,origin);
  let stored=before.registration, calls=0;
  const api={
+   getWorldConfigurations:async()=>[],
    getScripts:async filter=>{assert.deepEqual(filter,{ids:[before.registration.id]});return [stored];},
    update:async ([change])=>{
      calls++; assert.equal(change.id,before.registration.id);
@@ -114,6 +145,7 @@ test('uncertain replacement restores exact prior bytes or disables only that slo
   for(const mode of ['restore','remove','unknown']){
     let current=before.registration,updates=0,removals=0,reads=0;
     const api={
+      getWorldConfigurations:async()=>[],
       getScripts:async ({ids})=>{
         assert.deepEqual(ids,[id]);
         if(++reads===2)throw Error('Fixture readback interrupted');
@@ -142,12 +174,35 @@ test('uncertain replacement restores exact prior bytes or disables only that slo
   }
 });
 
+test('a changed world during update is removed instead of receiving rollback code', async()=>{
+  const {reviewNativeScript,replaceReviewedNativeScript}=await engine;
+  const source=bytes(),next=bytes('// @description Changed world');
+  const old=await reviewNativeScript(source,origin),proposed=await reviewNativeScript(next,origin);
+  const {id}=old.registration;
+  let current=old.registration,worlds=[],writes=0,removed=0;
+  const api={
+    getScripts:async()=>current?[current]:[],
+    getWorldConfigurations:async()=>worlds,
+    update:async ([patch])=>{
+      writes++;
+      current={...current,js:patch.js};
+      worlds=[{worldId:id,csp:"script-src 'none'"}];
+    },
+    unregister:async ({ids})=>{assert.deepEqual(ids,[id]);removed++;current=null;},
+  };
+  await assert.rejects(replaceReviewedNativeScript({api,id,origin,bytes:next,
+    expectedCurrentDigest:old.digest,expectedDigest:proposed.digest,permissions:{contains:async()=>true}}),/script was removed/);
+  assert.equal(writes,1,'do not write older code into a changed world');
+  assert.equal(removed,1);
+  assert.equal(current,null);
+});
+
 test('approved receipts never infer a live browser registration or reenable anything', async()=>{
  const {reviewNativeScript,reviewedNativeRegistrationState}=await engine;
  const plan=await reviewNativeScript(bytes(),origin);
  const receipt={state:'approved',id:plan.registration.id,digest:plan.digest,origin};
  let registrations=[], reads=0;
- const browser={getScripts:async ({ids})=>{reads++;assert.deepEqual(ids,[receipt.id]);return registrations;},
+ const browser={getWorldConfigurations:async()=>[],getScripts:async ({ids})=>{reads++;assert.deepEqual(ids,[receipt.id]);return registrations;},
    register:async()=>assert.fail('Never automatically re-arm'),
    update:async()=>assert.fail('Never automatically replace'),
    unregister:async()=>assert.fail('Never unregister from a read operation')};
@@ -200,7 +255,7 @@ test('registered-original read detects stale bytes, scope and unrelated IDs with
  const data=bytes('// @description Unicode \u2603');
  const {digest,registration}=await reviewNativeScript(data,origin);
  let current=registration;
- const args={origin,id:registration.id,expectedDigest:digest,api:{getScripts:async ({ids})=>{
+ const args={origin,id:registration.id,expectedDigest:digest,api:{getWorldConfigurations:async()=>[],getScripts:async ({ids})=>{
    assert.deepEqual(ids,[registration.id]);return [current];
  },register:async()=>assert.fail('read only'),unregister:async()=>assert.fail('read only')}};
  const original=await readReviewedNativeOriginal(args);
@@ -224,7 +279,7 @@ test('stylesheet APIs are explicit and every injected source is inspected before
  for(const entries of [['GM_addStyle','none'],['GM_addStyle','GM_xmlhttpRequest'],['constructor'],['GM_addStyle','GM_addStyle']])
    await assert.rejects(reviewNativeScript(styleBytes(entries),origin),/supported|cannot honor/);
  await assert.rejects(reviewNativeScript(styleBytes(['GM_addStyle'],'\r\n// @run-at document-start'),origin),/require document-end/);
- const api={getScripts:async()=>[plan.registration]};
+ const api={getWorldConfigurations:async()=>[],getScripts:async()=>[plan.registration]};
  const args={api,id:plan.registration.id,origin,expectedDigest:plan.digest};
  assert.deepEqual((await readReviewedNativeOriginal(args)).bytes,new Uint8Array(input));
  const bad=[...plan.registration.js];
@@ -276,7 +331,7 @@ test('metadata aliases preserve inert reviewed values, freeze fields and do not 
  assert.equal(realm.GM.addStyle,undefined);
  assert.equal(realm.fixtureExecuted,undefined);
  assert.equal(realm.scriptBodyRan,undefined);
- const actual=await readReviewedNativeOriginal({api:{getScripts:async()=>[plan.registration]},
+ const actual=await readReviewedNativeOriginal({api:{getWorldConfigurations:async()=>[],getScripts:async()=>[plan.registration]},
     id:plan.registration.id,origin,expectedDigest:plan.digest});
  assert.deepEqual(actual.bytes,input);
  const legacy=original.replace('// @grant GM.info\n','');

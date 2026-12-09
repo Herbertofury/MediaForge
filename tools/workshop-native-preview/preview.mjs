@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,stopReviewedNativeScripts,revokeReviewedSite,reviewNativeScript,inspectReviewedNativeRegistration,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,stopReviewedNativeScripts,revokeReviewedSite,reviewNativeScript,inspectReviewedNativeRegistration,verifyReviewedNativeWorld,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 import {site as origin,target} from './companion-site.mjs';
@@ -124,6 +124,7 @@ async function refresh() {
     registered=entries.length;
     if(entries.length===1) {
       try {
+        await verifyReviewedNativeWorld(browserApi.userScripts,entries[0].id);
         const stored=await inspectReviewedNativeRegistration(entries[0],origin);
         active={id:entries[0].id,digest:stored.digest,name:stored.name};
       } catch { /* Existing opaque registrations can only be removed. */ }

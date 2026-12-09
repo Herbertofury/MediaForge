@@ -67,6 +67,15 @@ same page and verifies both the page and the second script cannot read the
 first script's global. This isolates JavaScript globals, not the shared DOM
 or main-thread CPU. No extension messaging or site permission was added.
 
+The companion reads back the browser's world configuration as well as its
+identifier. If the reviewed world has a custom content security policy,
+unexpected messaging, or cannot be verified, the companion does not approve
+new registration or label the slot as reviewed. It does not rewrite world
+settings. An opaque slot can still be removed or stopped; the read-only
+receipt check does not mutate it. A disposable browser fixture temporarily
+applies a restrictive test configuration and confirms that registration is
+refused before any code runs. This does not change the user's browser settings.
+
 The companion accepts either `@grant none` or the explicitly declared
 `GM_addStyle` (immediate style element) and `GM.addStyle` (Promise) at document
 end or idle. The separately declared `GM_info` and `GM.info` expose a
