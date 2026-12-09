@@ -147,6 +147,21 @@
       </details>
     </details>
 
+    <details class="pane rules library" id="chapter-export">
+      <summary>Save selected chapters</summary>
+      <p class="hint">Select the text you want on the source tab, then review it here. Chapters stay in this Workshop tab until you download them or close it. Form fields and editors are excluded. No pages are fetched.</p>
+      <button type="button" class="button button-quiet" id="chapter-read" hidden>Read a chapter selection</button>
+      <form class="rules-form" id="chapter-form" hidden>
+        <label for="chapter-title">Chapter title</label>
+        <input id="chapter-title" type="text" maxlength="160">
+        <label for="chapter-text">Selected chapter text</label>
+        <textarea id="chapter-text" rows="6" readonly></textarea>
+        <button type="submit" class="button button-primary">Add chapter to draft</button>
+      </form>
+      <p id="chapter-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <ol id="chapter-rows" class="local-library-rows"></ol>
+      <button type="button" class="button button-primary" id="chapter-download" disabled>Download chapters as text</button>
+    </details>
     <details class="pane rules library" id="local-library">
       <summary>My inactive scripts</summary>
       <p class="section-copy">Keep exact copies of your scripts for later review. Choosing a file does not save it. Saved copies stay in this browser profile, never run, and can be removed or downloaded.</p>

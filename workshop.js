@@ -90,7 +90,7 @@ const cards = new Map(entries.map(entry => {
   if (entry.extra) {
     extra.href = entry.extra;
     if (entry.extra.startsWith('#')) {
-      extra.textContent = entry.extra==='#selection-search' ? 'Search selected text' : 'Review a local rule collection';
+      extra.textContent = ({'#selection-search':'Search selected text','#chapter-export':'Save selected chapters','#rules':'Review a local rule collection'})[entry.extra];
       extra.addEventListener('click', () => { document.getElementById(entry.extra.slice(1)).open = true; });
     } else {
       extra.textContent = 'Original project documentation';
@@ -823,4 +823,94 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
     backupInput.disabled=false;
     backupStatus.focus();
   }
+});
+
+const chapterRead=document.getElementById('chapter-read');
+const chapterForm=document.getElementById('chapter-form');
+const chapterTitle=document.getElementById('chapter-title');
+const chapterText=document.getElementById('chapter-text');
+const chapterStatus=document.getElementById('chapter-status');
+const chapterRows=document.getElementById('chapter-rows');
+const chapterDownload=document.getElementById('chapter-download');
+const chapterDraft=[];
+const chapterLimit=12;
+let chapterPending=null;
+const cleanChapterTitle=value=>value.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,' ').trim().slice(0,160);
+function renderChapters() {
+  chapterRows.replaceChildren(...chapterDraft.map(({name,host},i)=>{
+    const line=element('li',''), label=element('strong',name), source=element('p','From '+host);
+    const actions=element('div','');
+    actions.className='inspect-actions';
+    for(const [action,delta] of [['Move up',-1],['Move down',1],['Remove',0]]) {
+      const button=element('button',action);
+      button.className='button button-quiet';
+      button.type='button';
+      button.disabled=delta!==0 && (i+delta<0 || i+delta>=chapterDraft.length);
+      button.setAttribute('aria-label',action+' chapter '+(i+1));
+      button.addEventListener('click',()=>{
+        if(delta===0)chapterDraft.splice(i,1);
+        else [chapterDraft[i],chapterDraft[i+delta]]=[chapterDraft[i+delta],chapterDraft[i]];
+        renderChapters();
+        chapterStatus.textContent=delta===0 ? 'Chapter removed from this draft.' : 'Moved to position '+(i+delta+1)+'.';
+        chapterStatus.focus();
+      });
+      actions.append(button);
+    }
+    line.append(label,source,actions);
+    return line;
+  }));
+  chapterDownload.disabled=chapterDraft.length===0;
+}
+chapterRead.hidden=selectionTab===null;
+if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
+chapterRead.addEventListener('click',async()=>{
+  if(selectionTab===null)return;
+  chapterPending=null;
+  chapterForm.hidden=true;
+  chapterText.value='';
+  chapterRead.disabled=true;
+  chapterStatus.textContent='Reading the selected text only.';
+  try {
+    const r=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedChapterSelection'},{frameId:0});
+    if(r?.ok!==true || typeof r.text!=='string' || !r.text.trim() || r.text.length>32768 ||
+       typeof r.title!=='string' || typeof r.hostname!=='string' || r.hostname.length>255) {
+      chapterStatus.textContent={
+        'editable':'Text in editors stays on the page.',
+        'empty':'Select some chapter text on the source tab first.',
+        'too-long':'This selection is too large. Select a smaller passage.',
+      }[r?.reason] || 'The source tab is unavailable.';
+      return;
+    }
+    chapterPending={text:r.text,host:r.hostname};
+    chapterTitle.value=cleanChapterTitle(r.title);
+    chapterText.value=r.text;
+    chapterForm.hidden=false;
+    chapterStatus.textContent='Review the selected text from '+r.hostname+'. Nothing saved or sent.';
+    chapterTitle.focus();
+  } catch {chapterStatus.textContent='The source tab is unavailable.';}
+  finally {chapterRead.disabled=false;}
+});
+chapterForm.addEventListener('submit',event=>{
+  event.preventDefault();
+  if(!chapterPending)return;
+  if(chapterDraft.length>=chapterLimit){chapterStatus.textContent='Keep up to 12 chapters per draft. Remove one to continue.';return;}
+  if(chapterDraft.some(chapter=>chapter.host===chapterPending.host && chapter.text===chapterPending.text)){
+    chapterStatus.textContent='This exact passage is already in the draft.';return;
+  }
+  chapterDraft.push({...chapterPending,name:cleanChapterTitle(chapterTitle.value)||'Untitled chapter'});
+  chapterPending=null;
+  chapterForm.hidden=true;
+  chapterText.value='';
+  renderChapters();
+  chapterStatus.textContent='Added to this tab’s draft. Nothing downloaded yet.';
+  chapterStatus.focus();
+});
+chapterDownload.addEventListener('click',()=>{
+  if(!chapterDraft.length)return;
+  const output=chapterDraft.map((chapter,i)=>(i+1)+'. '+chapter.name+'\n\n'+chapter.text).join('\n\n---\n\n')+'\n';
+  const href=URL.createObjectURL(new Blob([output],{type:'text/plain;charset=utf-8'}));
+  const link=element('a','');
+  link.href=href;link.download='mediaforge-chapters.txt';link.click();
+  setTimeout(()=>URL.revokeObjectURL(href),1000);
+  chapterStatus.textContent='Text download requested. The draft remains in this tab.';
 });
