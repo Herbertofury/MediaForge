@@ -68,7 +68,10 @@
             <option value="all">All categories</option><option>Images</option><option>Browsing</option><option>Downloads</option>
           </select>
         </div>
-        <label class="shortcut-option"><input id="catalog-shortcut-enabled" type="checkbox" checked> Enable / shortcut for catalog search</label>
+        <div class="catalog-options">
+          <label class="shortcut-option"><input id="catalog-shortcut-enabled" type="checkbox" checked> Enable / shortcut for catalog search</label>
+          <label class="shortcut-option"><input id="catalog-compact" type="checkbox"> Compact catalog</label>
+        </div>
         <p id="result-count" class="result-count" role="status"></p>
         <div class="catalog" data-layout="gallery">
           <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
