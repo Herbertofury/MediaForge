@@ -110,6 +110,8 @@ def package(out, revision, *, public=False):
         ):
             if hashlib.sha256(blob(item)).hexdigest() != expected:
                 raise ValueError(f'Workshop syntax parser integrity mismatch: {item}')
+    if workshop and b'id="source-performance"' in blob('workshop.html'):
+        runtime += ('src/workshop/source-performance.mjs',)
     if workshop and b'id="source-diff-form"' in blob('workshop.html'):
         runtime += ('src/workshop/source-diff.mjs', 'src/workshop/source-diff-worker.mjs')
     if workshop and b'id="preset-preview"' in blob('workshop.html'):

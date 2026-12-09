@@ -12,7 +12,19 @@ try {
   for(let i=0;i<50&&!field.value;i++)await new Promise(r=>setTimeout(r,25));
   await reply('loaded',status.textContent);
   if(!field.value.endsWith('const val=1;\n'))throw Error('Unexpected decoded source');
-  field.value=field.value.replace('val=1','val=2');
+  const original=field.value;
+  field.value=original+'setInterval(() => { window.editorExecuted = true; }, 8);\n';
+  field.dispatchEvent(new Event('input'));
+  document.getElementById('source-editor-syntax-check').click();
+  const warnings=document.getElementById('source-performance-warnings');
+  for(let i=0;i<80&&!warnings.firstElementChild;i++)await new Promise(r=>setTimeout(r,25));
+  if(warnings.childElementCount!==1||!warnings.firstElementChild.textContent.startsWith('Line 5, column 1: Interval')||window.editorExecuted!==undefined){
+    throw Error('No exact inert source performance hint');
+  }
+  field.value=original.replace('val=1','val=2');
+  field.dispatchEvent(new Event('input'));
+  if(!document.getElementById('source-performance').hidden)throw Error('Stale performance warning after edit');
+  await reply('performance-verified','Exact line, no execution, clear on edit.');
   document.getElementById('source-editor-download').addEventListener('click',()=>void reply('click-dispatched'),{capture:true,once:true});
   document.getElementById('source-editor-download').click();
   await reply('download-requested',status.textContent);
