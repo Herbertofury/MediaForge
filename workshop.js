@@ -983,3 +983,56 @@ chapterDownload.addEventListener('click',()=>{
   setTimeout(()=>URL.revokeObjectURL(href),1000);
   chapterStatus.textContent='Text download requested. The draft remains in this tab.';
 });
+
+const remoteForm=document.getElementById('catalog-remote-form');
+const remoteQuery=document.getElementById('catalog-remote-query');
+const remoteCancel=document.getElementById('catalog-remote-cancel');
+const remoteStatus=document.getElementById('catalog-remote-status');
+const remoteRows=document.getElementById('catalog-remote-rows');
+let catalogWorker=null;
+function stopRemoteCatalog(){
+  catalogWorker?.terminate();catalogWorker=null;remoteCancel.hidden=true;
+}
+remoteCancel.addEventListener('click',()=>{
+  stopRemoteCatalog();remoteStatus.textContent='Stopped waiting. A search already sent cannot be recalled.';remoteQuery.focus();
+});
+remoteQuery.addEventListener('input',()=>{
+  stopRemoteCatalog();remoteRows.replaceChildren();remoteStatus.textContent='';
+});
+document.getElementById('catalog-remote').addEventListener('toggle',event=>{
+  if(!event.currentTarget.open&&catalogWorker){stopRemoteCatalog();remoteStatus.textContent='Search canceled.';}
+});
+window.addEventListener('pagehide',stopRemoteCatalog);
+remoteForm.addEventListener('submit',event=>{
+  event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
+  const query=remoteQuery.value.trim();
+  if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
+  let worker;
+  try {
+    worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});
+  } catch {remoteStatus.textContent='The catalog search could not start. Try again.';return;}
+  catalogWorker=worker;remoteCancel.hidden=false;
+  remoteStatus.textContent='Searching Greasy Fork…';
+  function finish(reply){
+    if(catalogWorker!==worker)return;
+    const wasCancel=document.activeElement===remoteCancel;
+    stopRemoteCatalog();
+    if(wasCancel)remoteQuery.focus();
+    if(reply?.ok!==true || !Array.isArray(reply.rows)){
+      remoteStatus.textContent=reply?.message || 'Could not read the Greasy Fork catalog.';
+      return;
+    }
+    for(const row of reply.rows){
+      const item=element('li',''), name=element('strong',row.name);
+      const byline=element('p','Greasy Fork'+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
+      const review=element('a','Review listing on Greasy Fork');
+      review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
+      item.append(name,byline,element('p',row.description),review);remoteRows.append(item);
+    }
+    remoteStatus.textContent=reply.rows.length ? reply.rows.length+(reply.rows.length===1?' public listing for “':' public listings for “')+query+'”. Review before installing any script.' : 'No public listings matched “'+query+'”.';
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage(query);} catch {finish(null);}
+});

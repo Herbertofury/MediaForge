@@ -589,6 +589,62 @@ let emittedBackupFiles=0;
 
     assert.deepEqual(attempts, [], 'Opening, browsing and inspecting must not start external requests');
     console.log('Workshop packaged Chromium: sidebar entry, keyboard view, narrow/desktop layout, exact metadata, off-thread Pagetual rule review, no execution, external network or implicit source persistence.');
+
+    const catalogRequests=[];
+    let finishObsolete;
+    const obsolete=new Promise(resolve=>{finishObsolete=resolve;});
+    let staleRequested;
+    const waitStale=new Promise(resolve=>{staleRequested=resolve;});
+    await context.route('https://api.greasyfork.org/en/scripts.json?*',async route=>{
+      const req=route.request(), url=new URL(req.url()); const q=url.searchParams.get('q');
+      assert.equal(req.method(),'GET');
+      assert.deepEqual([...url.searchParams.keys()],['q']);
+      assert.equal(req.headers().cookie,undefined);
+      assert.equal(req.headers().referer,undefined);
+      catalogRequests.push(q);
+      if(q==='image viewer'&&process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      if(q==='waiting query') {staleRequested();await obsolete;}
+      if(q==='no matching probe')return route.fulfill({json:[]});
+      if(q==='rate limit probe')return route.fulfill({status:429,body:'wait'});
+      await route.fulfill({json:[{id:45,name:q==='waiting query'?'Obsolete result':'<img src=https://never-load.invalid/test> Fixture',
+        description:'Literal public text',version:'1.2',users:[{name:'Fixture author'}],
+        url:'https://never-load.invalid/listing',code_url:'https://never-load.invalid/code'},
+        {id:45,name:'Duplicate fixture'},{id:'evil',name:'Invalid identity'}]}).catch(()=>{});
+    });
+    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    const remote=page.locator('#catalog-remote');
+    const query=remote.getByLabel('Greasy Fork search words');
+    const searchRemote=remote.getByRole('button',{name:'Search Greasy Fork',exact:true});
+    await query.fill('waiting query');
+    assert.deepEqual(catalogRequests,[]);
+    await searchRemote.click();
+    await Promise.race([waitStale,new Promise((_,reject)=>setTimeout(()=>reject(Error('No catalog request reached the fixture.')),8000))]);
+    await remote.getByRole('button',{name:'Cancel catalog search',exact:true}).click();
+    await remote.getByText(/^Stopped waiting/).waitFor();
+    finishObsolete();
+    await query.fill('画像 & viewer #2');
+    await searchRemote.click();
+    await remote.getByText('1 public listing for “画像 & viewer #2”. Review before installing any script.',{exact:true}).waitFor();
+    assert.equal(await remote.locator('ol li').count(),1);
+    assert.equal(await remote.locator('ol img').count(),0);
+    assert.equal(await remote.getByText('Obsolete result').count(),0);
+    const review=remote.getByRole('link',{name:'Review listing on Greasy Fork'});
+    assert.equal(await review.getAttribute('href'),'https://greasyfork.org/en/scripts/45');
+    assert.equal(await review.getAttribute('rel'),'noopener noreferrer');
+    assert.deepEqual(catalogRequests,['waiting query','画像 & viewer #2']);
+    await query.fill('no matching probe');await searchRemote.click();
+    await remote.getByText(/^No public listings matched/).waitFor();
+    await query.fill('rate limit probe');await searchRemote.click();
+    await remote.getByText(/^Greasy Fork is limiting searches/).waitFor();
+    assert.equal(await page.locator('.catalog .listing').count(),7,'local catalog stays available');
+    assert.deepEqual(attempts,[],'an explicit JSON search must not contact an unknown host or fetch script code');
+    console.log('Workshop Greasy Fork catalog: only explicit public JSON search, local catalog uninterrupted, cancellation and attribution verified.');
+    if(process.env.MFGX_CATALOG_LIVE==='1'){
+      await query.fill('image viewer');await searchRemote.click();
+      await remote.getByRole('link',{name:'Review listing on Greasy Fork'}).first().waitFor();
+      assert.ok(await remote.locator('ol li').count()>0);
+      console.log('Workshop live Greasy Fork catalog returned public listings for image viewer through its official API.');
+    }
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});
