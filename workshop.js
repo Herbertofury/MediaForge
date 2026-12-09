@@ -522,6 +522,12 @@ function setRuleReviewBusy(busy) {
   cancelRuleReview.hidden = !busy;
 }
 function resetRuleReview() {
+  if(nextRuleExample!==null){
+    nextRuleExample=null;
+    nextSelector.value='';
+    clearNextPage();
+    nextStatus.textContent='The rule collection changed. No example selector is staged.';
+  }
   ruleVersion++;
   ruleMeasurement?.('canceled');
   ruleMeasurement=undefined;
@@ -544,6 +550,13 @@ function drawRuleResults() {
     const extras = row.fields?.length ? ': '+row.fields.join(', ') : '';
     const item = element('li',(row.name || 'Unnamed rule '+(row.index+1))+' — '+ruleLabels[row.state]+extras);
     item.value = row.index+1;
+    if(selectionTab!==null&&row.nextLinkExample){
+      const use=element('button','Use example selector');
+      use.type='button';use.className='button button-quiet';
+      use.setAttribute('aria-label','Use example selector for '+row.name);
+      use.addEventListener('click',()=>stageNextLinkExample(row.nextLinkExample));
+      item.append(document.createTextNode(' '),use);
+    }
     return item;
   }));
   rulePage.textContent = rows.length ? (ruleOffset+1)+'–'+(ruleOffset+visible.length)+' of '+rows.length : 'No matching rules';
@@ -1993,6 +2006,7 @@ const nextOpen=document.getElementById('chapter-next-open');
 const nextPreview=document.getElementById('chapter-next-preview');
 const nextStop=document.getElementById('chapter-next-stop');
 let nextChoice=null,nextPreviewJob=null;
+let nextRuleExample=null;
 const supportsNextPreview=Boolean(chrome.tabs?.onUpdated?.addListener&&chrome.tabs?.onUpdated?.removeListener&&
   chrome.tabs?.onRemoved?.addListener&&chrome.tabs?.onRemoved?.removeListener);
 nextPreview.hidden=!supportsNextPreview;
@@ -2001,17 +2015,32 @@ document.getElementById('chapter-next-custom').hidden=selectionTab===null;
 if(selectionTab===null)nextStatus.textContent='Open Workshop from the source tab to review its next-page link.';
 function clearNextPage(){nextChoice=null;nextReview.hidden=true;nextDestination.textContent='';}
 nextSelector.addEventListener('input',()=>{
+  nextRuleExample=null;
   clearNextPage();
   nextStatus.textContent='Link selector changed. Check the page again before opening anything.';
 });
+function stageNextLinkExample(rule){
+  if(nextPreviewJob||nextFind.disabled)return;
+  clearNextPage();
+  nextRuleExample=rule.example;
+  nextSelector.value=rule.selector;
+  const custom=document.getElementById('chapter-next-custom');
+  custom.open=true;
+  document.getElementById('chapter-export').open=true;
+  document.getElementById('chapter-navigation').open=true;
+  nextStatus.textContent='Selector staged for '+rule.example+'. Check the open source tab before navigating.';
+  nextFind.focus();
+}
 nextFind.addEventListener('click',async()=>{
   if(selectionTab===null)return;
   const selector=nextSelector.value.trim();
+  const expectedExample=nextRuleExample;
   clearNextPage();nextFind.disabled=true;
   nextStatus.textContent=selector?'Checking for one visible link matching your selector.':'Checking the declared next link on the source page.';
   try {
-    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage',selector},{frameId:0});
-    if(nextSelector.value.trim()!==selector)return;
+    const reply=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedNextPage',selector,
+      ...(expectedExample?{expectedExample}:{})},{frameId:0});
+    if(nextSelector.value.trim()!==selector||nextRuleExample!==expectedExample)return;
     if(reply?.ok!==true){
       nextStatus.textContent={
         'no-next':'This page has no declared next link.',
@@ -2022,6 +2051,7 @@ nextFind.addEventListener('click',async()=>{
         'unsupported':'This next link is not an exact, same-site browser destination.',
         'same-page':'The declared next link stays on this page.',
         'complex':'This page is too complex to read reliably. Nothing was opened.',
+        'changed':'The source tab is not on the exact example page. Nothing was opened.',
       }[reply?.reason]||'The source tab is unavailable.';
       return;
     }

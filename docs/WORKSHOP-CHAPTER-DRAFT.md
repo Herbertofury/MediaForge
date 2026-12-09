@@ -59,8 +59,20 @@ Windows packaged tests refused changed, conflicting, and cross-origin
 links and kept the draft after valid navigation. Chromium additionally
 followed the declared next link on the [official Python tutorial](https://docs.python.org/3/tutorial/introduction.html)
 only after separate review and confirmation. Set MFGX_NEXT_LIVE=1
-for this optional live check. Automatic infinite scrolling, running
-Pagetual's script, and custom site rules are not part of this route.
+for this optional live check. Automatic infinite scrolling and running
+Pagetual's script are not part of this route.
+
+### Stage an example selector from a local Pagetual collection
+
+From the source tab, open Workshop, choose **Review a Pagetual rule
+collection**, and pick the local JSON file. For a simple next link with a
+complete example address, **Use example selector** fills in the one anchor
+ID or class. **Find the next-page link** checks only if the open source tab
+matches that exact address. Review the same-origin destination separately
+before opening it. The file's URL expression, article selector, and hooks
+are never evaluated, and changing the collection clears the staged review.
+Manual selector entry is still available for other documents. This is a
+single-page handoff, not a rule engine or an automatic paginator.
 
 ## Read reviewed chapters offline
 

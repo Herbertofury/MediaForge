@@ -24,3 +24,16 @@ test('refuses oversized fields and never treats an undeclared or typed hook as a
  const data=inspectRuleCollection(JSON.stringify([{...row,pageElement:'a'.repeat(2049)},{...row,pageInit:[]},{...row,action:'native'}]));
  assert.deepEqual(data.counts,{candidate:0,original:0,review:2,invalid:1});
 });
+test('stages only a simple next anchor with its exact clean example address',async()=>{
+ const {inspectRuleCollection}=await modulePromise;
+ const exact={...row,example:'https://example.invalid/chapter/one',nextLink:'a.next'};
+ const data=inspectRuleCollection(JSON.stringify([exact,
+   {...exact,example:exact.example+'?tracking=1'},{...exact,example:exact.example+'#'},
+   {...exact,example:'https://user:secret@example.invalid/chapter/one'},
+   {...exact,nextLink:'[href]'},{...exact,pageInit:'not data'},
+   {...exact,example:'file:///local/private'},{...exact,nextLink:'a.next b'}]));
+ assert.deepEqual(data.rows[0].nextLinkExample,{example:exact.example,selector:'a.next'});
+ assert.ok(data.rows.slice(1).every(row=>!row.nextLinkExample));
+ assert.equal(Object.hasOwn(data.rows[0],'pageElement'),false);
+ assert.equal(Object.hasOwn(data.rows[0],'url'),false);
+});

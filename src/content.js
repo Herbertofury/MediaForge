@@ -2156,6 +2156,9 @@
         return false;
       }
       if(message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
+        if(message.type==='mfgx:reviewedNextPage'&&message.expectedExample!==undefined&&message.expectedExample!==location.href){
+          sendResponse({ok:false,reason:'changed'});return false;
+        }
         let next;
         try {next=reviewedNextPage(message.selector);}
         catch {sendResponse({ok:false,reason:'unavailable'});return false;}
