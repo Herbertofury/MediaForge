@@ -70,3 +70,13 @@ test('user-provided links extend the shelf without treating URLs as verified sea
  assert.throws(()=>setSaved(store,{source:'openuserjs',name:'Standalone',url:ou},true),/could not be verified/);
  assert.equal(store.writes,2);
 });
+
+test('Codeberg manual bookmarks reject account settings, raw files and encoded paths',async()=>{
+ const {manualSavedListing}=await import('../src/workshop/catalog-saved.mjs');
+ assert.deepEqual(manualSavedListing('Public catalog','https://codeberg.org/author/script'),
+   {name:'Public catalog',url:'https://codeberg.org/author/script',source:'codeberg',manual:true});
+ for(const url of ['https://codeberg.org/user/settings','https://codeberg.org/author/script/src/main/a.user.js',
+   'https://codeberg.org/author/%2escript','https://codeberg.org/author/script.git','https://codeberg.org/author/script?x=1']){
+   assert.throws(()=>manualSavedListing('Unverified',url),/canonical listing/);
+ }
+});

@@ -234,3 +234,38 @@ test('GitHub published releases keep the exact repository and only canonical pub
   assert.deepEqual(result,{rows:[{revision:'42',label:'build/a+1',date:base.published_at,channel:'Stable',url:base.html_url}],total:1});
   assert.doesNotMatch(JSON.stringify(result),/no-assets|Ignored/);
 });
+
+test('Codeberg catalog only reads one public anonymous page and filters bad identities',async()=>{
+  const {codebergCatalogUrl,codebergCatalogRows,searchCodebergCatalog}=await core;
+  const wanted='https://codeberg.org/team/real-user-script';
+  const repo={id:20,name:'real-user-script',full_name:'team/real-user-script',html_url:wanted,
+    owner:{login:'team'},description:'Local fixture',private:false,internal:false,archived:true};
+  const bad=[
+    {...repo,id:22,full_name:'api/tools',name:'tools',owner:{login:'api'},html_url:'https://codeberg.org/api/tools'},
+    {...repo,id:23,private:true},{...repo,id:24,internal:true},
+    {...repo,id:25,html_url:wanted+'?token=discard'},
+    {...repo,id:26,owner:{login:'different'}},
+    {...repo,id:27,html_url:'https://outside.invalid/team/real-user-script'},
+    {...repo,id:28,name:'real-user-script.git',full_name:'team/real-user-script.git',html_url:wanted+'.git'},
+    {...repo,id:29} // Duplicate repository URL must not become another row.
+  ];
+  const request=codebergCatalogUrl('a&private=true');
+  assert.equal(request.pathname,'/api/v1/repos/search');
+  assert.deepEqual([...request.searchParams],[['q','a&private=true'],['limit','12'],['private','false']]);
+  assert.throws(()=>codebergCatalogUrl('ab\u202e'),/plain search/);
+  assert.throws(()=>codebergCatalogRows({ok:true,data:Array(13).fill(repo)}),/bounded/);
+  assert.throws(()=>codebergCatalogRows({ok:true,data:bad.slice(0,-1)}),/verifiable/);
+  const rows=await searchCodebergCatalog('a&private=true',async(url,options)=>{
+    assert.equal(url.href,request.href);
+    assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+    assert.equal(options.referrerPolicy,'no-referrer');assert.equal(options.cache,'no-store');
+    return new Response(JSON.stringify({ok:true,data:[repo,...bad]}),{headers:{'content-type':'application/json'}});
+  });
+  assert.deepEqual(rows,[{id:20,name:repo.full_name,description:repo.description,version:'',authors:[],url:wanted,archived:true}]);
+  let denied=0;
+  await assert.rejects(searchCodebergCatalog('too many',async()=>{
+    denied++;
+    return new Response('',{status:429});
+  }),/Codeberg is limiting searches/);
+  assert.equal(denied,1);
+});
