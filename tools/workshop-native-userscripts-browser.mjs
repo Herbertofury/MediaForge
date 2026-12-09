@@ -479,8 +479,9 @@ try{
  await negative(target);
  assert.equal(await resume.isEnabled(),false,'Leaving safe mode invalidates old review and does not resume');
  await checkSaved.click();
- await preview.getByText('Confirm the saved paths and fingerprint before resuming.',{exact:true}).waitFor();
- assert.equal(await preview.locator('#digest').textContent(),createHash('sha256').update(visibleSource).digest('hex'));
+ const resumeDigest=createHash('sha256').update(visibleSource).digest('hex');
+ await preview.waitForFunction(expected=>document.getElementById('digest').textContent===expected, resumeDigest);
+ assert.equal(await preview.locator('#digest').textContent(),resumeDigest);
  await resume.click();
  await preview.getByText('Script resumed. Only new page loads will run it.',{exact:true}).waitFor();
  await positive();

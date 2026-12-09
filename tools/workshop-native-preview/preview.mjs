@@ -176,6 +176,7 @@ async function refresh() {
           if(!chosen||chosen.previousDigest!==version.previousDigest)
             throw Error('The previous version changed. Check browser access and review again.');
           const bytes=new TextEncoder().encode(chosen.code).buffer;
+          status('review-status','Checking the previous version locally.');
           const plan=await checkCandidate(bytes,generation);
           if(!plan)return;
           if(plan.digest!==chosen.previousDigest)throw Error('The previous version failed its integrity check. Nothing changed.');
@@ -227,6 +228,7 @@ async function refresh() {
       if(typeof saved.code!=='string'||saved.code.length>MAX_NATIVE_SCRIPT_BYTES)throw Error('The paused copy could not be verified.');
       const bytes=new TextEncoder().encode(saved.code).buffer;
       clearReview();
+      status('review-status','Checking the paused copy locally.');
       const plan=await checkCandidate(bytes,generation);
       if(!plan)return;
       if(plan.digest!==saved.digest)throw Error('The paused copy failed its integrity check. It will not run.');
