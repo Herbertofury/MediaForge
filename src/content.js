@@ -1905,7 +1905,10 @@
       if(!isWorkshopSender(_sender)||typeof message.token!=='string'||!/^[-a-f0-9]{36}$/.test(message.token)){
         sendResponse({ok:false,reason:'unavailable'});return false;
       }
-      if(message.type==='mfgx:measurePageSample')return measurePageSample(message.token,sendResponse);
+      if(message.type==='mfgx:measurePageSample'){
+        if(message.origin!==location.origin){sendResponse({ok:false,reason:'changed'});return false;}
+        return measurePageSample(message.token,sendResponse);
+      }
       if(activePageSample?.token===message.token)activePageSample.finish('canceled');
       sendResponse({ok:true});return false;
     }

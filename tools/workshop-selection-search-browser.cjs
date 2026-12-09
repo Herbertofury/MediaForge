@@ -15,7 +15,9 @@ async function main() {
   const downloads=path.join(profile,'chapter-downloads');
   const previews=[];
   let visibleResources=0,privateResources=0;
-  const secondOrigin=createServer((_req,res)=>{
+  const secondOrigin=createServer((req,res)=>{
+    if(req.url==='/alternate-sample-page')return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'})
+      .end('<title>Other source origin</title><link rel="icon" href="data:,"><p>Do not sample this origin</p>');
     privateResources++;
     res.writeHead(200,{'Content-Type':'image/gif','Cache-Control':'no-store'}).end(Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7','base64'));
   });
@@ -178,8 +180,19 @@ async function main() {
     await sampleState.getByText(/Slowest observed input event: [1-9]\d{2,} ms/).waitFor({timeout:6500});
     const sampleResult=await sampleState.textContent();
     assert.equal(sampleResult.includes('Slow fixture interaction'),false);
+    assert.equal(await sampler.locator('#page-sample-target').textContent(),'Source: '+new URL(origin).host);
+    const originalSource=source.url();
+    await source.goto(privateOrigin+'/alternate-sample-page?secret=not-displayed');
+    await source.getByText('Do not sample this origin').waitFor();
+    await sample.click();
+    await sampleState.getByText('The source page changed. Nothing was recorded. Reopen Workshop from the page you want to measure.',{exact:true}).waitFor();
+    assert.doesNotMatch(await sampler.textContent(),/secret=|not-displayed/);
+    assert.equal(privateResources,1);
+    await source.goto(originalSource);
+    await select('text');
     await workshop.bringToFront();
     await workshop.getByText('Workshop performance',{exact:true}).click();
+    console.log('Workshop source sample scope: refused a reused tab after a different origin opened and exposed no path or query.');
     console.log('Workshop input timing: measured a trusted slow input but no input for a standalone task; stored no event details.');
     console.log('Workshop page sample: detected a real page-level long task, refused other extension pages, canceled and retried without script attribution.');
 

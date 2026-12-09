@@ -856,10 +856,23 @@ saveTiming.addEventListener('click',async event=>{
 const startPageSample=document.getElementById('start-page-sample');
 const cancelPageSample=document.getElementById('cancel-page-sample');
 const pageSampleStatus=document.getElementById('page-sample-status');
-let pageSample=null;
-const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token},{frameId:0});
+const pageSampleTarget=document.getElementById('page-sample-target');
+let pageSample=null,sampleOrigin=null;
+const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token,origin:sampleOrigin},{frameId:0});
+async function readPageSampleTarget(){
+  if(selectionTab===null)return;
+  try {
+    const tab=await chrome.tabs.get(selectionTab);
+    const url=new URL(tab.url);
+    if(!['http:','https:'].includes(url.protocol)||url.username||url.password)
+      throw Error('Unsupported source');
+    sampleOrigin=url.origin;
+    pageSampleTarget.textContent='Source: '+url.host;
+    startPageSample.hidden=false;
+  } catch {pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';}
+}
 if(selectionTab===null)pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';
-else startPageSample.hidden=false;
+else void readPageSampleTarget();
 function finishPageSample(job,message,stop=false){
   if(pageSample!==job)return;
   pageSample=null;clearTimeout(job.timer);
@@ -870,7 +883,7 @@ function finishPageSample(job,message,stop=false){
   if(stop)void requestSample('mfgx:cancelPageSample',job.token).catch(()=>{});
 }
 startPageSample.addEventListener('click',async event=>{
-  if(!event.isTrusted||selectionTab===null||pageSample)return;
+  if(!event.isTrusted||!sampleOrigin||pageSample)return;
   const job=pageSample={token:crypto.randomUUID()};
   startPageSample.disabled=true;cancelPageSample.hidden=false;
   pageSampleStatus.textContent='Measuring the source tab for three seconds.';
@@ -906,7 +919,7 @@ startPageSample.addEventListener('click',async event=>{
       finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' Page-level only, no script attribution.');
     }else finishPageSample(job,{
       unsupported:'This browser does not expose timing for the source tab.',
-      changed:'The source page changed. Nothing was recorded.',
+      changed:'The source page changed. Nothing was recorded. Reopen Workshop from the page you want to measure.',
       busy:'This tab is already being sampled. Wait and try again.',
     }[answer?.reason]||'The source tab sample was unavailable.');
   }catch {finishPageSample(job,'The source tab sample was unavailable.');}
