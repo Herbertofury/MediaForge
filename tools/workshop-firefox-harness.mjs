@@ -98,13 +98,24 @@ async function verify() {
   };
   await until(async()=>(await browser.tabs.get(sourceTab)).status==='complete');
   doc.getElementById('chapter-export').open=true;
+
+  const chapterStatus=doc.getElementById('chapter-status');
+  doc.getElementById('article-read').click();
+  await until(()=>chapterStatus.textContent.startsWith('Review the article'));
+  const draftText=doc.getElementById('chapter-text').value;
+  if(draftText!=='Firefox reader fixture\n\nKeep & preserve <img src=https://never-load.invalid/.> as text.')
+    throw Error('Unexpected article text: '+draftText);
+  doc.getElementById('chapter-form').requestSubmit();
+  await until(()=>chapterStatus.textContent.startsWith('Added to this tab'));
+  doc.getElementById('chapter-download-html').click();
+  await until(()=>chapterStatus.textContent.startsWith('Offline reader download requested'));
   doc.getElementById('chapter-navigation').open=true;
   doc.getElementById('chapter-next-find').click();
   await until(()=>doc.getElementById('chapter-next-destination').textContent===next);
   if((await browser.tabs.get(sourceTab)).url!==start)throw Error('Preview navigated');
   doc.getElementById('chapter-next-open').click();
   await until(async()=>(await browser.tabs.get(sourceTab)).url===next);
-  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,inactiveBackup:phase==='update'?'retained':'restored'};
+  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
