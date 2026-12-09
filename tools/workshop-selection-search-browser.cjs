@@ -16,7 +16,9 @@ async function main() {
     '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
     '<pre id="chapter-two">Final page.\nHeading two.</pre><div id="chapter-long">'+'z'.repeat(32769)+'</div>'+
     '<p id="long">'+ 'x'.repeat(600) +'</p><div id="editable" contenteditable>Do not move draft text</div>'+
-    '<input id="password" type="password" value="fixture-password">'));
+    '<input id="password" type="password" value="fixture-password">'+
+    (req.url.startsWith('/article')?"<article><h1>The heading</h1><p>Intro <a href=\"https://example.invalid/not-contacted\">link</a>.</p><nav><p>Private navigation</p></nav><fieldset contenteditable><p>Draft editor secret</p></fieldset><div style=\"display:none\"><p>Hidden private text</p></div><section style=\"opacity:0\"><p>Transparent secret</p></section><p>First line<br>Second line.</p><pre>line one\n  line two</pre><aside><p>Advertisement</p></aside></article>":'')+
+    (req.url==='/article/ambiguous'?'<article><p>Other source</p></article>':'')));
   let context;
   try {
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
@@ -90,7 +92,7 @@ async function main() {
     const addChapter=chapters.getByRole('button',{name:'Add chapter to draft'});
     const downloadChapters=chapters.getByRole('button',{name:'Download chapters as text'});
     const title=chapters.getByRole('textbox',{name:'Chapter title'});
-    const text=chapters.getByRole('textbox',{name:'Selected chapter text'});
+    const text=chapters.getByRole('textbox',{name:'Reviewed chapter text'});
     await select('chapter-one');
     const sourceId=Number(new URL(workshop.url()).searchParams.get('sourceTab'));
     assert.deepEqual(await panel.evaluate(id=>chrome.tabs.sendMessage(id,{type:'mfgx:reviewedChapterSelection'},{frameId:0}),sourceId),
@@ -130,6 +132,25 @@ async function main() {
     assert.equal(await chapters.locator('ol li').count(),1);
     assert.equal(attempted.length,1,'chapter work cannot contact a provider');
     console.log('Workshop selected chapters: reviewed text, exact ordered local download, no implicit requests, editors and other extension pages refused.');
+    const article=chapters.getByRole('button',{name:'Read the main article',exact:true});
+    await source.goto(origin+'/article');
+    await article.click();
+    await chapters.getByText(/Review the article from 127/).waitFor();
+    assert.equal(await text.inputValue(),'The heading\n\nIntro link.\n\nFirst line\nSecond line.\n\nline one\n  line two');
+    assert.equal(await chapters.locator('ol li').count(),1);
+    await title.fill('Article chapter');
+    await addChapter.click();
+    await chapters.getByText('Article chapter',{exact:true}).waitFor();
+    await source.goto(origin+'/article/ambiguous');
+    await article.click();
+    await chapters.getByText('More than one article is visible. Select the passage you want instead.',{exact:true}).waitFor();
+    assert.equal(await chapters.locator('ol li').count(),2);
+    assert.equal(await text.isVisible(),false);
+    await source.goto(origin+'/no-article');
+    await article.click();
+    await chapters.getByText('No readable main article was found. Select the passage you want instead.',{exact:true}).waitFor();
+    assert.equal(attempted.length,1,'article reading cannot contact other sites');
+    console.log('Workshop article draft: one visible semantic article, exact reviewed structure, no hidden/editor/navigation text, ambiguity refused.');
     await source.close();
     await read.click();
     await workshop.getByText(/^The source tab is unavailable/).waitFor();
