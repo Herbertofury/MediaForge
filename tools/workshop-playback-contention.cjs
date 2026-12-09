@@ -54,8 +54,11 @@ async function measure(context,worker,origin,active) {
     const scan=active?worker.evaluate(async id=>{
       const result=await chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0});
       if(!result?.ok)throw Error(result?.error||'Scan failed');
-      return result.records.map(row=>row.url);
-    },tab).then(urls=>({urls,ms:performance.now()-start})).finally(()=>{scansPending=false;}):Promise.resolve(null);
+      return result.records.map(row=>[
+        row.url,row.type,row.source,row.sources,row.provider,row.original,row.nonDownloadable,row.streamingPage,
+        row.adaptiveKind,row.commonsRevision,row.nasaDerivative,row.ext,row.width,row.height,
+      ]);
+    },tab).then(records=>({records,ms:performance.now()-start})).finally(()=>{scansPending=false;}):Promise.resolve(null);
     const interact=(async()=>{
       for(let i=0;i<6;i++){
         if(scansPending)inputWhilePending++;
@@ -66,7 +69,7 @@ async function measure(context,worker,origin,active) {
     })();
     const [scanned]=await Promise.all([scan,interact]);
     if(scanned){
-      const paths=scanned.urls.map(url=>new URL(url).pathname);
+      const paths=scanned.records.map(([url])=>new URL(url).pathname);
       assert.deepEqual(paths.filter(p=>/^\/photo-\d+\.png$/.test(p)),expected);
       assert.ok(paths.includes('/original.mp4'));
       assert.ok(inputWhilePending>0,'expected timed input during the in-flight deep scan');
@@ -85,7 +88,8 @@ async function measure(context,worker,origin,active) {
     assert.equal(after.rows.filter(r=>r.type==='keydown').length,6);
     assert.ok(after.rows.every(r=>r.playing),'inputs must finish while the test video is playing');
     return {rows:after.rows,span:after.time-before.time,total:after.total-before.total,
-      dropped:after.dropped-before.dropped,scanMs:scanned?.ms??null,inputWhilePending};
+      dropped:after.dropped-before.dropped,scanMs:scanned?.ms??null,inputWhilePending,
+      stableRecordSha:scanned?createHash('sha256').update(JSON.stringify(scanned.records)).digest('hex'):null};
   }finally{await cdp?.detach();await page.close();}
 }
 
@@ -134,6 +138,7 @@ async function main(){
       const rotated=[...modes.slice(shift),...modes.slice(0,shift)];
       return Math.floor(round/modes.length)%2===0?rotated:rotated.reverse();
     };
+    let stableRecordSha;
     for(let r=-1;r<rounds;r++){
       for(const [mode,extension,active] of order(r)) {
         const context=contexts.get(mode);
@@ -145,11 +150,15 @@ async function main(){
           await new Promise(resolve=>setTimeout(resolve,50));
         }
         const result=await measure(context,worker,origin,active);
+        if(result.stableRecordSha){
+          stableRecordSha??=result.stableRecordSha;
+          assert.equal(result.stableRecordSha,stableRecordSha,'media order, source, dimensions and downloadability must agree');
+        }
         if(r>=0)output[mode].push(result);
       }
     }
     console.log(JSON.stringify({rounds,rate,sourceSha256:createHash('sha256').update(original).digest('hex'),
-      exactOrderedDiscovery:count,trustedInputPerRun:12,
+      exactOrderedDiscovery:count,stableMediaMetadataMatched:Boolean(stableRecordSha),trustedInputPerRun:12,
       laneOrder:Array.from({length:rounds},(_,i)=>order(i).map(([mode])=>mode)),
       measurements:Object.fromEntries(Object.entries(output).map(([name,runs])=>[name,{
         keyHandlerMs:stats(runs.flatMap(r=>r.rows.filter(x=>x.type==='keydown').map(x=>x.handler))),
