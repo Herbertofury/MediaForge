@@ -65,13 +65,14 @@
       <div class="smart-note" id="smartNote">Best content hides likely ads, trackers, icons, emoji, avatars, loading assets, and stream fragments without deleting anything. “All” always shows the full scan.</div>
 
       <div class="filter-grid">
-        <label class="compact-field"><span>Type</span><select id="typeFilter">
+        <label class="compact-field"><span id="typeFilterLabel">Type</span><select id="typeFilter" aria-labelledby="typeFilterLabel">
           <option value="all">All media</option>
           <option value="images">Images</option>
           <option value="photo">Photos</option>
           <option value="gif">GIF / animation</option>
           <option value="video">Video</option>
           <option value="audio">Audio</option>
+          <option value="subtitle">Captions / subtitles</option>
           <option value="svg">SVG</option>
         </select></label>
         <label class="compact-field"><span>File size</span><select id="sizeFilter">

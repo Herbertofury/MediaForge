@@ -731,6 +731,24 @@
     return { width: video.videoWidth || 0, height: video.videoHeight || 0 };
   }
 
+  function declaredCaptions(video, add) {
+    // Only explicit WebVTT sidecars directly attached to this player.
+    // Never enable a text track or fetch its URL during discovery.
+    for(const track of video.querySelectorAll(':scope > track[src]')){
+      const kind=track.getAttribute('kind')?.toLowerCase()??'subtitles';
+      if(kind!=='captions'&&kind!=='subtitles')continue;
+      let url;
+      try{url=new URL(track.src);}catch{continue;}
+      if(!/^https?:$/u.test(url.protocol)||url.username||url.password||!/\.vtt$/iu.test(url.pathname))continue;
+      const language=track.getAttribute('srclang')||'';
+      const detail=[track.getAttribute('label')?.trim().slice(0,96),
+        /^[a-zA-Z0-9-]{1,35}$/u.test(language)?language:''].filter(Boolean).join(' · ');
+      add({type:'subtitle',ext:'vtt',mime:'text/vtt',url:url.href,
+        title:(kind==='captions'?'Captions':'Subtitles')+(detail?' · '+detail:''),
+        source:'video-text-track'},'video-text-track');
+    }
+  }
+
   function recordFromElement(el) {
     if (Source?.tiktokPost?.(location.href)) return null;
     if (!(el instanceof Element)) return null;
@@ -992,6 +1010,7 @@
           const url = directMediaUrl(node.currentSrc || node.src);
           const hints = semanticHintsForElement(node, url || node.poster || '');
           if (url) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: directMediaUrl(node.poster) || '', ...decodedVideoDimensions(node, url), source: 'priority-video', context: lightContext(node), filename: fileNameFromUrl(url), ...hints, contentPriority: Math.max(850, Number(hints.contentPriority) || 0) }, 'priority-video', 850);
+          declaredCaptions(node,add);
         } else if (tag === 'audio') {
           const url = directMediaUrl(node.currentSrc || node.src);
           if (url) add({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', title: document.title, source: 'priority-audio', context: lightContext(node), filename: fileNameFromUrl(url), ...semanticHintsForElement(node, url), contentPriority: 850 }, 'priority-audio', 850);
@@ -1061,6 +1080,7 @@
         } else if (tag === 'video') {
           const urls = [node.currentSrc, node.src, ...[...node.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
           for (const url of urls) add({ type: mediaKindFromUrl(url, 'video'), url, ext: X?.fileExt?.(url, 'mp4') || 'mp4', title: document.title, thumb: node.poster || '', ...decodedVideoDimensions(node, url), source: 'video', context: lightContext(node) }, 'video');
+          declaredCaptions(node,add);
           if (node.poster) {
             const poster = directMediaUrl(node.poster);
             if (poster) add({ type: mediaKindFromUrl(poster, 'photo'), url: poster, ext: X?.fileExt?.(poster, 'jpg') || 'jpg', title: `${document.title} poster`, thumb: poster, source: 'video-poster' }, 'video-poster');

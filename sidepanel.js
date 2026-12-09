@@ -147,7 +147,7 @@ function fnv1a(value) {
 function recordId(rec) { return rec._id || `${rec.frameId ?? 0}:${rec.type || 'media'}:${fnv1a(rec.url)}`; }
 function escText(s) { return String(s ?? ''); }
 function prettyType(type) {
-  const map = { photo:'IMG', gif:'GIF', video:'VIDEO', audio:'AUDIO', svg:'SVG' };
+  const map = { photo:'IMG', gif:'GIF', video:'VIDEO', audio:'AUDIO', svg:'SVG', subtitle:'CAPTIONS' };
   return map[type] || String(type || 'MEDIA').toUpperCase();
 }
 function isImage(rec) { return ['photo','gif','svg'].includes(rec?.type); }
@@ -244,7 +244,8 @@ function readFilterState() {
 function passesFilters(rec, filters) {
   if (filters.quick==='creator') {
     if (!creatorVideo(rec,filters.creator)) return false;
-  } else if (Classifier?.quickFilterPass && !Classifier.quickFilterPass(rec,filters.quick)) return false;
+  } else if (!(filters.quick==='smart'&&filters.type==='subtitle'&&rec.type==='subtitle')&&
+      Classifier?.quickFilterPass && !Classifier.quickFilterPass(rec,filters.quick)) return false;
   const type=filters.type;
   if (type !== 'all') {
     if (type === 'images' ? !isImage(rec) : rec.type !== type) return false;
@@ -407,6 +408,7 @@ function describeCard(card,rec){
   };
   chips.replaceChildren();
   add(size,'size');add(pixels);add(ext);add(source,'source');
+  if(rec.type==='subtitle')add(rec.title);
   if(rec.original)add('ORIGINAL');
   if(rec.commonsRevision)add('OLDER REVISION');
   if(rec.nasaDerivative||rec.responsivePreview)add('PREVIEW / DERIVATIVE');
@@ -449,7 +451,7 @@ function createMediaCard(rec,presentation=cardPresentation(rec)) {
     save.title=canStream?'Choose where to save this MP4. Keep the sidebar open.':explanation;
   }
   actions.append(dl,save);
-  if(!rec.streamingPage)actions.append(button('View','view'));
+  if(!rec.streamingPage&&rec.type!=='subtitle')actions.append(button('View','view'));
   actions.append(button('Copy','copy'),button(rec.streamingPage?'Open page':'Open','open'));
   if(presentation.gif){
     const clip=button('Clip GIF','gif-clip','gif');clip.title='Preview and choose a time range before exporting';
@@ -852,7 +854,7 @@ async function mapLimit(items,limit,fn) {
 
 async function probeAllMetadata(source,gen) {
   if(gen!==probeGeneration)return;
-  const candidates=source.filter(r=>!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||needsImageDimensions(r)));
+  const candidates=source.filter(r=>r.type!=='subtitle'&&!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||needsImageDimensions(r)));
   // Preserve complete probing, but put likely user-content first so meaningful
   // media reaches accurate size/resolution state before page chrome and junk.
   candidates.sort((a,b)=>(Number(Boolean(b._class?.likelyContent))-Number(Boolean(a._class?.likelyContent))) || ((Number(b._class?.score)||0)-(Number(a._class?.score)||0)));

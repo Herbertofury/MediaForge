@@ -194,8 +194,8 @@
   }
 
   function expectedMedia(record) {
-    return record?.expectedMedia === true || ['photo','video','audio','gif','svg'].includes(record?.type) ||
-      /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
+    return record?.expectedMedia === true || ['photo','video','audio','gif','svg','subtitle'].includes(record?.type) ||
+      /\.(?:avif|bmp|gif|jpe?g|png|svg|webp|m4a|m4v|mov|mp3|mp4|ogg|ogv|wav|webm|vtt)$/i.test(String(record?.name || record?.filename || record?.zipName || ''));
   }
 
   function unexpectedDocument(mime, record) {
@@ -355,7 +355,7 @@
   function quickFilterPass(rec, mode) {
     const bucket = rec?._class?.bucket || 'content';
     switch (mode) {
-      case 'smart': return Boolean(rec?._class?.likelyContent)&&!rec?.commonsRevision&&!rec?.nasaDerivative&&!rec?.responsivePreview;
+      case 'smart': return Boolean(rec?._class?.likelyContent)&&rec?.type!=='subtitle'&&!rec?.commonsRevision&&!rec?.nasaDerivative&&!rec?.responsivePreview;
       case 'photos': return rec?.type === 'photo' || rec?.type === 'gif' || rec?.type === 'svg';
       case 'video': return rec?.type === 'video' || rec?.type === 'gif';
       case 'audio': return rec?.type === 'audio';
