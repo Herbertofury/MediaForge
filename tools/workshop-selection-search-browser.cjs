@@ -127,29 +127,26 @@ async function main() {
     await addChapter.click();
     await chapters.getByText('This exact passage is already in the draft.',{exact:true}).waitFor();
     await chapters.getByRole('button',{name:'Move up chapter 2',exact:true}).click();
-    await workshop.evaluate(()=>{
-      const api=chrome.downloads, original=api.download;
-      api.download=(...args)=>{
-        api.download=original;
-        return Promise.reject(new Error('Fixture browser refused this download.'));
-      };
-    });
+    const downloads=path.join(profile,'chapter-downloads');
+    await fs.mkdir(downloads);
+    const downloadSession=await context.newCDPSession(workshop);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await downloadChapters.click();
-    await chapters.getByText(/Chapter text save not confirmed.*Fixture browser refused.*draft remains/).waitFor();
+    await chapters.getByText(/Chapter text save not confirmed.*draft remains/).waitFor();
+    assert.deepEqual(await fs.readdir(downloads),[]);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:downloads});
     assert.equal(await chapters.locator('#chapter-rows > li').count(),2,'a failed save preserves the draft');
-    const [chaptersFile]=await Promise.all([workshop.waitForEvent('download'),downloadChapters.click()]);
+    await downloadChapters.click();
     await chapters.getByText('Chapter text saved. The draft remains in this tab.',{exact:true}).waitFor();
     console.log('Workshop chapter save: explicit failure preserves the draft and retry waits for a complete browser receipt.');
-    assert.equal(chaptersFile.suggestedFilename(),'mediaforge-chapters.txt');
-    assert.equal(await fs.readFile(await chaptersFile.path(),'utf8'),
+    assert.equal(await fs.readFile(path.join(downloads,'mediaforge-chapters.txt'),'utf8'),
       '1. Second chapter\n\nFinal page.\nHeading two.\n<img src=https://example.invalid/not-loaded><script>never()</script>\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
 
     const downloadReader=chapters.getByRole('button',{name:'Download offline reader'});
-    const [readerFile]=await Promise.all([workshop.waitForEvent('download'),downloadReader.click()]);
+    await downloadReader.click();
     await chapters.getByText('Offline reader saved. The draft remains in this tab.',{exact:true}).waitFor();
-    assert.equal(readerFile.suggestedFilename(),'mediaforge-chapters.html');
-    const savedReader=path.join(profile,'chapter-reader-fixture.html');
-    await readerFile.saveAs(savedReader);
+    const savedReader=path.join(downloads,'mediaforge-chapters.html');
+    assert.deepEqual((await fs.readdir(downloads)).sort(),['mediaforge-chapters.html','mediaforge-chapters.txt']);
     const reader=await context.newPage(), readerRequests=[];
     reader.on('request',req=>{if(/^https?:/i.test(req.url()))readerRequests.push(req.url());});
     await reader.goto(pathToFileURL(savedReader).href);
