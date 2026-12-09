@@ -138,10 +138,14 @@ function waitForDownload(downloadId,expectedBytes){
   });
 }
 
-function chooseClip(duration){
+function chooseClip(duration,previous){
   const form=document.getElementById('clip-editor'), start=document.getElementById('clip-start'),end=document.getElementById('clip-end');
   const error=document.getElementById('clip-error');
-  document.getElementById('clip-hint').textContent=`Video length: ${duration.toFixed(3)}s. Leave the end blank to use the end of the video.`;
+  if(previous){
+    start.value=String(previous.start);
+    end.value=String(previous.end);
+  }
+  document.getElementById('clip-hint').textContent=(previous?'Previous range restored. Review it before exporting. ':'')+`Video length: ${duration.toFixed(3)}s. Leave the end blank to use the end of the video.`;
   form.hidden=false;video.controls=true;video.classList.add('clip-video');start.focus();
   statusEl.textContent='Preview the video and choose what to export.';
   return new Promise(resolve=>{
@@ -169,9 +173,15 @@ async function renderGif(job,quality,signal){
   const full=resolveGifRange(duration);
   const reviewing=job.reviewRange===true&&!retryClip;
   if(reviewing&&stopButton)stopButton.hidden=true;
-  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):reviewing?await chooseClip(duration):full;
+  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):reviewing?await chooseClip(duration,job.resumeRange):full;
   if(reviewing&&clip&&stopButton)stopButton.hidden=false;
-  if(clip&&job.reviewRange===true)retryClip=clip;
+  if(clip&&job.reviewRange===true){
+    retryClip=clip;
+    // The browser can restore the editor after this tab closes. A transient
+    // save failure here must not interrupt the user's active conversion.
+    try {await chrome.runtime.sendMessage({type:'mfgx:gifRememberClip',jobId,
+      range:{start:clip.start,end:clip.end,duration}});} catch {}
+  }
   if(!clip)return null;
   const filename=clip.trimmed?job.filename.replace(/\.gif$/i,'')+'-clip.gif':job.filename;
   // Keep scheduled samples at two or more centiseconds each for high-motion GIFs.

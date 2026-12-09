@@ -48,8 +48,8 @@ On X use **GIF** on the post or the individual video. The control uses the postâ
 If a converter tab closes before saving begins, **Retry last GIF** in the
 sidebar reopens the same original source with its previous quality, frame
 rate and size settings. This is an explicit retry for the last closed job
-within the current browser session (up to 15 minutes); clip exports ask you
-to confirm the range again. If saving had already started and its outcome
+within the current browser session (up to 15 minutes). Clip exports restore
+the start and end you chose, then ask you to confirm them again. If saving had already started and its outcome
 is uncertain, check Downloads rather than creating a duplicate. The
 sidebar does not retry access-denied or rate-limited sources on your behalf.
 

@@ -96,7 +96,7 @@ function isDownloadableUrl(raw) {
 }
 
 const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:retryClosedGif','mfgx:queueZip','mfgx:openPanel']);
-const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving']);
+const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving','mfgx:gifRememberClip']);
 const GIF_LAST = 'mfgxGifLast';
 const GIF_CLOSED_RETRY = 'mfgxGifClosedRetry';
 const GIF_RETRY_TTL_MS = 15*60*1000;
@@ -718,6 +718,14 @@ function settleGif(message,sender){
     const data=await area.get([key,worker]);
     const job=data[key];
     if(!job|| (data[worker]&&data[worker]!==id))return {ok:false,error:'This converter is no longer active.'};
+    if(message.type==='mfgx:gifRememberClip'){
+      const {start,end,duration}=message.range||{};
+      if(job.reviewRange!==true||job.stage==='saving'||![start,end,duration].every(Number.isFinite)||
+         start<0||end<=start||end>duration)
+        return {ok:false,error:'The clip range could not be retained.'};
+      await area.set({[key]:{...job,resumeRange:{start,end,duration}}});
+      return {ok:true};
+    }
     if(message.type==='mfgx:gifSaving'){
       await area.set({[key]:{...job,stage:'saving'}});
       return {ok:true};
