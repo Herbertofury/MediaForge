@@ -1714,7 +1714,7 @@ sourceDiffForm.addEventListener('submit',event=>{
       sourceDiffRows.append(line);
     }
   }
-  void job.worker.result.then(({state,data})=>finish(state==='deadline'
+  void job.result.then(({state,data})=>finish(state==='deadline'
     ? {message:'Comparison timed out. No partial result was shown. Retry the same files or saved revisions.'}
     : data));
 });
