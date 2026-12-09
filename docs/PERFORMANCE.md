@@ -26,6 +26,14 @@ alongside a 980-rule Workshop file review. It runs all six orders after
 warm-up, samples real key dispatch, browser command round trips and the
 page's long tasks, and also times discovery and review.
 
+The packaged Workshop CI also repeats the same workload with
+`MFGX_WORKSHOP_PAGE_CPU_RATE=4`. The source page's renderer receives the
+same DevTools slowdown factor in all three lanes. This is not emulated
+low-end hardware: it does not throttle the computer, Workshop's worker,
+memory, or the network. The JSON records the factor and scope next to the
+measurements. Use the 1x run on the same browser as the unthrottled reference;
+do not compare absolute timings across different machines as a speed claim.
+
 The check fails if real key input is lost, Workshop review attempts an HTTP
 request, or the two discovery paths disagree on the complete media set. A
 working worker review must classify every input rule, not finish early.

@@ -9,6 +9,9 @@ const {chromium} = require('playwright');
 const lanes = ['bare', 'media', 'workshop'];
 const operation=process.env.MFGX_WORKSHOP_BENCHMARK||'rules';
 assert.ok(['rules','source-diff'].includes(operation),'Use rules or source-diff.');
+const cpuProfile=process.env.MFGX_WORKSHOP_PAGE_CPU_RATE ?? '1';
+assert.ok(['1','2','4','6'].includes(cpuProfile),'Use a page CPU slowdown factor of 1, 2, 4, or 6.');
+const pageCpuRate=Number(cpuProfile);
 const sourcePair=['current','proposed'].map(kind=>Buffer.from(
   Array.from({length:980},(_,i)=>'// fixture '+kind+' '+i+' '+kind.repeat(8)).join(String.fromCharCode(10))+String.fromCharCode(10)));
 const rounds = 6; // two runs in each ordinal position, after one warm-up per lane
@@ -27,8 +30,12 @@ const summary = series => ({p50:percentile(series,0.5),p95:percentile(series,0.9
 
 async function measure(context, mode, origin) {
   const site = await context.newPage();
-  let workshop;
+  let workshop, siteSession;
   try {
+    // Match the renderer profile across all compared lanes. Keep it confined
+    // to the disposable site page, not the Workshop worker or the host.
+    siteSession=await context.newCDPSession(site);
+    await siteSession.send('Emulation.setCPUThrottlingRate',{rate:pageCpuRate});
     const worker = context.serviceWorkers().find(w => w.url().endsWith('/src/background.js'));
     assert.equal(Boolean(worker), mode !== 'bare');
     const networkAttempts = [];
@@ -117,6 +124,7 @@ async function measure(context, mode, origin) {
     if (files) assert.deepEqual(files, expected.map(file=>origin+'/'+file), 'exact fixture discovery');
     return {input:page.input, host, longTasks:page.longTasks, discoveryMs:scanResult?.ms ?? null, reviewMs, files, queuedDuring};
   } finally {
+    await siteSession?.detach().catch(()=>{});
     await site.close();
     await workshop?.close();
   }
@@ -165,7 +173,9 @@ async function main() {
     }
     console.log(JSON.stringify({
       scope:'Loopback Chromium fixture; evidence only, not field INP, equivalent original-script comparison, or a hardware-independent latency threshold.',
-      platform:process.platform, operation, rounds, inputPerLane:rounds*24, nativeDiscoverySet:exactMediaSet.map(url=>new URL(url).pathname),
+      platform:process.platform, operation, rounds, inputPerLane:rounds*24,
+      pageCpuThrottle:{scope:'fixture page renderer; not host CPU or Workshop worker',rate:pageCpuRate},
+      nativeDiscoverySet:exactMediaSet.map(url=>new URL(url).pathname),
       measurements:Object.fromEntries(lanes.map(mode=>{
         const runs=samples[mode];
         const timings = key => runs[0][key] === null ? null : summary(runs.map(run=>run[key]));
