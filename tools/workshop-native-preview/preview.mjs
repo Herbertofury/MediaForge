@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,revokeReviewedSite,reviewNativeScript,inspectReviewedNativeRegistration,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,stopReviewedNativeScripts,revokeReviewedSite,reviewNativeScript,inspectReviewedNativeRegistration,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 import {site as origin,target} from './companion-site.mjs';
@@ -8,6 +8,10 @@ const gecko=target==='firefox';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
+const safeKey='mfgx-native-emergency-stop-v1';
+function safetyLocked(){
+  try {return localStorage.getItem(safeKey)!==null;}catch {return true;}
+}
 const pauseKey='mfgx-native-paused-v1';
 const pauseRecord=()=>localStorage.getItem(pauseKey);
 const restoreKey='mfgx-native-restore-v1';
@@ -35,14 +39,18 @@ let generation=0, pending=null, ready=false, siteGranted=false, busy=false, regi
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
 function state() {
-  ui('source').disabled=busy||paused;
+  const locked=safetyLocked();
+  ui('source').disabled=busy||paused||locked;
+  ui('stop').disabled=busy;
+  ui('exit-safe').hidden=!locked;
+  ui('exit-safe').disabled=busy||!ready||registered!==0;
   const matching=paused ? registered===0&&Boolean(pending?.pausedRecord) : registered===0 ? pending?.prior===null :
     registered===1 && active && pending?.prior?.id===active.id && pending?.prior?.digest===active.digest;
   ui('activate').textContent=paused?'Resume reviewed script':pending?.rollback?'Restore reviewed version':
     registered?'Apply reviewed replacement':'Register reviewed script';
-  ui('activate').disabled=busy||!ready||!siteGranted||!pending||!matching;
+  ui('activate').disabled=busy||locked||!ready||!siteGranted||!pending||!matching;
   ui('grant').hidden=siteGranted && ready;
-  ui('grant').disabled=busy||(!ready&&!gecko)||!pending||registered!==0;
+  ui('grant').disabled=busy||locked||(!ready&&!gecko)||!pending||registered!==0;
   ui('refresh').disabled=busy;
   ui('revoke').hidden=!siteGranted;
   ui('revoke').disabled=busy;
@@ -178,8 +186,10 @@ async function refresh() {
       ui('registrations').append(row);
     }
     status('consent-status',!siteGranted?'No site access for '+origin+'. Review a file before asking the browser.':
+      safetyLocked()&&registered?'Safe mode blocks new registration, but registered scripts remain. Retry the emergency stop.':
       active?'A reviewed script is registered for '+origin+'.':
       registered?'Browser registration could not be verified. It can be removed, but not reused as reviewed.':
+      safetyLocked()?'Safe mode is active. Leave it explicitly before reviewing or registering a script.':
       paused?'The script is paused. Review your saved copy before resuming.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
@@ -216,8 +226,60 @@ async function refresh() {
   state();
 }
 ui('refresh').addEventListener('click',()=>void refresh());
+globalThis.addEventListener('storage',event=>{
+  if(event.key===safeKey||event.key===null) {
+    clearReview();
+    ui('source').value='';
+    if(!busy)void refresh();
+  }
+});
+ui('stop').addEventListener('click',async()=>{
+  if(busy)return;
+  busy=true;clearReview();ui('source').value='';
+  let latched=false, checkedCopy=true;
+  try {
+    await serial(async()=>{
+      try {
+        localStorage.setItem(safeKey,'1');
+        latched=localStorage.getItem(safeKey)==='1';
+      } catch {/* Still try to stop browser execution. */}
+      const api=browserApi.userScripts;
+      try {
+        const entries=(await api.getScripts()).filter(row=>typeof row?.id==='string'&&row.id.startsWith(prefix));
+        if(entries.length===1&&pauseRecord()===null){
+          const current=await inspectReviewedNativeRegistration(entries[0],origin);
+          const original=await readReviewedNativeOriginal({api,id:entries[0].id,origin,expectedDigest:current.digest});
+          const saved=JSON.stringify({digest:original.digest,code:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(original.bytes)});
+          localStorage.setItem(pauseKey,saved);
+          if(pauseRecord()!==saved)checkedCopy=false;
+        } else if(entries.length) checkedCopy=false;
+      } catch {checkedCopy=false;}
+      await stopReviewedNativeScripts(api);
+    });
+    status('outcome',!latched?'New loads were stopped, but safe mode could not be saved. Turn off this companion in the browser.':
+      !checkedCopy?'Safe mode is on. New loads are stopped; an additional recovery copy could not be verified.':
+      'Safe mode is on. New loads are stopped. Any saved script needs review before it can run.');
+  } catch {
+    status('outcome','The stop could not be confirmed. Turn off or remove this companion in the browser.');
+  } finally {await refresh();busy=false;state();ui('outcome').focus();}
+});
+ui('exit-safe').addEventListener('click',async()=>{
+  if(busy||ui('exit-safe').disabled)return;
+  busy=true;clearReview();ui('source').value='';
+  try {
+    await serial(async()=>{
+      const rows=await browserApi.userScripts.getScripts();
+      if(rows.some(row=>typeof row?.id==='string'&&row.id.startsWith(prefix)))
+        throw Error('Workshop scripts are still registered. Retry the emergency stop.');
+      localStorage.removeItem(safeKey);
+      if(safetyLocked())throw Error('Safe mode could not be cleared.');
+    });
+    status('outcome','Safe mode is off. No script was restored.');
+  } catch {status('outcome','Safe mode could not be cleared. Check browser access and retry the emergency stop.');}
+  finally {await refresh();busy=false;state();ui('outcome').focus();}
+});
 ui('grant').addEventListener('click',async()=>{
-  if(!pending||(!ready&&!gecko)||(siteGranted&&ready)||busy||registered!==0)return;
+  if(safetyLocked()||!pending||(!ready&&!gecko)||(siteGranted&&ready)||busy||registered!==0)return;
   busy=true;state();
   try {
     // Call directly from the click; waiting before the request loses Chrome's user gesture.
@@ -275,6 +337,7 @@ ui('activate').addEventListener('click',async()=>{
   const approved=pending;
   try {
     await serial(async()=>{
+      if(safetyLocked())throw Error('Safe mode blocks registration. No script was activated.');
       if((pauseRecord()||null)!==approved.pausedRecord)throw Error('The paused copy changed. Check browser access and review again.');
       if(approved.rollback!==null && localStorage.getItem(restoreKey)!==approved.rollback)
         throw Error('The previous version changed. Review it again before restoring.');

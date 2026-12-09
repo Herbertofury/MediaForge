@@ -243,6 +243,23 @@ export async function readReviewedNativeOriginal({api,id,origin,expectedDigest})
   return {digest:current.digest,bytes:new TextEncoder().encode(current.registration.js.at(-1).code)};
 }
 
+// This extension owns the reviewed prefix. Stop even unreadable registrations
+// carrying that prefix, but do not touch other browser registrations or grants.
+// Caller serializes this with every registration and persistent admission.
+export async function stopReviewedNativeScripts(api) {
+  async function ids() {
+    const rows=await api.getScripts();
+    if(!Array.isArray(rows))throw Error('Browser registrations could not be verified');
+    return rows.filter(row=>typeof row?.id==='string'&&row.id.startsWith(idPrefix)).map(row=>row.id);
+  }
+  const active=await ids();
+  if(active.length) {
+    try {await api.unregister({ids:active});}catch {/* Verify actual outcome below. */}
+  }
+  if((await ids()).length)throw Error('Workshop registrations could not be stopped');
+  return active.length;
+}
+
 // Caller must hold the companion lock. Read back first and last so withdrawing
 // access cannot make a missing registration look like successful revocation.
 export async function revokeReviewedSite({api,permissions,origin}) {

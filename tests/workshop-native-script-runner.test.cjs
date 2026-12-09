@@ -275,3 +275,14 @@ test('metadata aliases preserve inert reviewed values, freeze fields and do not 
  assert.equal(typeof combinedWorld.GM.addStyle,'function');
  assert.equal(combinedWorld.GM_addStyle,undefined);
 });
+
+test('emergency stop removes opaque Workshop registrations but not unrelated slots',async()=>{
+  const {stopReviewedNativeScripts}=await engine;
+  let rows=[{id:'mfgx-reviewed-unreadable',matches:null},{id:'unrelated-test'}];
+  const getScripts=async()=>rows;
+  const unregister=async({ids})=>{rows=rows.filter(row=>!ids.includes(row.id));};
+  await assert.rejects(stopReviewedNativeScripts({getScripts,unregister:async()=>{throw Error('blocked');}}),/could not be stopped/);
+  assert.equal(await stopReviewedNativeScripts({getScripts,unregister}),1);
+  assert.deepEqual(rows,[{id:'unrelated-test'}]);
+  assert.equal(await stopReviewedNativeScripts({getScripts,unregister}),0);
+});
