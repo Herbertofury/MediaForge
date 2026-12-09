@@ -2090,8 +2090,10 @@ let emittedBackupFiles=0;
     await linkUrl.press('Enter');
     await add.getByText(/^Use a canonical listing page/).waitFor();
     assert.equal(await linkName.inputValue(),'OpenUserJS fixture');
+    const liveOu=process.env.MFGX_OPENUSERJS_LIVE==='1';
+    const ouPath=liveOu?'xthexder/Wide_GitHub':'Example/Media_Helper';
     const manual=[
-      ['OpenUserJS fixture','https://openuserjs.org/scripts/Example/Media_Helper','OpenUserJS'],
+      ['OpenUserJS fixture','https://openuserjs.org/scripts/'+ouPath,'OpenUserJS'],
       ['Gist fixture','https://gist.github.com/example/0123456789abcdef0123456789abcdef','GitHub Gists']
     ];
     const publicCountBefore=await page.locator('#saved-catalog-rows > li').count();
@@ -2118,6 +2120,44 @@ let emittedBackupFiles=0;
     assert.deepEqual([catalogRequests.length,githubRequests.length,gitlabRequests.length,catRequests.length],liveCounts);
     assert.deepEqual(attempts,[],'pasted links are never requested in the background');
     console.log('Workshop pasted listing links: local OpenUserJS and Gist bookmarks survive reload, invalid installer refused, no network.');
+    const ouRequests=[],metaUrl='https://openuserjs.org/meta/'+ouPath+'.meta.json';
+    let refused=!liveOu;
+    await context.route(metaUrl,async route=>{
+      ouRequests.push(route.request().url());
+      assert.equal(route.request().method(),'GET');
+      assert.equal(route.request().headers().cookie,undefined);
+      assert.equal(route.request().headers().referer,undefined);
+      if(liveOu)return route.continue();
+      if(refused)return route.fulfill({status:429,contentType:'application/json',body:'{}'});
+      return route.fulfill({contentType:'application/json',json:{UserScript:{
+        name:[{value:'Fixture <metadata>'}],version:[{value:'1.2.3'}],license:[{value:'MIT; https://not-requested.invalid/license'}],
+        description:[{value:'Public only'}],downloadURL:[{value:'https://not-requested.invalid/code'}],
+      }}});
+    });
+    const metaRow=page.locator('#saved-catalog-rows > li').filter({has:page.getByRole('link',{name:'OpenUserJS fixture',exact:true})});
+    const checkOpenUserJs=metaRow.getByRole('button',{name:'Check OpenUserJS metadata for OpenUserJS fixture',exact:true});
+    assert.equal(ouRequests.length,0,'no check before the user asks');
+    await checkOpenUserJs.press('Enter');
+    if(!liveOu){
+      await metaRow.getByText(/OpenUserJS is limiting metadata requests/).waitFor();
+      assert.equal(ouRequests.length,1,'no automatic retry');
+      refused=false;
+      await checkOpenUserJs.press('Enter');
+    }
+    await metaRow.getByText(liveOu?'Public name: Wide GitHub':'Public name: Fixture <metadata>',{exact:true}).waitFor({timeout:11000});
+    await metaRow.getByText(/^Declared version: [0-9]/).waitFor();
+    await metaRow.getByText('Declared license: MIT',{exact:true}).waitFor();
+    assert.equal(await metaRow.getByRole('link',{name:'OpenUserJS fixture',exact:true}).getAttribute('href'),manual[0][1]);
+    assert.doesNotMatch(await metaRow.textContent(),/not-requested[.]invalid/);
+    assert.deepEqual(ouRequests,Array(liveOu?1:2).fill(metaUrl),'one exact metadata request per explicit check');
+    assert.deepEqual(attempts,[],'no code, resource, or alternate page requested');
+    await page.reload();
+    await page.getByText('Search public scripts',{exact:true}).click();
+    await page.getByText('Saved listings',{exact:true}).click();
+    await checkOpenUserJs.waitFor();
+    assert.equal(await metaRow.getByText(/^Public name:/).count(),0,'checked metadata does not persist or refetch');
+    assert.equal(ouRequests.length,liveOu?1:2);
+    console.log('Workshop OpenUserJS metadata: '+(liveOu?'live pinned listing':'exact URL, rate-limited retry')+'; no source download, relabeling, or background request.');
     await secondTab.close();
     console.log('Workshop saved listings: keyboard save, exact cross-provider links, reload and cross-tab removal without network.');
 
