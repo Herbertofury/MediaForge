@@ -130,6 +130,7 @@ jobs:
           MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
+          MFGX_EXTENSION_DIR="$runtime" node tools/shadow-refresh-browser.cjs
           MFGX_WORKSHOP_BENCHMARK=source-diff MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/viewer-instant-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/picviewer-coexistence-browser.cjs
