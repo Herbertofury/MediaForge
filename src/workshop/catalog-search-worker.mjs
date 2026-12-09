@@ -1,5 +1,12 @@
-import {searchCatalog} from './greasy-fork-catalog.mjs';
+import {searchCatalog,checkRevisionHistory} from './greasy-fork-catalog.mjs';
 self.addEventListener('message',async ({data})=>{
-  try {self.postMessage({ok:true,rows:await searchCatalog(data)});}
-  catch(error){self.postMessage({ok:false,message:String(error?.message||'Search failed.').slice(0,150)});}
+  try {
+    if(data?.type==='history'){
+      self.postMessage({ok:true,history:await checkRevisionHistory(data.id,data.slug)});
+    } else {
+      self.postMessage({ok:true,rows:await searchCatalog(data)});
+    }
+  } catch(error){
+    self.postMessage({ok:false,message:String(error?.message||'Request failed.').slice(0,150)});
+  }
 },{once:true});

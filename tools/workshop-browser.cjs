@@ -602,7 +602,8 @@ let emittedBackupFiles=0;
       assert.equal(req.headers().cookie,undefined);
       assert.equal(req.headers().referer,undefined);
       catalogRequests.push(q);
-      if(q==='image viewer'&&process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      if((q==='image viewer'||q==='Picviewer CE')&&process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      if(q==='Picviewer CE')return route.fulfill({json:[{id:24204,name:'Picviewer CE+',url:'https://greasyfork.org/scripts/24204-picviewer-ce'}]});
       if(q==='waiting query') {staleRequested();await obsolete;}
       if(q==='no matching probe')return route.fulfill({json:[]});
       if(q==='rate limit probe')return route.fulfill({status:429,body:'wait'});
@@ -645,6 +646,43 @@ let emittedBackupFiles=0;
       assert.ok(await remote.locator('ol li').count()>0);
       console.log('Workshop live Greasy Fork catalog returned public listings for image viewer through its official API.');
     }
+const historyRequests=[];
+    const slug='24204-picviewer-ce';
+    await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{
+      const req=route.request();
+      assert.equal(req.method(),'GET');
+      assert.equal(req.headers().cookie,undefined);
+      assert.equal(req.headers().referer,undefined);
+      historyRequests.push(req.url());
+      if(process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      const revision=(id,date)=>({version:'2026.1.31.1',created_at:date,
+        url:'https://api.greasyfork.org/en/scripts/'+slug+'?version='+id,
+        code_url:'https://never-load.invalid/do-not-download.user.js'});
+      return route.fulfill({json:[
+        revision(1745758,'2026-01-31T09:37:26Z'),revision(1745794,'2026-01-31T10:58:50.000Z'),
+        {...revision(1745795,'2026-01-31T12:38:50Z'),url:'https://never-load.invalid/other-script?version=1745795'}
+      ]});
+    });
+    await query.fill('Picviewer CE');
+    await searchRemote.click();
+    const pic=remote.locator('#catalog-remote-rows > li').filter({has:page.getByText('Picviewer CE+',{exact:true})});
+    await pic.getByRole('button',{name:'Check revision history'}).waitFor();
+    assert.deepEqual(historyRequests,[],'search must not prefetch history');
+    await pic.getByRole('button',{name:'Check revision history'}).click();
+    const history=remote.getByRole('region',{name:'Picviewer CE+ · revision history'});
+    const later=history.getByRole('link',{name:'View revision 1745794 on Greasy Fork'});
+    const older=history.getByRole('link',{name:'View revision 1745758 on Greasy Fork'});
+    await later.waitFor();await older.waitFor();
+    assert.equal(await later.getAttribute('href'),'https://greasyfork.org/en/scripts/'+slug+'?version=1745794');
+    assert.equal(await older.getAttribute('href'),'https://greasyfork.org/en/scripts/'+slug+'?version=1745758');
+    assert.match(await later.locator('..').innerText(),/2026\.1\.31\.1[\s\S]*Version label reused/);
+    assert.match(await older.locator('..').innerText(),/2026\.1\.31\.1[\s\S]*Version label reused/);
+    assert.equal(historyRequests.length,1);
+    assert.deepEqual(attempts,[],'history must only request exact public metadata and no script files');
+    await query.fill('edit search');
+    assert.equal(await history.isVisible(),false);
+    console.log('Workshop Greasy Fork history: distinct published revisions sharing the same version label, only one explicit metadata request, no script files fetched.');
+
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});

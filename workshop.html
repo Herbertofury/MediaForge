@@ -79,6 +79,12 @@
           </form>
           <p id="catalog-remote-status" class="inspection-state" role="status"></p>
           <ol id="catalog-remote-rows" class="local-library-rows"></ol>
+          <section id="catalog-history" aria-labelledby="catalog-history-title" hidden>
+            <h3 id="catalog-history-title" tabindex="-1"></h3>
+            <p id="catalog-history-status" class="inspection-state" role="status"></p>
+            <button type="button" class="button button-quiet" id="catalog-history-cancel" hidden>Cancel history check</button>
+            <ol id="catalog-history-rows" class="local-library-rows"></ol>
+          </section>
         </details>
         <template id="listing-template">
           <article class="listing">
