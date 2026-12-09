@@ -28,9 +28,10 @@ function uniqueName(name,seen){
 }
 async function fetchResponse(rec,signal){
   const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow',signal});
-  if(response.ok&&globalThis.MediaForgeClassifier?.unexpectedDocument(response.headers?.get?.('Content-Type'),rec)){
+  const document=response.ok&&globalThis.MediaForgeClassifier?.unexpectedDocument(response.headers?.get?.('Content-Type'),rec);
+  if(document){
     await response.body?.cancel?.().catch(()=>{});
-    throw new Error('The site returned a web page instead of media. No archive was downloaded.');
+    throw new Error('The site returned a '+document+' instead of media. No archive was downloaded.');
   }
   return response;
 }

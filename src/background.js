@@ -230,7 +230,9 @@ function browserDownloadResult(previous, item) {
   if (!item || item.id !== row.id) return {...row, state:'unconfirmed'};
   if (item.state === 'complete') {
     if (item.exists === false) return {...row,state:'missing'};
-    if (sourceClassifier?.unexpectedDocument(item.mime,row)) return {...row,state:'unexpected',reason:'HTML_INSTEAD_OF_MEDIA'};
+    const document = sourceClassifier?.unexpectedDocument(item.mime,row);
+    if (document) return {...row,state:'unexpected',reason:document==='JSON document'?'JSON_INSTEAD_OF_MEDIA':
+      document==='problem document'?'PROBLEM_INSTEAD_OF_MEDIA':'HTML_INSTEAD_OF_MEDIA'};
     return {...row,state:'saved'};
   }
   if (item.state === 'interrupted') return {...row, state:'failed',

@@ -11,7 +11,7 @@ const {chromium}=require('playwright');
  try{
   server=http.createServer((req,res)=>{
    if(req.url==='/single')return res.writeHead(200,{'Content-Type':'text/html'}).end(
-    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-stale.mp4"></video><video preload="none" src="/single-html.mp4"></video></main>');
+    '<title>Single download fixture</title><main><video preload="none" src="/single-ok.mp4"></video><video preload="none" src="/single-fail.mp4"></video><video preload="none" src="/single-stale.mp4"></video><video preload="none" src="/single-html.mp4"></video><video preload="none" src="/single-json.mp4"></video></main>');
    if(req.url==='/aged-media'||req.url==='/renewed-media'){
     const src=req.url==='/aged-media'?'<video preload="none" src="/gone-old.mp4"></video><video preload="none" src="/access-refused.mp4"></video>':'<video preload="none" src="/renewed-original.mp4"></video>';
     return res.writeHead(200,{'Content-Type':'text/html'}).end('<title>Expiring media fixture</title><main>'+src+'</main>');
@@ -20,6 +20,7 @@ const {chromium}=require('playwright');
    if(req.url==='/access-refused.mp4'){denied++;return res.writeHead(403,{'Content-Type':'text/plain'}).end('no access');}
    if(req.url==='/renewed-original.mp4'){renewed++;return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);}
    if(req.url==='/single-html.mp4')return res.writeHead(200,{'Content-Type':'text/html; charset=UTF-8'}).end('<title>Media unavailable</title>');
+   if(req.url==='/single-json.mp4')return res.writeHead(200,{'Content-Type':'application/json; charset=UTF-8'}).end('{"error":"expired"}');
    if(req.url==='/single-fail.mp4'&&retryAvailable)
     return res.writeHead(200,{'Content-Type':'video/mp4','Content-Length':exact.length}).end(exact);
    if(req.url==='/never.mp4'||req.url==='/single-fail.mp4'||req.url==='/single-stale.mp4'){
@@ -119,6 +120,13 @@ const {chromium}=require('playwright');
   assert.equal(unexpected.state,'complete');
   assert.match(unexpected.mime,/text\/html/i);
   assert.equal(await fs.readFile(unexpected.filename,'utf8'),'<title>Media unavailable</title>');
+  await button('single-json.mp4').click({timeout:12000});
+  await panel.getByText(/single-json\.mp4: The server returned a JSON document instead of media/).waitFor({timeout:12000});
+  const [unexpectedJson]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-json.mp4');
+  assert.equal(unexpectedJson.state,'complete');
+  assert.equal(await fs.readFile(unexpectedJson.filename,'utf8'),'{"error":"expired"}');
+  await retry.waitFor({state:'hidden'});
+  console.log('Direct media receipt: a successful browser save of JSON is reported as not media and never offers a retry.');
   await button('single-ok.mp4').click({timeout:12000});
   await panel.getByText(/single-ok\.mp4: Saved\./).waitFor({timeout:12000});
   const [completed]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/single-ok.mp4');
