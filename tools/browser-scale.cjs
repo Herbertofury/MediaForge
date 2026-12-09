@@ -5,6 +5,7 @@
 const assert=require('node:assert/strict'), fs=require('node:fs/promises'),http=require('node:http'),
  path=require('node:path'),os=require('node:os');
 const {chromium}=require('playwright');
+const {gzipSync}=require('node:zlib');
 const COUNT=20000, ITERATIONS=5;
 const thumbnail='<svg xmlns="http://www.w3.org/2000/svg" width="512" height="288"><rect width="512" height="288" fill="#5163a4"/></svg>';
 const light=('<div class="decor"><span>Fixture content</span></div>').repeat(2400);
@@ -21,9 +22,17 @@ const tenth=n=>Math.round(n*10)/10;
  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
  const work=await fs.mkdtemp(path.join(parent,'mfgx-browser-scale-'));
  const extension=await fs.realpath(process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..'));
+ const encodedBody=thumbnail.replace('</svg>','<desc>'+'Exact original body '.repeat(1250)+'</desc></svg>');
+ const encoded=gzipSync(encodedBody);
+ let sizeFixtureCalls=0;
  const server=http.createServer((req,res)=>{
   if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(fixture);
   if(req.url==='/frame')return res.writeHead(200,{'Content-Type':'text/html'}).end(sub);
+  if(req.url==='/exact-size.svg'){
+   sizeFixtureCalls++;
+   return res.writeHead(200,{'Content-Type':'image/svg+xml','Content-Encoding':'gzip','Cache-Control':'no-store','Access-Control-Allow-Origin':'*',
+     ...(sizeFixtureCalls===1?{'Timing-Allow-Origin':'*'}:{})}).end(encoded);
+  }
   if(req.url==='/extensionless-art')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail);
   if(/^\/noise\.json\?n=\d+$/.test(req.url))return res.writeHead(200,{'Content-Type':'application/json'}).end('{}');
   if(req.url==='/feature.svg')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail.replace('</svg>','<desc>'+'Full-size fixture media '.repeat(500)+'</desc></svg>'));
@@ -55,6 +64,40 @@ const tenth=n=>Math.round(n*10)/10;
    }
   });
   await worker.evaluate(()=>chrome.storage.local.set({autoProbeSizes:false}));
+  const id=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,origin+'/');
+  assert.ok(id);
+  const timingUrl='http://localhost:'+server.address().port+'/exact-size.svg';
+  const timing=()=>source.evaluate(async url=>{
+   await fetch(url,{mode:'cors',cache:'no-store'}).then(response=>response.arrayBuffer());
+   const deadline=performance.now()+3000;
+   return new Promise((resolve,reject)=>{
+    const read=()=>{
+     const rows=performance.getEntriesByName(url,'resource');
+     if(rows.length>Number(window.__mfgxFixtureTimingCount||0)){
+      window.__mfgxFixtureTimingCount=rows.length;
+      const entry=rows.at(-1);
+      return resolve({bytes:entry.decodedBodySize,encoded:entry.encodedBodySize,transfer:entry.transferSize});
+     }
+     if(performance.now()>deadline)return reject(Error('Browser did not expose a resource timing entry'));
+     setTimeout(read,10);
+    };
+    read();
+   });
+  }, timingUrl);
+  const observedSize=()=>worker.evaluate(async({id,url})=>{
+   const state=await chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0});
+   return state.records.find(record=>record.url===url)?.sizeBytes;
+  },{id,url:timingUrl});
+  const measured=await timing();
+  assert.equal(measured.bytes,Buffer.byteLength(encodedBody));
+  assert.equal(measured.encoded,encoded.length);
+  assert.notEqual(measured.transfer,measured.bytes);
+  assert.equal(await observedSize(),measured.bytes,'size must be the exact decoded payload, not network-transfer bytes');
+  const opaque=await timing();
+  assert.deepEqual(opaque,{bytes:0,encoded:0,transfer:0},'later no-TAO response hides measurements');
+  assert.equal(await observedSize(),measured.bytes,'a later unknown size cannot overwrite known exact bytes');
+  assert.equal(sizeFixtureCalls,2,'media discovery made no extra request');
+  console.log('Media resource sizes: real gzipped payload uses exact decoded bytes and an opaque repeat cannot erase that measurement.');
   if(process.env.MFGX_RESOURCE_BURST==='1'){
    await source.evaluate(async()=>{
     for(let start=0;start<360;start+=24){
@@ -62,8 +105,6 @@ const tenth=n=>Math.round(n*10)/10;
     }
    });
   }
-  const id=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,origin+'/');
-  assert.ok(id);
   const reads=await worker.evaluate(async({id,iterations})=>{
    const results=[];
    for(let i=0;i<iterations;i++){

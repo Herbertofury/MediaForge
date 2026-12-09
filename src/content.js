@@ -899,14 +899,23 @@
       ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin',
       title: document.title,
       thumb: fallback === 'photo' ? url : '',
-      sizeBytes: Number(entry?.encodedBodySize || entry?.transferSize) || 0,
+      // The browser may decompress HTTP content encoding before saving.
+      // Encoded and transfer sizes can differ from the saved body. Treat a
+      // withheld decoded size as unknown rather than guessing from either.
+      sizeBytes: Number(entry?.decodedBodySize) || 0,
       source: `network:${initiator || 'resource'}`
     };
   }
 
   function rememberResourceEntry(entry) {
     const rec = resourceEntryToRecord(entry);
-    if (rec?.url) resourceRecordCache.set(`${rec.type}|${rec.url}`, rec);
+    if (!rec?.url) return false;
+    const key=rec.type+'|'+rec.url;
+    const before=resourceRecordCache.get(key);
+    if (before && ((!rec.sizeBytes && before.sizeBytes) ||
+        (before.sizeBytes===rec.sizeBytes && before.source===rec.source && before.title===rec.title))) return false;
+    resourceRecordCache.set(key,rec);
+    return true;
   }
 
   function primeResourceObserver() {
@@ -916,9 +925,7 @@
         const po = new PerformanceObserver((list) => {
           let changed = false;
           for (const entry of list.getEntries()) {
-            const before = resourceRecordCache.size;
-            rememberResourceEntry(entry);
-            if (resourceRecordCache.size !== before) changed = true;
+            if (rememberResourceEntry(entry)) changed = true;
           }
           if (changed) mediaRevision++;
         });
