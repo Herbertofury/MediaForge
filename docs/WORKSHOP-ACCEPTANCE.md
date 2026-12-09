@@ -267,3 +267,13 @@ published npm package integrity was checked before extracting only the
 ES module and MIT license; both files are SHA-256 checked at packaging.
 The exact Chromium test ZIP grew from 727,918 to 787,262 bytes (59,344
 bytes) for the feature; the parser only starts on an explicit check.
+
+The source-tab performance panel can also sample completed HTTP(S) resource
+loads for the same three seconds. It shows the first 128 browser-reported
+entries (if capped), how many exposed positive transfer sizes, and the sum
+of those reported sizes. Zero or undisclosed values are not counted as cache
+hits or as proof of zero network traffic. The browser's
+[Resource Timing API](https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-transfersize)
+may conceal cross-origin sizes. This is neither complete traffic accounting
+nor a single-script diagnosis. Workshop starts no resource requests, keeps
+no observations outside the panel, and sends no resource URLs.

@@ -891,9 +891,21 @@ startPageSample.addEventListener('click',async event=>{
       const input=answer.inputMs;
       const inputText=Number.isInteger(input)&&input>=16&&input<=3000?'Slowest observed input event: '+input+' ms.':
         input===0?'No input event of 16 ms or longer was reported.':'Input timing unavailable.';
-      finishPageSample(job,taskText+' '+inputText+' Page-level only, no script attribution.');
+      const r=answer.resources;
+      let resourceText='Resource timing unavailable.';
+      if(r&&Number.isInteger(r.count)&&r.count>=0&&r.count<=128&&Number.isInteger(r.sized)&&
+         r.sized>=0&&r.sized<=r.count&&Number.isSafeInteger(r.transferBytes)&&r.transferBytes>=r.sized&&
+         (r.sized>0||r.transferBytes===0)&&typeof r.truncated==='boolean'){
+        const loads=r.count===1?'load':'loads';
+        resourceText=r.count?
+          (r.truncated?'First ':'')+r.count+' completed HTTP '+loads+' observed. '+
+          (r.sized?'Browser reported '+r.transferBytes+' transfer bytes across '+r.sized+' of those loads. ':'')+
+          (r.count>r.sized?(r.count-r.sized)+' had a zero or unavailable transfer size.':''):
+          'No completed HTTP loads were observed during this sample.';
+      }
+      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' Page-level only, no script attribution.');
     }else finishPageSample(job,{
-      unsupported:'This browser does not expose page or input timing for the source tab.',
+      unsupported:'This browser does not expose timing for the source tab.',
       changed:'The source page changed. Nothing was recorded.',
       busy:'This tab is already being sampled. Wait and try again.',
     }[answer?.reason]||'The source tab sample was unavailable.');
