@@ -870,7 +870,7 @@ function updateProgress(done,total,label='Reading file sizes…') {
 function needsImageDimensions(rec){
   if(!isImage(rec)||isVerifiedUpload(rec)||(Number(rec.width)&&Number(rec.height)))return false;
   return /^data:/i.test(rec.url||'')||(/^https?:/i.test(rec.url||'')&&
-    /^(?:image\/)?(?:jpe?g|png|apng|gif|webp)$/i.test(rec.mime||rec.ext||''));
+    /^(?:image\/)?(?:jpe?g|png|apng|gif|webp|avif)$/i.test(rec.mime||rec.ext||''));
 }
 function loadImageDimensions(rec,timeout=7000) {
   if(!needsImageDimensions(rec)||!/^data:/i.test(rec.url||''))return Promise.resolve(null);

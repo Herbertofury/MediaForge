@@ -339,6 +339,13 @@ Automatic metadata enrichment is scheduled at background priority after the init
 
 Media classification is computed once per prepared media record and cached. Quick-filter passes reuse that cached result instead of rescoring dimensions, URL/name hints, source semantics, and provider metadata on every search/filter interaction.
 
+For AVIF still images, the optional remote dimension probe follows the
+primary image's property association rather than trusting the first spatial
+extent in the file. This prevents a thumbnail, alpha layer or tile from
+standing in for the main image. It uses the existing 32 KiB Range limit and
+does not make a second or full-file request. Incomplete, ambiguous, animated
+or transformed layouts keep unknown dimensions. See the [AVIF format specification](https://aomediacodec.github.io/av1-avif/v1.2.0.html).
+
 `npm run perf:smart` parity-checks the cached classifier against recomputing the identical classifier across 30,000 records. On the release environment, median time fell from **55.362 ms** to **0.246 ms** (**225.2x faster; 99.56% less CPU time**) with the same **26,063 result records**.
 
 
