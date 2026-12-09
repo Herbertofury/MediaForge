@@ -1,8 +1,13 @@
-import {MAX_LIBRARY_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup} from './local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup,exportSourceArchive} from './local-library.mjs';
 
 self.addEventListener('message',async ({data:file})=>{
   const start=performance.now();
   try {
+    if(file?.kind==='export-source') {
+      const archive=await exportSourceArchive(file.selected);
+      self.postMessage({ok:true,archive,elapsedMs:performance.now()-start});
+      return;
+    }
     if(file==='export'||file?.kind==='export') {
       const bytes=new TextEncoder().encode(await exportInactiveBackup(file==='export'?undefined:file.selected));
       self.postMessage({ok:true,bytes,elapsedMs:performance.now()-start},[bytes.buffer]);

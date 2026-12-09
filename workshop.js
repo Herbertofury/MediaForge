@@ -1228,6 +1228,7 @@ localForm.addEventListener('submit',async event=>{
 });
 
 const backupDownload=document.getElementById('backup-download');
+const backupSourceZip=document.getElementById('backup-source-zip');
 const backupInput=document.getElementById('backup-file');
 const backupRestore=document.getElementById('backup-restore');
 const backupStatus=document.getElementById('backup-status');
@@ -1252,6 +1253,8 @@ function syncBackupSelection(){
   const busy=Boolean(backupJob||backupWriting);
   backupDownload.textContent=selected?'Download selected backup':'Download library backup';
   backupDownload.disabled=busy;
+  backupSourceZip.textContent=selected?'Download selected scripts ZIP':'Download original scripts ZIP';
+  backupSourceZip.disabled=busy;
   backupSelectionStatus.textContent=selected?selected+' selected for this backup (up to 12).':libraryCount>MAX_BACKUP_COPIES?
     'Download all saved copies, or select up to 12 for a smaller backup.':'';
   backupClearSelection.hidden=!selected;
@@ -1380,13 +1383,14 @@ function startBackupJob(input,exporting,complete,receive) {
     'Backup review timed out. Nothing was restored. Choose the file again to retry.'}),backupWorkerDeadlineMs);
   try {worker.postMessage(input);} catch {finish(null);}
 }
-backupDownload.addEventListener('click',()=>{
-  if(backupJob||backupWriting||backupDownload.disabled)return;
+function downloadBackup(button,sourceZip){
+  if(backupJob||backupWriting||button.disabled)return;
   const selected=backupSelected.size?[...backupSelected]:undefined;
   const complete=measured('backup-export');
   sayBackup('Preparing backup locally. Nothing downloaded yet.');
-  startBackupJob(selected?{kind:'export',selected}:'export',true,complete,async (result,canceledFocus)=>{
-    if(result?.ok!==true || !(result.bytes instanceof Uint8Array)) {
+  startBackupJob({kind:sourceZip?'export-source':'export',selected},button,complete,async (result,canceledFocus)=>{
+    const available=sourceZip?result?.archive instanceof Blob:result?.bytes instanceof Uint8Array;
+    if(result?.ok!==true || !available) {
       sayBackup(result?.message || 'Could not prepare the backup. Try downloading it again.');
       complete('refused',result?.elapsedMs);
     } else {
@@ -1395,8 +1399,9 @@ backupDownload.addEventListener('click',()=>{
       syncBackupSelection();
       sayBackup('Waiting for the browser to confirm the backup save.');
       try {
-        await saveLocalBlob(new Blob([result.bytes],{type:'application/json'}),'mediaforge-inactive-library.json','Backup');
-        sayBackup('Backup saved. No approvals or settings included.');
+        const blob=sourceZip?result.archive:new Blob([result.bytes],{type:'application/json'});
+        await saveLocalBlob(blob,sourceZip?'mediaforge-original-scripts.zip':'mediaforge-inactive-library.json','Backup');
+        sayBackup(sourceZip?'Original scripts ZIP saved. No approvals or settings included.':'Backup saved. No approvals or settings included.');
         complete('complete',result.elapsedMs);
       } catch(error) {
         sayBackup('Backup save not confirmed. '+String(error?.message||error).slice(0,160));
@@ -1408,14 +1413,16 @@ backupDownload.addEventListener('click',()=>{
         syncBackupCount();
       }
     }
-    if(canceledFocus)backupDownload.focus();
+    if(canceledFocus)button.focus();
   });
-});
+}
+backupDownload.addEventListener('click',()=>downloadBackup(backupDownload,false));
+backupSourceZip.addEventListener('click',()=>downloadBackup(backupSourceZip,true));
 backupCancel.addEventListener('click',()=>{
   const job=cancelBackupJob(true);
   if(!job)return;
   sayBackup(job.exporting?'Backup preparation canceled. Nothing was downloaded.':'Backup review canceled. No copies were restored.');
-  (job.exporting?backupDownload:backupInput).focus();
+  (job.exporting||backupInput).focus();
 });
 window.addEventListener('pagehide',()=>cancelBackupJob());
 backupInput.addEventListener('change',()=>{

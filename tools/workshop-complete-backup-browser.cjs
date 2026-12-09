@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {createHash}=require('node:crypto');
+const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
 
 (async()=>{
@@ -54,6 +55,29 @@ const {chromium}=require('playwright');
     const exportRow=JSON.parse(received);
     assert.deepEqual([exportRow.format,exportRow.version,exportRow.files.length],['mediaforge-inactive-library',2,120]);
     assert.deepEqual(exportRow.files.map(f=>[f.sha256,digest(Buffer.from(f.base64,'base64'))]),ids.map(id=>[id,id]));
+    async function readSourceArchive(buttonName){
+      const button=page.getByRole('button',{name:buttonName,exact:true});
+      const [zipFile]=await Promise.all([page.waitForEvent('download'),button.click()]);
+      await page.getByText('Original scripts ZIP saved. No approvals or settings included.',{exact:true}).waitFor();
+      const python=process.env.MFGX_PYTHON||(process.platform==='win32'?'python':'python3');
+      const read=[
+        'import hashlib, json, sys, zipfile',
+        'with zipfile.ZipFile(sys.argv[1]) as z:',
+        '    print(json.dumps([[n,hashlib.sha256(z.read(n)).hexdigest()] for n in z.namelist()]))',
+      ].join('\n');
+      const rows=JSON.parse(execFileSync(python,['-B','-c',read,await zipFile.path()],{timeout:15000}));
+      for(const [name,hash] of rows){
+        assert.match(name,/^script-[a-zA-Z0-9-]+\.user\.js$/u);
+        assert.ok(name.endsWith(hash+'.user.js'));
+      }
+      if(process.env.MFGX_KEEP_SOURCE_ZIP==='1'&&buttonName==='Download original scripts ZIP'){
+        const retained=path.join(parent,path.basename(owned)+'-source-portable.zip');
+        await fs.copyFile(await zipFile.path(),retained,require('node:fs').constants.COPYFILE_EXCL);
+        console.log('Retained source portability test archive: '+retained);
+      }
+      return rows.map(([,hash])=>hash).sort();
+    }
+    assert.deepEqual(await readSourceArchive('Download original scripts ZIP'),ids);
     await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       for(const row of await lib.listLocalCopies())await lib.removeLocalCopy(row.id);
@@ -68,12 +92,18 @@ const {chromium}=require('playwright');
     await page.getByText('A backup file does not match its fingerprint. Nothing was restored.',{exact:true}).waitFor();
     assert.equal(await restore.isEnabled(),false);
     await picker.setInputFiles({name:'workshop-backup.json',mimeType:'application/json',buffer:received});
-    await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:true}).waitFor();
+    await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:true}).waitFor().catch(async error=>{
+      throw Error('Restore status: '+await page.locator('#backup-status').textContent(),{cause:error});
+    });
     await page.getByLabel('Expected originals (optional)',{exact:true}).fill('120');
     assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
     await restore.click();
     await page.getByText('120 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
     assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).map(x=>x.id).sort()),ids);
+    const choice=page.locator('input[data-backup-copy]').first();
+    await choice.check();
+    assert.deepEqual(await readSourceArchive('Download selected scripts ZIP'),[await choice.getAttribute('data-backup-copy')]);
+    await page.getByRole('button',{name:'Clear backup selection',exact:true}).click();
     if(process.env.MFGX_FULL_MANAGER==='1'){
       const {buildStoredZip}=require('../src/zip-core.js');
       const originals=Array.from({length:120},(_,i)=>{
@@ -97,7 +127,6 @@ const {chromium}=require('playwright');
       const cliInput=path.join(owned,'cli-manager.zip'),cliOutput=path.join(owned,'cli-reviewed.json');
       await fs.writeFile(cliInput,zip,{flag:'wx'});
       const python=process.env.MFGX_PYTHON||(process.platform==='win32'?'python':'python3');
-      const {execFileSync}=require('node:child_process');
       execFileSync(python,['-B',path.join(__dirname,'workshop_vm_backup.py'),cliInput,
         '--expected-count','120','--inactive-backup',cliOutput],{timeout:20000});
       const converted=await fs.readFile(cliOutput);

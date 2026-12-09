@@ -1,5 +1,6 @@
 import {inspectUserscriptMetadata} from './script-metadata.js';
 import {parseStrictJSON} from './strict-json.mjs';
+import '../zip-core.js';
 
 export const MAX_LIBRARY_BYTES = 256 * 1024;
 export const MAX_COPIES = 120;
@@ -161,7 +162,7 @@ export const MAX_BACKUP_BYTES=4*1024*1024+4096;
 export const MAX_LIBRARY_BACKUP_BYTES=MAX_COPIES*(4*Math.ceil(MAX_LIBRARY_BYTES/3)+96)+4096;
 const largeBackupPrefix='{"format":"mediaforge-inactive-library","version":2,"files":[';
 
-export async function exportInactiveBackup(selected) {
+async function readBackupCopies(selected) {
   const ids=Array.isArray(selected)&&selected.length<=MAX_BACKUP_COPIES?Array.from(selected):null;
   if(selected!==undefined&&(!ids?.length||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/u.test(id))||
      new Set(ids).size!==ids.length))
@@ -193,10 +194,28 @@ export async function exportInactiveBackup(selected) {
   if(copies.some(({entry,bytes})=>!entry||!(bytes instanceof ArrayBuffer)))
     throw Error('A selected original is missing. Refresh the library and try again. Nothing was downloaded.');
   copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
-  const files=[];
   for(const {entry,bytes} of copies) {
     const checked=await fingerprintLocalBytes(bytes);
     if(checked.id!==entry.id || checked.size!==entry.size) throw Error('A saved copy no longer matches its fingerprint.');
+  }
+  return copies;
+}
+
+export async function exportSourceArchive(selected) {
+  const copies=await readBackupCopies(selected);
+  if(!copies.length)throw Error('Save an inactive original before exporting a source ZIP.');
+  return globalThis.MediaForgeZipCore.buildStoredZip(copies.map(({entry,bytes})=>{
+    // ASCII and a fixed prefix keep each name a flat, portable path. Full
+    // fingerprints distinguish revisions even if names are identical.
+    const label=String(entry.name??'').replace(/[^a-z0-9]+/giu,'-').slice(0,60).replace(/^-+|-+$/gu,'');
+    return {name:'script-'+(label?label+'-':'')+entry.id+'.user.js',data:bytes};
+  }));
+}
+
+export async function exportInactiveBackup(selected) {
+  const copies=await readBackupCopies(selected);
+  const files=[];
+  for(const {entry,bytes} of copies) {
     const raw=new Uint8Array(bytes);
     let binary='';
     for(let start=0;start<raw.length;start+=8192) binary+=String.fromCharCode(...raw.subarray(start,start+8192));

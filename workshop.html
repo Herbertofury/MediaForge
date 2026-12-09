@@ -324,8 +324,10 @@
         <p class="hint">Includes original script files only. Keep this backup private if your scripts contain personal data. Permissions, approvals, and browser settings are never included.</p>
         <div class="inspect-actions">
           <button type="button" class="button button-quiet" id="backup-download">Download library backup</button>
+          <button type="button" class="button button-quiet" id="backup-source-zip" aria-describedby="backup-source-hint">Download original scripts ZIP</button>
           <button type="button" class="button button-quiet" id="backup-clear-selection" hidden>Clear backup selection</button>
         </div>
+        <p id="backup-source-hint" class="hint">Use the ZIP to extract individual .user.js files for another manager. To restore this library in Workshop, use the JSON backup.</p>
         <p id="backup-selection-status" class="hint" role="status" tabindex="-1"></p>
         <form class="rules-form" id="backup-form">
           <label for="backup-file">Choose a Workshop backup</label>
