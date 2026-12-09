@@ -91,6 +91,22 @@ try{
  await fs.writeFile(path.join(out,'verified-complete.zip'),bytes);
  await successPage.screenshot({path:path.join(out,'complete.png')});
  evidence.checks.restoredAccessDownloadsCompleteSelection=true;evidence.checks.originalBytesAndCRCsMatch=true;evidence.checks.successReceiptRequiresCompletedDownload=true;evidence.checks.longDuplicateNamesRetainSelectionOrder=true;
+ await context.addInitScript(()=>{
+   if(!location.href.endsWith('/zipper.html#hidden-memory'))return;
+   Object.defineProperty(navigator.storage,'getDirectory',{value:undefined,configurable:true});
+   window.requestAnimationFrame=()=>{throw Error('Memory ZIP must not require paint.');};
+ });
+ const noPaint=await openJob('hidden-memory');
+ await noPaint.waitForFunction(()=>document.querySelector('#status').textContent.includes('ZIP saved'));
+ const memoryReceipt=await receiptFor('hidden-memory');
+ assert.equal(memoryReceipt.mode,'memory-zip32');
+ const [memoryDownload]=await control.evaluate(id=>chrome.downloads.search({id}),memoryReceipt.downloadId);
+ assert.equal(memoryDownload.state,'complete');
+ execFileSync('unzip',['-tqq',memoryDownload.filename]);
+ assert.deepEqual(execFileSync('unzip',['-p',memoryDownload.filename,longName]),bodies['/one']);
+ assert.deepEqual(execFileSync('unzip',['-p',memoryDownload.filename,secondName]),bodies['/two']);
+ evidence.checks.memoryArchiveCompletesWithoutAnimationFrames=true;
+ console.log('Memory ZIP: fallback completed without animation frames and both source files matched byte for byte.');
  const gifJob='gif-complete';
  await control.evaluate(async({gifJob,origin})=>chrome.storage.session.set({[`gifJob:${gifJob}`]:{sourceUrl:origin+'/gif-source',filename:'verified.gif',fps:5,saveAs:false}}),{gifJob,origin});
  const gifPage=await context.newPage();gifPage.on('pageerror',e=>evidence.errors.push(String(e)));

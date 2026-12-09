@@ -123,7 +123,14 @@ async function run(){
   if(errors.length)throw new Error(`${errors.length} of ${records.length} selected files failed to fetch. No archive was downloaded. Retry the selection after restoring access. First error: ${errors[0].error}`);
   const okFiles=files;
   statusEl.textContent='Building ZIP locally…';setProgress(82,`${okFiles.length} file${okFiles.length===1?'':'s'} ready`);
-  await new Promise(requestAnimationFrame);
+  // The in-memory fallback can run in a background tab or browser panel
+  // whose compositor never requests a frame. Yield one task without waiting
+  // for paint; saving must not depend on whether this tab is visible.
+  await new Promise(resolve=>{
+    const channel=new MessageChannel();
+    channel.port1.onmessage=()=>{channel.port1.close();channel.port2.close();resolve();};
+    channel.port2.postMessage(null);
+  });
   await save(MediaForgeZipCore.buildStoredZip(okFiles),'memory-zip32');
 }
 
