@@ -81,3 +81,8 @@ The prompt remained pending in the isolated headless browser. Accepted
 optional permission and HTTPS-site execution have not been qualified;
 the positive execution and rollback tests above still use the separate
 loopback fixture with a test-only manifest grant.
+
+A separate Chromium fixture with a required test grant verified partial
+failure honestly: the native registration was removed and stopped running
+on new loads even though Chromium refused to release the required grant.
+The companion does not report full site revocation when that happens.

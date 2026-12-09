@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,revokeReviewedSite,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 import {site as origin} from './companion-site.mjs';
@@ -86,16 +86,7 @@ ui('revoke').addEventListener('click',async()=>{
   if(!siteGranted||busy)return;
   busy=true;state();
   try {
-    await serial(async()=>{
-      // Disable only this companion's recorded registrations before releasing
-      // its exact site grant. Re-granting later must not resurrect a script.
-      const entries=await chrome.userScripts.getScripts();
-      for(const entry of entries)if(entry.id.startsWith(prefix))await deactivateReviewedNativeScript(chrome.userScripts,entry.id);
-      if(await chrome.permissions.contains(permission) && !await chrome.permissions.remove(permission))throw Error('Site grant was not removed');
-      if(await chrome.permissions.contains(permission) || (await chrome.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
-        throw Error('The browser still reports site access or a registration');
-      }
-    });
+    await serial(()=>revokeReviewedSite({api:chrome.userScripts,permissions:chrome.permissions,origin}));
     clearReview();
     ui('source').value='';
     status('review-status','No source selected. Nothing is registered.');

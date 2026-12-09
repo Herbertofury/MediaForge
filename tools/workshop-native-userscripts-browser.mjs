@@ -182,6 +182,15 @@ try{
  await preview.getByText('Registration removed. New page loads will not run it.',{exact:true}).waitFor();
  await negative(target);
  console.log('Workshop rehearsal UI: choose file, safe default, explicit registration, reload, and verified removal in Chromium.');
+ await register();
+ await positive();
+ await assert.rejects(control.evaluate(async()=>{
+   const {revokeReviewedSite}=await import('/runner.mjs');
+   return revokeReviewedSite({api:chrome.userScripts,permissions:chrome.permissions,origin:'http://127.0.0.1'});
+ }));
+ await negative(target);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ console.log('Scoped companion revocation: real registration removed even when the browser refused to release its test-only required grant.');
  // A second isolated profile has no required host permissions at all.
  // Do not synthesize acceptance of a browser permission prompt.
  await context.close();
