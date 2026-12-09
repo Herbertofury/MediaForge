@@ -19,6 +19,16 @@ on the current [Functions listing](https://developer.wordpress.org/reference/fun
 
 **Compare script versions** compares two complete local metadata headers before an update. It puts differences in site scope, grants, execution settings, dependencies, update sources and unrecognized fields first, including removals and changes in directive order. It makes no claims about changes to the executable body or whether a broader-looking pattern really grants more access. The form does not fetch, save, approve or install either version.
 
+The optional **local scope preview** compares both headers against one
+HTTP(S) page URL without opening it. It recognizes a narrow subset of
+[documented match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)
+with exact or wildcard hosts, literal paths and one trailing path wildcard
+plus matching exclusions. Ports, credentials, queries, fragments and
+patterns that need manager-specific interpretation are not assessed.
+Neither a match nor an overlap is a safety, permission, runtime or
+conflict verdict. The pasted URL is not displayed in the report, stored,
+or sent anywhere.
+
 ## Verified source inventory, not a feature-completion verdict
 
 The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.
