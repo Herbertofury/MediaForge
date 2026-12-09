@@ -787,14 +787,19 @@
     if (!start) return;
     const queue = [start];
     let inspected = 0;
-    while (queue.length) {
-      const root = queue.shift();
+    for (let cursor = 0; cursor < queue.length; cursor++) {
+      const root = queue[cursor];
       let walker;
       try { walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT); } catch (_) { walker = null; }
       if (!walker) continue;
       let el = walker.currentNode === root ? walker.nextNode() : walker.currentNode;
       while (el) {
-        if (el.shadowRoot && registerShadowRoot(el.shadowRoot)) queue.push(el.shadowRoot);
+        const shadow = el.shadowRoot;
+        if (shadow) {
+          // Existing open roots can acquire new nested roots between scans.
+          registerShadowRoot(shadow);
+          queue.push(shadow);
+        }
         if (++inspected % 320 === 0) await cooperativeYield();
         el = walker.nextNode();
       }
@@ -805,7 +810,10 @@
   function collectRoots() {
     for (let i = openRoots.length - 1; i > 0; i--) {
       const host = openRoots[i]?.host;
-      if (host && !host.isConnected) openRoots.splice(i, 1);
+      if (host && !host.isConnected) {
+        knownRoots.delete(openRoots[i]);
+        openRoots.splice(i, 1);
+      }
     }
     return openRoots;
   }

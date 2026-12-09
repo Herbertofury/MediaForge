@@ -42,6 +42,17 @@ flowchart TD
 
 When supported, MediaForge uses the Prioritized Task Scheduling API's `scheduler.yield()` / `scheduler.postTask()` behavior. Fallback paths use idle callbacks or a zero-delay task so the extension remains compatible with Chromium environments that do not expose the newer scheduler API.
 
+On explicit scans, known open shadow roots are traversed again so they can
+reveal new nested media. Detached roots leave the working list and are
+eligible again if reattached. This adds no observer to generic pages.
+Run tools/shadow-refresh-browser.cjs with a packaged candidate to check
+nested media, detachment, reattachment and zero linked-media requests.
+The optional paired Windows Chromium fixture measured 19.65 ms baseline /
+19.85 ms candidate median across 24 unchanged-output scans per build, on
+18,000 ordinary elements plus an existing shadow link. This is a
+correctness fix, not a measured speedup. A trial reducing page yield
+frequency was dropped; the original yield cadence stays in place.
+
 ## Dirty-region X updates
 
 X is a constantly mutating SPA. Earlier behavior could rescan all articles after every mutation. 0.3 tracks the article containing an added subtree and only reprocesses that dirty article, with one full initial sweep.
