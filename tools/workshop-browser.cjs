@@ -475,6 +475,37 @@ async function main() {
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
     console.log('Workshop backup recovery: unresponsive worker terminated once, no partial restore, focus restored, same file retried.');
+    const alternatives=[1,2].map(id=>Buffer.from('\uFEFF// ==UserScript==\r\n// @name Restore same-name example\r\n' +
+      '// @namespace restore-local\r\n// @version 1\r\n// ==/UserScript==\r\nwindow.restoreFixtureRan='+id+';\r\n'));
+    const shortlist={...combined,files:alternatives.map(bytes=>({sha256:digest(bytes),base64:bytes.toString('base64')}))};
+    await uploadBackup(shortlist);
+    const choiceGroup=page.getByRole('group',{name:'Originals to restore',exact:true});
+    const allOriginals=choiceGroup.getByRole('checkbox',{name:'All verified originals',exact:true});
+    await allOriginals.waitFor();
+    assert.equal(await allOriginals.isChecked(),true);
+    await allOriginals.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await backupRestore.isEnabled(),false,'an empty review cannot be submitted');
+    const chosenRestore=choiceGroup.getByRole('checkbox',{name:new RegExp(digest(alternatives[1]).slice(0,12))});
+    await chosenRestore.focus();
+    await page.keyboard.press('Space');
+    assert.equal(await allOriginals.evaluate(node=>node.indeterminate),true);
+    await expectedCount.fill('1');
+    await countStatus.getByText('Expected 1 originals, but this backup contains 2. Nothing was restored.',{exact:true}).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false,'the expected count validates the archive rather than selected rows');
+    await expectedCount.fill('2');
+    assert.equal(await chosenRestore.isChecked(),true);
+    await backupRestore.click();
+    await page.getByText('1 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+    const selective=libraryRows.filter({hasText:digest(alternatives[1])});
+    assert.equal(await libraryRows.filter({hasText:digest(alternatives[0])}).count(),0);
+    const [preserved]=await Promise.all([page.waitForEvent('download'),selective.getByRole('button',{name:/^Download copy of /}).click()]);
+    assert.deepEqual(await fs.readFile(await preserved.path()),alternatives[1]);
+    assert.equal(await page.evaluate(()=>window.restoreFixtureRan),undefined);
+    assert.equal(attempts.length,networkBeforeBackup);
+    await selective.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await selective.waitFor({state:'detached'});
+    console.log('Workshop selective restore: keyboard chose one exact same-name original; whole-archive count stayed enforced, no unselected bytes installed or fetched.');
     const directOriginal=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),
       Buffer.from('// ==UserScript==\r\n// @name Direct Tampermonkey Fixture\r\n// @namespace local-test\r\n' +
         '// @grant none\r\n// ==/UserScript==\r\nthrow Error("must not run");\r\n')]);

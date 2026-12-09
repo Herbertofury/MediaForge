@@ -1135,6 +1135,11 @@ const backupExpectedCount=document.getElementById('backup-expected-count');
 const backupCountStatus=document.getElementById('backup-count-status');
 const backupSelectionStatus=document.getElementById('backup-selection-status');
 const backupClearSelection=document.getElementById('backup-clear-selection');
+const backupRestorePreview=document.getElementById('backup-restore-preview');
+const backupRestoreAll=document.getElementById('backup-restore-all');
+const backupRestoreChoices=document.getElementById('backup-restore-choices');
+const backupRestoreChoiceStatus=document.getElementById('backup-restore-choice-status');
+const backupRestoreSelected=new Set();
 // One deadline per explicitly started review/export, with no idle polling.
 const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
@@ -1167,11 +1172,51 @@ function syncBackupCount(){
   const message=!valid?'Enter a whole number from 1 to 12, or leave this blank.':
     wrong?'Expected '+raw+' originals, but this backup contains '+found+'. Nothing was restored.':'';
   if(backupCountStatus.textContent!==message)backupCountStatus.textContent=message;
-  const ready=Boolean(found)&&valid&&!wrong&&!backupJob&&!backupInput.disabled;
+  const chosen=backupRestoreSelected.size;
+  backupRestorePreview.disabled=Boolean(backupJob||backupWriting||backupInput.disabled);
+  backupRestoreAll.checked=Boolean(found)&&chosen===found;
+  backupRestoreAll.indeterminate=Boolean(chosen)&&chosen!==found;
+  if(found){
+    const choiceText=chosen+' of '+found+' selected. The expected count still checks the whole backup.';
+    if(backupRestoreChoiceStatus.textContent!==choiceText)backupRestoreChoiceStatus.textContent=choiceText;
+  }else backupRestoreChoiceStatus.textContent='';
+  const ready=Boolean(chosen)&&valid&&!wrong&&!backupRestorePreview.disabled;
   backupRestore.disabled=!ready;
   return ready;
 }
 backupExpectedCount.addEventListener('input',syncBackupCount);
+function setBackupRestorePreview(copies){
+  backupPreview=copies;
+  backupRestoreSelected.clear();
+  backupRestoreChoices.replaceChildren();
+  backupRestorePreview.hidden=!copies?.length;
+  for(const {entry} of copies||[]){
+    const row=element('li',''),label=element('label',''),toggle=element('input','');
+    toggle.type='checkbox';
+    toggle.checked=true;
+    toggle.dataset.restoreCopy=entry.id;
+    label.append(toggle,document.createTextNode(' '+storedName(entry)+(entry.version?' · '+entry.version:'')+' · '+entry.id.slice(0,12)));
+    row.append(label);backupRestoreChoices.append(row);
+    backupRestoreSelected.add(entry.id);
+  }
+  syncBackupCount();
+}
+backupRestoreChoices.addEventListener('change',event=>{
+  const input=event.target;
+  if(!input.matches('input[data-restore-copy]')||backupRestorePreview.disabled)return;
+  if(input.checked)backupRestoreSelected.add(input.dataset.restoreCopy);
+  else backupRestoreSelected.delete(input.dataset.restoreCopy);
+  syncBackupCount();
+});
+backupRestoreAll.addEventListener('change',()=>{
+  if(backupRestorePreview.disabled)return;
+  backupRestoreSelected.clear();
+  for(const input of backupRestoreChoices.querySelectorAll('input[data-restore-copy]')){
+    input.checked=backupRestoreAll.checked;
+    if(input.checked)backupRestoreSelected.add(input.dataset.restoreCopy);
+  }
+  syncBackupCount();
+});
 function detachBackupJob(job) {
   if(backupJob!==job)return false;
   backupJob=null;
@@ -1201,6 +1246,7 @@ function startBackupJob(input,exporting,complete,receive) {
   backupRestore.disabled=true;
   syncBackupSelection();
   if(exporting)backupInput.disabled=true;
+  syncBackupCount();
   function finish(result) {
     const canceledFocus=document.activeElement===backupCancel;
     if(!detachBackupJob(job))return;
@@ -1254,8 +1300,7 @@ backupCancel.addEventListener('click',()=>{
 window.addEventListener('pagehide',()=>cancelBackupJob());
 backupInput.addEventListener('change',()=>{
   cancelBackupJob();
-  backupPreview=undefined;
-  syncBackupCount();
+  setBackupRestorePreview();
   const file=backupInput.files[0];
   // Keep the File snapshot, not the picker's selection. Browsers can suppress
   // change when the same file is chosen to replace an in-flight review.
@@ -1277,18 +1322,12 @@ backupInput.addEventListener('change',()=>{
       return;
     }
     const copies=result.copies;
-    backupPreview=copies;
-    syncBackupCount();
+    setBackupRestorePreview(copies);
     sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
     if(result.source==='tampermonkey')backupStatus.append(element('p','Tampermonkey File export. Settings, values and permissions will not be restored.'));
     if(result.source==='scriptcat')backupStatus.append(element('p','ScriptCat local backup. Settings, values and permissions will not be restored.'));
     if(result.source==='greasemonkey')backupStatus.append(element('p','Greasemonkey 4 local backup. Settings, values and permissions will not be restored.'));
     if(result.source==='violentmonkey')backupStatus.append(element('p','Violentmonkey local backup. Settings, values and permissions will not be restored.'));
-    if(copies.length){
-      const names=element('ul','');
-      for(const {entry} of copies)names.append(element('li',storedName(entry)+(entry.version ? ' · '+entry.version : '')));
-      backupStatus.append(names);
-    }
     complete('complete',result.elapsedMs);
     if(canceledFocus)(backupRestore.disabled ? (copies.length?backupExpectedCount:backupInput) : backupRestore).focus();
   });
@@ -1296,16 +1335,17 @@ backupInput.addEventListener('change',()=>{
 document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(!syncBackupCount()) return;
-  const copies=backupPreview;
+  const copies=backupPreview.filter(({entry})=>backupRestoreSelected.has(entry.id));
   backupWriting=true;
   backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
   syncBackupSelection();
+  syncBackupCount();
   try {
     const result=await restoreInactiveBackup(copies);
     if(result.full){
-      sayBackup('Not enough room for every copy. Remove unused copies, then retry. Nothing was restored.');
+      sayBackup('Not enough room for the selected copies. Select fewer or free space, then retry. Nothing was restored.');
     } else {
-      backupPreview=undefined;
+      setBackupRestorePreview();
       backupInput.value='';
       backupExpectedCount.value='';
       await renderLocalCopies();

@@ -18,6 +18,10 @@
 .rules summary { color: var(--accent); font-weight: 750; cursor: pointer; }
 .rules-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .rules-form input, .pane input[type="file"] { max-width: 100%; min-width: 0; }
+#backup-restore-preview { flex-basis: 100%; min-width: 0; border: 1px solid var(--line); border-radius: 10px; margin: 0; }
+#backup-restore-preview legend { color: var(--accent); font-weight: 650; }
+#backup-restore-preview label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .55rem; align-items: start; overflow-wrap: anywhere; }
+#backup-restore-preview input { accent-color: var(--accent); }
 .rules-form ::file-selector-button, .compare-file ::file-selector-button, #rule-filter { background:#100c0c; color:var(--ink); border:1px solid var(--line); border-radius:.45rem; padding:.45rem; }
 .rule-rows { color:var(--muted); overflow-wrap:anywhere; padding-inline-start:1.4rem; }
 .rule-rows li { padding:.45rem 0; border-bottom:1px solid var(--line); }
