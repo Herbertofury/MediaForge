@@ -1,6 +1,6 @@
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
-import {exportInactiveBackup, MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -610,7 +610,7 @@ const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');
 const timingList=document.getElementById('operation-timing-rows');
 const timingState=document.getElementById('operation-timing-state');
-const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup'};
+const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup'};
 const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
 const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
 function renderTiming() {
@@ -619,7 +619,7 @@ function renderTiming() {
   timingList.replaceChildren(...entries.map(entry=>{
     const row=element('li','');
     row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
-    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='backup'?' in the backup worker':' in the rule worker')));
+    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='rules'?' in the rule worker':' in the backup worker')));
     return row;
   }));
   timingState.textContent=entries.length ? entries.length+' recorded in this tab.' : 'No Workshop operations recorded in this tab.';
@@ -767,42 +767,70 @@ const backupStatus=document.getElementById('backup-status');
 const backupCancel=document.getElementById('backup-cancel');
 let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
-backupDownload.addEventListener('click',async()=>{
-  const canRestore=!backupRestore.disabled;
-  backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
-  try {
-    const data=await exportInactiveBackup();
-    const href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
-    const link=element('a','');
-    link.href=href;
-    link.download='mediaforge-inactive-library.json';
-    link.click();
-    setTimeout(()=>URL.revokeObjectURL(href),1000);
-    sayBackup('Backup download requested. No approvals or settings included.');
-  } catch(error) {sayBackup(error.message);}
-  finally {
-    backupDownload.disabled=backupInput.disabled=false;
-    backupRestore.disabled=!canRestore;
-  }
-});
-function cancelBackupReview(clearFile=false) {
-  if(!backupJob)return;
-  const job=backupJob;
+function detachBackupJob(job) {
+  if(backupJob!==job)return false;
   backupJob=null;
   job.worker.terminate();
-  job.complete('canceled');
   backupCancel.hidden=true;
-  backupDownload.disabled=false;
-  if(clearFile)backupInput.value='';
+  backupDownload.disabled=backupInput.disabled=false;
+  backupRestore.disabled=!backupPreview?.length;
+  return true;
 }
-backupCancel.addEventListener('click',()=>{
-  cancelBackupReview(true);
-  sayBackup('Backup review canceled. No copies were restored.');
-  backupInput.focus();
+function cancelBackupJob(clearFile=false) {
+  const job=backupJob;
+  if(!job||!detachBackupJob(job))return;
+  job.complete('canceled');
+  if(clearFile && !job.exporting)backupInput.value='';
+  return job;
+}
+function startBackupJob(input,exporting,complete,receive) {
+  let worker;
+  try {
+    worker=new Worker(new URL('./src/workshop/backup-preview-worker.mjs',import.meta.url),{type:'module'});
+  } catch {receive(null);return;}
+  const job=backupJob={worker,complete,exporting};
+  backupCancel.textContent=exporting?'Cancel backup preparation':'Cancel backup review';
+  backupCancel.hidden=false;
+  backupDownload.disabled=backupRestore.disabled=true;
+  if(exporting)backupInput.disabled=true;
+  function finish(result) {
+    const canceledFocus=document.activeElement===backupCancel;
+    if(!detachBackupJob(job))return;
+    receive(result,canceledFocus);
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage(input);} catch {finish(null);}
+}
+backupDownload.addEventListener('click',()=>{
+  if(backupJob)return;
+  const complete=measured('backup-export');
+  sayBackup('Preparing backup locally. Nothing downloaded yet.');
+  startBackupJob('export',true,complete,(result,canceledFocus)=>{
+    if(result?.ok!==true || !(result.bytes instanceof Uint8Array)) {
+      sayBackup(result?.message || 'Could not prepare the backup. Try downloading it again.');
+      complete('refused',result?.elapsedMs);
+    } else {
+      const href=URL.createObjectURL(new Blob([result.bytes],{type:'application/json'}));
+      const link=element('a','');
+      link.href=href;link.download='mediaforge-inactive-library.json';link.click();
+      setTimeout(()=>URL.revokeObjectURL(href),1000);
+      sayBackup('Backup download requested. No approvals or settings included.');
+      complete('complete',result.elapsedMs);
+    }
+    if(canceledFocus)backupDownload.focus();
+  });
 });
-window.addEventListener('pagehide',()=>cancelBackupReview());
+backupCancel.addEventListener('click',()=>{
+  const job=cancelBackupJob(true);
+  if(!job)return;
+  sayBackup(job.exporting?'Backup preparation canceled. Nothing was downloaded.':'Backup review canceled. No copies were restored.');
+  (job.exporting?backupDownload:backupInput).focus();
+});
+window.addEventListener('pagehide',()=>cancelBackupJob());
 backupInput.addEventListener('change',()=>{
-  cancelBackupReview();
+  cancelBackupJob();
   backupPreview=undefined;
   backupRestore.disabled=true;
   const file=backupInput.files[0];
@@ -814,25 +842,7 @@ backupInput.addEventListener('change',()=>{
     return;
   }
   sayBackup('Checking all file fingerprints locally.');
-  let worker;
-  try {
-    worker=new Worker(new URL('./src/workshop/backup-preview-worker.mjs',import.meta.url),{type:'module'});
-  } catch {
-    sayBackup('Could not start local backup review. Choose the file again to retry.');
-    complete('refused');
-    backupInput.value='';
-    return;
-  }
-  const job=backupJob={worker,complete};
-  backupCancel.hidden=false;
-  backupDownload.disabled=true;
-  function finish(result) {
-    if(backupJob!==job)return;
-    const canceledFocus=document.activeElement===backupCancel;
-    backupJob=null;
-    worker.terminate();
-    backupCancel.hidden=true;
-    backupDownload.disabled=false;
+  startBackupJob(file,false,complete,(result,canceledFocus)=>{
     if(result?.ok!==true || !Array.isArray(result.copies)){
       sayBackup(result?.message || 'Could not review the local backup. Choose the file again to retry.');
       complete('refused',result?.elapsedMs);
@@ -851,11 +861,7 @@ backupInput.addEventListener('change',()=>{
     }
     complete('complete',result.elapsedMs);
     if(canceledFocus)(copies.length ? backupRestore : backupInput).focus();
-  }
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
-  worker.addEventListener('error',()=>finish(null),{once:true});
-  worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage(file);} catch {finish(null);}
+  });
 });
 document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();

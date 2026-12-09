@@ -23,3 +23,10 @@ same-ID temporary package update the original draft still existed, its exact
 bytes were recoverable, and restoring the same backup skipped a duplicate.
 This is Firefox IndexedDB and the actual Workshop restore form, not a test
 that the script ran or that a browser store can install the candidate.
+
+When run against the off-thread backup export candidate, the Firefox fixture
+also clicks **Download library backup** for each package and verifies a real
+JSON file on disk. It compares the expected original-byte SHA-256 and base64
+against the file contents, without observing or controlling a personal
+profile. This was verified on Windows Firefox 162.0 before and after a real
+temporary same-ID update.
