@@ -15,7 +15,8 @@ import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 from uuid import uuid4
-from zipfile import ZipFile, ZIP_DEFLATED
+from xml.etree import ElementTree
+from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
 ADDON = 'mediaforge-workshop-fixture@example.invalid'
 IMAGE = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S0AAAAASUVORK5CYII=')
@@ -208,15 +209,18 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 with ZipFile(candidate) as packaged:
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
+                    if 'src/workshop/chapters-epub.mjs' in packaged.namelist():
+                        expected['offlineEpub']=True
                 assert expected in rows,rows
                 print('Firefox Workshop: 200% text reflow at 320 and 1120 pixels verified during '+reason+'.')
                 if 'savedListings' in expected:
                     print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
-            install(xpi,initial_version,'install',None)
+                return 'offlineEpub' in expected
+            supports_epub=install(xpi,initial_version,'install',None)
             if upgrade:
-                install(upgrade[0],upgrade[1],'update',initial_version)
+                assert install(upgrade[0],upgrade[1],'update',initial_version)==supports_epub
 
             expected_count = 2 if upgrade else 1
             for _ in range(100):
@@ -224,7 +228,10 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 pngs = [item for item in completed if item.suffix == '.png']
                 jsons = [item for item in completed if item.suffix == '.json']
                 htmls = [item for item in completed if item.suffix == '.html']
-                if len(pngs) == len(jsons) == len(htmls) == expected_count and len(completed) == 3 * expected_count:
+                epubs = [item for item in completed if item.suffix == '.epub']
+                if (len(pngs) == len(jsons) == len(htmls) == expected_count and
+                        len(epubs) == (expected_count if supports_epub else 0) and
+                        len(completed) == (4 if supports_epub else 3) * expected_count):
                     break
                 time.sleep(.1)
             assert len(pngs)==expected_count and all(item.parent.name=='Firefox proof output' and item.read_bytes()==IMAGE for item in pngs)
@@ -237,6 +244,21 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 page=item.read_text(encoding='utf-8')
                 assert 'Firefox reader fixture' in page and 'Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.' in page
                 assert '<img ' not in page and '<script' not in page and 'Content-Security-Policy' in page
+            assert len(epubs)==(expected_count if supports_epub else 0)
+            for item in epubs:
+                with ZipFile(item) as book:
+                    assert book.testzip() is None
+                    mime=book.infolist()[0]
+                    assert mime.filename=='mimetype' and mime.compress_type==ZIP_STORED and not mime.extra
+                    assert book.read(mime)==b'application/epub+zip'
+                    ns={'x':'http://www.w3.org/1999/xhtml'}
+                    first=ElementTree.fromstring(book.read('EPUB/chapter-1.xhtml'))
+                    assert first.find('.//x:pre',ns).text=='Firefox reader fixture\n\nKeep & preserve <img src=https://never-load.invalid/.> as text.'
+                    assert first.find('.//x:img',ns) is None and first.find('.//x:script',ns) is None
+                    contents=ElementTree.fromstring(book.read('EPUB/nav.xhtml'))
+                    assert contents.find('.//x:a',ns).get('href')=='chapter-1.xhtml'
+            if epubs:
+                print('Firefox EPUB export: actual files preserved reviewed text, ordered contents and inert source markup.')
             print('Firefox offline chapter export: actual saved HTML retained reviewed text and blocked source markup.')
             print('Firefox real reviewed next page: local fixture opened only on confirmation, previewed exact text, and left the chapter draft unchanged.')
             print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
