@@ -44,6 +44,7 @@ const NAME_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity:
 let tabReloadTimer = 0;
 let quickMode = 'smart';
 let startingDownloadBatch = false;
+let manifestSaving = false;
 
 function cooperativeYield() {
   if (globalThis.scheduler?.yield) return globalThis.scheduler.yield();
@@ -362,7 +363,7 @@ function syncSelectionUi() {
   const known=chosen.reduce((sum,r)=>sum+(Number(r.sizeBytes)||0),0);
   const unknown=chosen.filter(r=>!Number(r.sizeBytes)).length;
   $('#selectionStats').textContent=`${chosen.length} selected · ${visibleRecords.length} shown${known?` · ${formatBytes(known)}${unknown?' + ?':''}`:''}`;
-  for(const id of ['downloadSelected','zipSelected','copySelected','exportManifest']) $("#"+id).disabled=!chosen.length||(id==='downloadSelected'&&startingDownloadBatch);
+  for(const id of ['downloadSelected','zipSelected','copySelected','exportManifest']) $("#"+id).disabled=!chosen.length||(id==='downloadSelected'&&startingDownloadBatch)||(id==='exportManifest'&&manifestSaving);
 }
 
 // Media metadata can arrive while someone is pointing at a control. Keep
@@ -544,7 +545,10 @@ function streamMessage(text,cancellable){
   streamStatus.textContent=text;
   stopStream.hidden=!cancellable;
 }
-function verifyBrowserSave(id,{expectedBytes,signal,record}={}){
+function verifyBrowserSave(id,{expectedBytes,signal,record,canceledMessage}={}){
+  if(typeof chrome.downloads?.search!=='function'||typeof chrome.downloads?.onChanged?.addListener!=='function'){
+    return Promise.reject(new Error('This browser cannot confirm a completed download. Check Downloads before retrying.'));
+  }
   if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
   return new Promise((resolve,reject)=>{
     let timer,settled=false;
@@ -567,7 +571,7 @@ function verifyBrowserSave(id,{expectedBytes,signal,record}={}){
         }else finish('');
       }
       else if(item.state==='interrupted')finish(item.error==='USER_CANCELED'?
-        'Download canceled. You can retry from the media card.':
+        (canceledMessage||'Download canceled. You can retry from the media card.'):
         'The browser interrupted the download. No complete save was verified.');
     },()=>finish('Check browser Downloads for the result before retrying.'));
     const change=event=>{if(event.id===id&&event.state?.current)inspect();};
@@ -802,12 +806,37 @@ $('#zipSelected').addEventListener('click',async()=>{
 });
 $('#copySelected').addEventListener('click',async()=>{const urls=(await selectionForAction()).map(r=>r.url);if(!urls.length)return;try{await navigator.clipboard.writeText(urls.join('\n'));setPill(`${urls.length} URLS COPIED`,'success');}catch(_){setPill('COPY ERROR','error');}});
 $('#exportManifest').addEventListener('click',async()=>{
-  const chosen=await selectionForAction();if(!chosen.length)return;
-  const payload={exportedAt:new Date().toISOString(),page:pageState?.page||null,count:chosen.length,records:chosen.map(({_id,...r})=>r)};
-  const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);
-  const host=(pageState?.page?.hostname||'page').replace(/[^a-z0-9._-]+/gi,'_');
-  try{await chrome.downloads.download({url,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder, host+'-media-manifest.json'),saveAs:false,conflictAction:'uniquify'});setPill('JSON EXPORTED','success');}catch(_){setPill('EXPORT ERROR','error');}
-  setTimeout(()=>URL.revokeObjectURL(url),5000);
+  if(manifestSaving)return;
+  const button=$('#exportManifest'), status=$('#manifestExportStatus');
+  let url;
+  manifestSaving=true;button.disabled=true;
+  const report=(message,pillText,kind)=>{
+    status.hidden=false;status.textContent=message;setPill(pillText,kind);
+  };
+  report('Preparing selected media JSON.','EXPORTING');
+  try{
+    const chosen=await selectionForAction();
+    if(!chosen.length){report('No selected media to export.','NO SELECTION');return;}
+    if(typeof chrome.downloads?.download!=='function'){
+      report('This browser does not support file downloads. No JSON was saved.','EXPORT UNAVAILABLE','error');return;
+    }
+    const page=pageState?.page||null;
+    const payload={exportedAt:new Date().toISOString(),page,count:chosen.length,records:chosen.map(({_id,...r})=>r)};
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    url=URL.createObjectURL(blob);
+    const host=(page?.hostname||'page').replace(/[^a-z0-9._-]+/gi,'_');
+    const id=await chrome.downloads.download({url,filename:globalThis.MediaForgeDownloadPath.downloadPath(settings.folder,host+'-media-manifest.json'),saveAs:Boolean(settings.saveAs),conflictAction:'uniquify'});
+    report('JSON download started. Waiting for the browser to confirm the save.','EXPORTING');
+    await verifyBrowserSave(id,{expectedBytes:blob.size,canceledMessage:'JSON export canceled. Select JSON to retry.'});
+    report('Selected media JSON saved.','JSON EXPORTED','success');
+  }catch(error){
+    const detail=String(error?.message||error).slice(0,200);
+    report(detail.startsWith('JSON export canceled.')?detail:'JSON save not confirmed. '+detail,'EXPORT NOT SAVED','error');
+  }finally{
+    if(url)URL.revokeObjectURL(url);
+    manifestSaving=false;
+    syncSelectionUi();
+  }
 });
 
 function updateProgress(done,total,label='Reading file sizes…') {
