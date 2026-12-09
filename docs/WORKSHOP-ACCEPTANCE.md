@@ -186,3 +186,16 @@ in the editor. The original bytes are checked against its fingerprint
 before opening. Existing unsaved edits stay open until you discard them;
 reopening after a discard restores the original saved source. Saving
 creates a separate inactive copy, never replaces the baseline.
+
+Choose **Check JavaScript syntax** to statically parse a Classic script or
+ES module. The disposable worker uses pinned Acorn 8.19.0; no syntax work
+runs until you ask. An error includes a line and column; changing the text
+or mode clears the result. A budgeted refusal is not a syntax verdict. A
+successful parse does not run code, validate browser compatibility, or
+certify safety. TypeScript and JSX are not accepted by these JavaScript modes.
+
+The parser is bundled only for Workshop builds with the editor. Its
+published npm package integrity was checked before extracting only the
+ES module and MIT license; both files are SHA-256 checked at packaging.
+The exact Chromium test ZIP grew from 727,918 to 787,262 bytes (59,344
+bytes) for the feature; the parser only starts on an explicit check.
