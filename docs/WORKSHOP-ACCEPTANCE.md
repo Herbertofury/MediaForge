@@ -55,6 +55,15 @@ Run `python3 -B tools/workshop_upstream_audit.py` for the offline CI check or
 add `--verify-upstream` to compare the exact pins to the official GitHub
 trees and raw blobs on demand. There are no automatic upstream requests.
 
+For on-demand change review, run
+`python3 -B tools/workshop_upstream_changes.py hoothin/UserScripts --default-head`.
+The command resolves the official development head once, then compares its
+exact Git tree against the reviewed snapshot. Use `--revision` for a separately
+chosen official commit. Changed paths retain their baseline and candidate
+blob identities. New files are unreviewed; excluded files remain excluded.
+A finding is not a version approval, license decision, permission review, or
+automatic update. The command makes no request for any script body.
+
 ## Foundation comparison
 
 - [Violentmonkey v2.50.0](https://github.com/violentmonkey/violentmonkey/tree/f3f4e7f50e92f84e83076046171e042ecce6c4ff), MIT: first candidate for selective re-use. Its [metadata reference](https://github.com/violentmonkey/violentmonkey/blob/6244c05d8e7699ff0eb23f761cf3011cfeebe37f/src/common/userscript-meta.js) is useful for comparisons, not a scope authorization boundary.
