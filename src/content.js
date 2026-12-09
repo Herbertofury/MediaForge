@@ -556,7 +556,7 @@
     return urls[0] || null;
   }
 
-  function directMediaUrl(raw, base = location.href) {
+  function mediaUrlFromBase(raw, base) {
     if (!raw) return null;
     try {
       const u = new URL(raw, base);
@@ -566,10 +566,15 @@
     }
   }
 
+  // Retain a unary wrapper: URL arrays also use this as a map callback.
+  function directMediaUrl(raw) {
+    return mediaUrlFromBase(raw, location.href);
+  }
+
   function cssMediaUrl(raw, base = document.baseURI) {
     // Filter/SVG fragment references point into the document, not to a file.
     if (!raw?.trim() || raw.trimStart().startsWith('#')) return null;
-    return directMediaUrl(raw, base);
+    return mediaUrlFromBase(raw, base);
   }
 
   function fileNameFromUrl(raw) {

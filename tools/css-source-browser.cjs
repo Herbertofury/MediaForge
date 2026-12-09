@@ -21,7 +21,7 @@ const {chromium}=require('playwright');
       return res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
         '<!doctype html><base href="/alternate/"><link rel="icon" href="data:,">'+
         '<link rel="stylesheet" href="/assets/outer.css"><style>.unused{background-image:url("embedded.svg");filter:url("#local-filter")}</style>'+
-        '<div style="--image: url(&quot;declared-inline.svg&quot;)"></div>');
+        '<div style="--image: url(&quot;declared-inline.svg&quot;)"></div><video preload="none" src="/existing-video.mp4"></video>');
     }
     if(styles[req.url])return res.writeHead(200,{'Content-Type':'text/css'}).end(styles[req.url]);
     return res.writeHead(404).end();
@@ -47,10 +47,10 @@ const {chromium}=require('playwright');
     },source);
     assert.deepEqual(found,[
       ['/alternate/declared-inline.svg','inline-css'],['/alternate/embedded.svg','stylesheet'],
-      ['/assets/original.webp','stylesheet'],['/assets/photo.svg','stylesheet'],
+      ['/assets/original.webp','stylesheet'],['/assets/photo.svg','stylesheet'],['/existing-video.mp4','video'],
     ]);
     assert.deepEqual(seen.sort(),['/assets/nested/inner.css','/assets/outer.css','/page/current']);
-    console.log('CSS discovery: four exact media sources resolve against their CSS or document base; no assets fetched or fragment/import files shown.');
+    console.log('CSS discovery: four exact CSS sources plus the unchanged video; no assets fetched or fragment/import files shown.');
   }finally{
     await context?.close();
     server.closeAllConnections();
