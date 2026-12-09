@@ -378,6 +378,15 @@
           <p id="source-performance-note" class="quiet"></p>
           <ul id="source-performance-warnings"></ul>
         </section>
+        <details class="pane" id="source-editor-companion">
+          <summary>Check scoped companion compatibility</summary>
+          <p class="hint" id="source-editor-companion-hint">Review the current draft against the separate companion's accepted declarations. Nothing is installed, run, uploaded, or requested from the site. This never certifies script safety.</p>
+          <label for="source-editor-companion-origin">Exact HTTPS origin</label>
+          <input id="source-editor-companion-origin" type="text" inputmode="url" maxlength="253" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="source-editor-companion-hint">
+          <button class="button button-quiet" type="button" id="source-editor-companion-check">Check companion declarations</button>
+          <p class="inspection-state" id="source-editor-companion-status" role="status"></p>
+          <ul id="source-editor-companion-rows" class="local-library-rows"></ul>
+        </details>
         <div class="inspect-actions">
           <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
           <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>

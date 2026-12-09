@@ -114,7 +114,7 @@ async function main(){
     background:{service_worker:'fixture.js'}}));
   await fs.writeFile(path.join(native,'fixture.js'),'chrome.runtime.onInstalled.addListener(()=>{});');
   await fs.writeFile(path.join(native,'control.html'),'<!doctype html><title>Loopback setup</title>');
-  for(const [from,to] of [['native-script-runner.mjs','runner.mjs'],['script-metadata.js','script-metadata.js']])
+  for(const [from,to] of [['native-script-runner.mjs','runner.mjs'],['native-script-plan.mjs','native-script-plan.mjs'],['script-metadata.js','script-metadata.js']])
     await fs.copyFile(path.join(__dirname,'../src/workshop',from),path.join(native,to));
   const web=http.createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html'}).end(pageBody));
   // Other addresses fail closed; this socket is deliberately not an Internet proxy.

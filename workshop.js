@@ -2175,7 +2175,7 @@ const editorDiscard=document.getElementById('source-editor-discard');
 let sourceDraft, editorGeneration=0;
 const editorSummary=document.getElementById('source-editor');
 function showEditorDraft(draft,provenance){
-  clearDraftReview();clearDraftSyntax();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();clearCompanionCheck();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
   editorPanel.hidden=false;editorSummary.open=true;
   const mixed=draft.endings==='mixed'?' Mixed endings require a format choice after editing.':'';
   editorStatus.textContent=provenance+mixed;
@@ -2218,15 +2218,15 @@ editorFile.addEventListener('change',async()=>{
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
 });
 editorDiscard.addEventListener('click',()=>{
-  clearDraftReview();clearDraftSyntax();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();clearCompanionCheck();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
   editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
 });
 document.getElementById('source-editor-download').addEventListener('click',()=>{
   if(!sourceDraft)return;
+  if(chapterSaving){editorStatus.textContent='A local file is already being saved. Try again when that save is confirmed.';return;}
   try {
     const bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);
-    downloadLocalChapters(bytes,'application/octet-stream','mediaforge-script-draft.user.js');
-    editorStatus.textContent='New file download requested. The original is unchanged.';
+    void downloadLocalChapters(bytes,'application/octet-stream','mediaforge-script-draft.user.js','Script draft',editorStatus);
   } catch(error){editorStatus.textContent=error.message;}
 });
 editorSave.addEventListener('click',async()=>{
@@ -2283,6 +2283,53 @@ document.getElementById('source-editor-review').addEventListener('click',()=>{
   if(report.identityChanged)draftReviewRows.append(element('p','The name or namespace changed. Check the script identity.'));
   if(report.unknown.length)draftReviewRows.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'.'));
   showDeclarationChanges(draftReviewRows,report);
+});
+
+const companionPane=document.getElementById('source-editor-companion');
+const companionOrigin=document.getElementById('source-editor-companion-origin');
+const companionCheck=document.getElementById('source-editor-companion-check');
+const companionStatus=document.getElementById('source-editor-companion-status');
+const companionRows=document.getElementById('source-editor-companion-rows');
+let companionJob=null;
+function clearCompanionCheck(){
+  companionJob?.cancel();companionJob=null;
+  companionStatus.textContent='';companionRows.replaceChildren();companionCheck.disabled=false;
+}
+editorText.addEventListener('input',clearCompanionCheck);
+editorEndings.addEventListener('change',clearCompanionCheck);
+companionOrigin.addEventListener('input',clearCompanionCheck);
+companionPane.addEventListener('toggle',()=>{if(!companionPane.open)clearCompanionCheck();});
+editorSummary.addEventListener('toggle',()=>{if(!editorSummary.open)clearCompanionCheck();});
+window.addEventListener('pagehide',clearCompanionCheck);
+companionCheck.addEventListener('click',async()=>{
+  clearCompanionCheck();
+  if(!sourceDraft)return;
+  const origin=companionOrigin.value.trim();
+  try{
+    const url=new URL(origin);
+    if(url.origin!==origin||url.protocol!=='https:'||url.port||url.username||url.password||origin.includes('*'))throw Error();
+  }catch{companionStatus.textContent='Enter an exact HTTPS origin without a path, port, or wildcard.';return;}
+  let bytes;
+  try{bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);}
+  catch(error){companionStatus.textContent=error.message;return;}
+  let worker;
+  try{worker=new Worker(new URL('./src/workshop/native-compatibility-worker.mjs',import.meta.url),{type:'module'});}
+  catch{companionStatus.textContent='Could not start the local declaration check.';return;}
+  const job=companionJob=runOneShotWorker(worker,{bytes,origin},5000);
+  companionCheck.disabled=true;companionStatus.textContent='Checking the reviewed declarations locally.';
+  const result=await job.result;
+  if(companionJob!==job)return;
+  companionJob=null;companionCheck.disabled=false;
+  if(result.state!=='message'||result.data?.ok!==true){
+    companionStatus.textContent=result.state==='deadline'?'Declaration check timed out. No verdict was made.':
+      result.data?.message||'The draft could not be checked. Nothing was installed.';
+    return;
+  }
+  const {grants,timing,matches,excluded,fingerprint}=result.data;
+  companionStatus.textContent='This draft passes the companion declaration check. Browser access, runtime behavior, and script safety are not verified.';
+  companionRows.append(element('li','Matching paths: '+matches+'; exclusions: '+excluded),
+    element('li','Timing: '+timing),element('li','Declared grants: '+grants.join(', ')),
+    element('li','Draft fingerprint: '+fingerprint));
 });
 
 const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
