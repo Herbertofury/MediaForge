@@ -32,19 +32,27 @@ export async function activateReviewedNativeScript({api, permissions, bytes, exp
   }
   const id = plan.registration.id;
   await verifyReviewedNativeWorld(api,id);
-  await api.register([plan.registration]);
+  // The companion serializes admission. Do not claim an existing slot or
+  // unregister it as cleanup for a duplicate attempt.
+  const before=await api.getScripts({ids:[id]});
+  if(!Array.isArray(before))throw Error('The requested script slot could not be checked. Nothing was registered.');
+  if(before.length)throw Error('This script already has a registration. Review it before replacing it.');
+  let acknowledged=false;
   try {
+    await api.register([plan.registration]);
+    acknowledged=true;
     const actual = await readSlot(api,id,origin);
     if(actual.digest!==plan.digest)throw Error('Registered script bytes could not be verified');
   } catch {
     try {
-      await api.unregister({ids:[id]});
-      const remaining = await api.getScripts({ids:[id]});
-      if(!Array.isArray(remaining)||remaining.length)throw Error('Removal not verified');
+      // A failed API reply can arrive after the browser has accepted a slot.
+      // Stop only the exact ID that was confirmed absent before this attempt.
+      await deactivateReviewedNativeScript(api,id);
     } catch {
       throw Error('Browser did not verify this registration or its removal. Remove the developer companion before reloading the site.');
     }
-    throw Error('Browser did not verify a separate execution world. Removal was verified.');
+    throw Error(acknowledged?'Browser did not verify a separate execution world. Removal was verified.':
+      'Browser did not confirm registration. No script remains registered for this attempt.');
   }
   return id;
 }

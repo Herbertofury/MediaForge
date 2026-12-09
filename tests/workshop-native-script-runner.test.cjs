@@ -69,6 +69,32 @@ test('activation binds approval to source bytes and site permission; deactivatio
    /did not verify this registration or its removal/);
 });
 
+test('cleans up a newly accepted registration when the browser loses its reply',async()=>{
+ const {reviewNativeScript,activateReviewedNativeScript}=await engine;
+ const source=bytes(),plan=await reviewNativeScript(source,origin);
+ const {id}=plan.registration;
+ let active=[],written=0,removed=0,missingReply=true;
+ const api={getWorldConfigurations:async()=>[],getScripts:async ({ids})=>{
+   assert.deepEqual(ids,[id]);return active;
+ },register:async rows=>{
+   written++;active=rows;
+   if(missingReply)throw Error('Browser fixture lost acknowledgment');
+ },unregister:async ({ids})=>{
+   assert.deepEqual(ids,[id]);removed++;active=[];
+   throw Error('Browser fixture removed the entry but lost acknowledgment');
+ }};
+ const request={api,permissions:{contains:async()=>true},bytes:source,origin,expectedDigest:plan.digest};
+ await assert.rejects(activateReviewedNativeScript(request),/No script remains registered/);
+ assert.deepEqual(active,[]);
+ assert.equal(removed,1);
+ missingReply=false;
+ assert.equal(await activateReviewedNativeScript(request),id);
+ await assert.rejects(activateReviewedNativeScript(request),/already has a registration/);
+ assert.equal(active[0].id,id);
+ assert.equal(written,2);
+ assert.equal(removed,1,'a pre-existing registration must never be treated as failed-attempt cleanup');
+});
+
 test('custom or unreadable world settings never authorize admission or a reviewed receipt',async()=>{
  const {reviewNativeScript,activateReviewedNativeScript,reviewedNativeRegistrationState,
    verifyReviewedNativeWorld}=await engine;
