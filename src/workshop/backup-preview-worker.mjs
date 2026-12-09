@@ -1,0 +1,15 @@
+import {MAX_BACKUP_BYTES,previewInactiveBackup} from './local-library.mjs';
+
+self.addEventListener('message',async ({data:file})=>{
+  const start=performance.now();
+  try {
+    if (!(file instanceof File) || !file.size || file.size>MAX_BACKUP_BYTES) {
+      throw Error('Choose a Workshop backup under 4.01 MiB.');
+    }
+    const copies=await previewInactiveBackup(file);
+    self.postMessage({ok:true,copies,elapsedMs:performance.now()-start},copies.map(copy=>copy.bytes));
+  } catch (error) {
+    self.postMessage({ok:false,message:String(error?.message||'Backup could not be reviewed locally.').slice(0,180),
+      elapsedMs:performance.now()-start});
+  }
+},{once:true});
