@@ -1,6 +1,7 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
 const {chromium}=require('playwright');
+const {timing}=require('./gif-file-timing.cjs');
 (async()=>{
  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
  const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
@@ -187,10 +188,19 @@ const {chromium}=require('playwright');
   await newEdit.getByText(/Previous range restored/).waitFor({timeout:15000});
   assert.equal(await newEdit.getByLabel('Start (seconds)',{exact:true}).inputValue(),'0.1');
   assert.equal(await newEdit.getByLabel('End (seconds)',{exact:true}).inputValue(),'0.35');
-  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,4,'no conversion starts until review');
+  const beforeClipSave=await panel.evaluate(async()=> (await chrome.downloads.search({state:'complete'})).map(row=>row.id));
+  assert.equal(beforeClipSave.length,4,'no conversion starts until review');
   await newEdit.getByRole('button',{name:'Export GIF',exact:true}).click();
   await newEdit.getByText('GIF saved.',{exact:true}).waitFor({timeout:25000});
-  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,5);
+  const afterClipSave=await panel.evaluate(async ids=>(await chrome.downloads.search({state:'complete'}))
+    .filter(row=>!ids.includes(row.id)),beforeClipSave);
+  assert.equal(afterClipSave.length,1);
+  const clipBytes=await fs.readFile(afterClipSave[0].filename);
+  assert.deepEqual([clipBytes.readUInt16LE(6),clipBytes.readUInt16LE(8)],[32,24]);
+  const decoded=timing(clipBytes);
+  assert.equal(decoded.durationMs,250,'the exact 0.1 to 0.35 second interval must survive retry');
+  assert.ok(decoded.frames>1&&decoded.delays.every(value=>value>=2));
+  console.log('GIF saved timing receipt: retried 32x24 clip preserved exactly 250 ms and valid frame holds.');
   console.log('GIF clip retry: previous start and end restored, explicit review required before saving.');
   console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
