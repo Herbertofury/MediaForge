@@ -95,9 +95,12 @@ function isDownloadableUrl(raw) {
   }
 }
 
-const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:queueZip','mfgx:openPanel']);
+const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:retryClosedGif','mfgx:queueZip','mfgx:openPanel']);
 const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving']);
 const GIF_LAST = 'mfgxGifLast';
+const GIF_CLOSED_RETRY = 'mfgxGifClosedRetry';
+const GIF_RETRY_TTL_MS = 15*60*1000;
+const gifRestartClaims=new Set();
 const gifTransitions = new Map();
 function trustedSender(sender, message) {
   const worker = GIF_WORKER_MESSAGES.has(message?.type) || ['mfgx:gifComplete','mfgx:zipComplete'].includes(message?.type);
@@ -646,19 +649,28 @@ async function queueGif(rec, sender, options = {}) {
     sourceFrameId: Number.isInteger(sender?.frameId)?sender.frameId:0,
     createdAt: Date.now()
   };
+  return launchGifJob(job);
+}
+
+async function launchGifJob(job) {
+  const {id}=job;
   const tab = await openJob('gifJob', job, 'converter.html', { active: job.reviewRange === true });
   const area=chrome.storage.session||chrome.storage.local;
   // Register a bounded, keyed lookup so a lost worker reports an outcome without a poll.
   // The converter can start before create() resolves; serialize against fast completion.
-  await gifTransition(id,async()=>{
-    const key='gifJob:'+id;
-    const data=await area.get(key);
-    // Quick success may have already consumed the payload.
-    if(!data[key] && !chrome.tabs.get)return;
-    if(data[key])await area.set({['gifWorker:'+tab.id]:id});
-  });
-  if(chrome.tabs.get){
-    try{await chrome.tabs.get(tab.id);}catch{await closedGif(tab.id);}
+  try{
+    await gifTransition(id,async()=>{
+      const key='gifJob:'+id;
+      const data=await area.get(key);
+      // Quick success may have already consumed the payload.
+      if(data[key])await area.set({['gifWorker:'+tab.id]:id});
+    });
+    if(chrome.tabs.get){
+      try{await chrome.tabs.get(tab.id);}catch{await closedGif(tab.id);}
+    }
+  }catch{
+    // A converter has already opened. Never represent this as safe to queue again.
+    return {ok:true,queued:true,jobId:id,converterTabId:tab.id,trackingAvailable:false};
   }
   return { ok: true, queued: true, jobId: id, converterTabId: tab.id };
 }
@@ -680,7 +692,14 @@ function publishGif(job,result,tabId){
   if(result.status==='saved'&&[sourceWidth,sourceHeight,gifWidth,gifHeight].every(value=>Number.isInteger(value)&&value>0&&value<=65535)&&typeof alternate==='boolean'){
     report.videoSize={sourceWidth,sourceHeight,gifWidth,gifHeight,alternate};
   }
-  return area.set({[GIF_LAST]:report}).then(()=>{
+  const changed={[GIF_LAST]:report};
+  if(chrome.storage.session){
+    const expiresAt=job.retryExpiresAt??(Date.now()+GIF_RETRY_TTL_MS);
+    const retry=result.closedRetry===true&&expiresAt>Date.now();
+    changed[GIF_CLOSED_RETRY]=retry?{job,expiresAt}:null;
+    if(retry)report.closedRetryUntil=expiresAt;
+  }
+  return area.set(changed).then(()=>{
     if(Number.isInteger(job.sourceTabId)){
       // Page UI can be gone; the saved sidebar report is the durable outcome.
       try { chrome.tabs.sendMessage(job.sourceTabId,{type:'mfgx:sourceGifDone',jobId:job.id,
@@ -705,7 +724,7 @@ function settleGif(message,sender){
     }
     const status=message.ok===true?'saved':message.cancelled===true?'canceled':'failed';
     await publishGif(job,{status,error:status==='failed'?gifError(message.error):'',videoSize:message.videoSize,retryable:status==='failed'&&message.uncertain!==true},tabId);
-    if(status==='failed')await area.set({[key]:{...job,stage:message.uncertain===true?'saving':'failed',error:gifError(message.error)}});
+    if(status==='failed')await area.set({[key]:{...job,stage:message.uncertain===true?'saving':'failed',error:gifError(message.error),retryBlocked:message.accessLimited===true}});
     else await area.remove([key,worker]);
     return {ok:true};
   });
@@ -720,12 +739,36 @@ async function closedGif(tabId){
     const job=(await area.get(key))[key];
     if(job){
       const error=job.stage==='saving'?'The converter closed while saving. Check your downloads before restarting.':
-        job.stage==='failed'?job.error+' Open the original item to retry.':
-        'The conversion tab closed before a GIF was saved. Open the original item to retry.';
-      await publishGif(job,{status:'failed',error},null);
+        job.stage==='failed'?job.error+' The converter was closed.':
+        'The conversion tab closed before a GIF was saved.';
+      await publishGif(job,{status:'failed',error,closedRetry:job.stage!=='saving'&&job.retryBlocked!==true},null);
     }
     await area.remove([key,worker]);
   });
+}
+
+async function retryClosedGif(id){
+  const area=chrome.storage.session;
+  if(!area||typeof id!=='string'||id.length>100||gifRestartClaims.has(id))
+    throw new Error('This retry is no longer available.');
+  gifRestartClaims.add(id);
+  try{
+    const state=await area.get([GIF_LAST,GIF_CLOSED_RETRY]);
+    const report=state[GIF_LAST],retry=state[GIF_CLOSED_RETRY];
+    if(report?.jobId!==id||!report?.closedRetryUntil||retry?.job?.id!==id||retry.expiresAt<=Date.now())
+      throw new Error('This retry expired or was replaced. Start again from the original item.');
+    const settings={...retry.job};
+    delete settings.stage;delete settings.error;delete settings.retryBlocked;
+    // Claim the source before creating a tab. Two sidebars cannot open duplicate exports.
+    await area.set({[GIF_LAST]:{jobId:id,status:'retrying'},[GIF_CLOSED_RETRY]:null});
+    try{
+      return await launchGifJob({...settings,id:crypto.randomUUID(),retryExpiresAt:retry.expiresAt});
+    }catch(error){
+      const current=(await area.get(GIF_LAST))[GIF_LAST];
+      if(current?.jobId===id&&current.status==='retrying')await area.set(state);
+      throw error;
+    }
+  }finally{gifRestartClaims.delete(id);}
 }
 
 async function queueZip(records, options = {}) {
@@ -841,6 +884,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
     if (message.type === 'mfgx:convertGif') {
       queueGif(message.record, sender, message.options || {}).then(sendResponse, (e) => sendResponse({ ok: false, error: String(e?.message || e) }));
+      return true;
+    }
+
+    if (message.type === 'mfgx:retryClosedGif') {
+      if(!isReceiptSender(sender)){sendResponse({ok:false,error:'Retry is available only in the MediaForge sidebar.'});return false;}
+      retryClosedGif(message.jobId).then(sendResponse,e=>sendResponse({ok:false,error:gifError(e?.message)}));
       return true;
     }
 

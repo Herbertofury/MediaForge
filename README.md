@@ -45,6 +45,14 @@ On X use **GIF** on the post or the individual video. The control uses the postâ
 
 ## 0.5.1 release candidate
 
+If a converter tab closes before saving begins, **Retry last GIF** in the
+sidebar reopens the same original source with its previous quality, frame
+rate and size settings. This is an explicit retry for the last closed job
+within the current browser session (up to 15 minutes); clip exports ask you
+to confirm the range again. If saving had already started and its outcome
+is uncertain, check Downloads rather than creating a duplicate. The
+sidebar does not retry access-denied or rate-limited sources on your behalf.
+
 Use **Clip GIF** on a direct MP4 or WebM in the gallery. Preview it, set start/end by playhead or seconds, then choose **Export GIF**. For the untouched quick full-video path, use **GIF**. The clip editor is local and does not change gallery settings or upload the source. The input determines quality; protected/player-only streams stay unsupported.
 
 ## 0.5.0 release candidate
