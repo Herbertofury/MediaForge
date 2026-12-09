@@ -707,7 +707,9 @@ startPageSample.addEventListener('click',async event=>{
          Number.isFinite(tasks.maxMs)&&tasks.maxMs>=0&&typeof tasks.truncated==='boolean'){
         const count=(tasks.truncated?'At least ':'')+tasks.count;
         const longest=tasks.count?' '+(tasks.truncated?'Longest observed before the limit: ':'Longest observed: ')+tasks.maxMs+' ms.':'';
-        taskText=count+' long '+(tasks.count===1?'task':'tasks')+' observed.'+longest;
+        const excess=Number.isInteger(tasks.excessMs)&&tasks.excessMs>=0&&tasks.excessMs<=3000?
+          ' '+(tasks.truncated?'At least ':'')+tasks.excessMs+' ms beyond the first 50 ms of each task during the sample.':'';
+        taskText=count+' long '+(tasks.count===1?'task':'tasks')+' observed.'+longest+excess;
       }
       const input=answer.inputMs;
       const inputText=Number.isInteger(input)&&input>=16&&input<=3000?'Slowest observed input event: '+input+' ms.':

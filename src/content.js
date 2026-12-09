@@ -1769,7 +1769,7 @@
 
   // Explicit, bounded page-level observation. No monitoring when idle and no
   // entry attribution, URL or resource names shared with Workshop.
-  const pageSampleMs=3000,pageTaskLimit=128;
+  const pageSampleMs=3000,pageTaskLimit=128,longTaskFloorMs=50;
   let activePageSample=null;
   function isWorkshopSender(sender){
     return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
@@ -1780,14 +1780,16 @@
     if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
     const supported=globalThis.PerformanceObserver?.supportedEntryTypes??[];
     const start=performance.now(),url=location.href;
-    let count=0,max=0,truncated=false,inputMax=0,taskObserver,inputObserver,timer;
+    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,timer;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
     function receiveTasks(entries){
       for(const entry of entries){
         if(truncated)break;
-        if(!within(entry)||entry.duration<50)continue;
+        if(!within(entry)||entry.duration<longTaskFloorMs)continue;
         if(count===pageTaskLimit){truncated=true;break;}
         count++;max=Math.max(max,entry.duration);
+        const inWindow=Math.min(entry.duration,start+pageSampleMs-entry.startTime);
+        excess+=Math.max(0,inWindow-longTaskFloorMs);
       }
     }
     function receiveInput(entries){
@@ -1817,7 +1819,7 @@
       }
       taskObserver?.disconnect();inputObserver?.disconnect();
       sendResponse(reason?{ok:false,reason}:{ok:true,
-        tasks:taskObserver?{count,truncated,maxMs:Math.round(max)}:null,
+        tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
         inputMs:inputObserver?Math.round(inputMax):null});
     };
     const leave=()=>finish('changed');

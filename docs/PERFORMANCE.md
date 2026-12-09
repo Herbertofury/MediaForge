@@ -71,8 +71,10 @@ its DOM work faster.
 
 With Workshop opened from a web page, its performance panel can ask the
 browser for a single three-second sample of long tasks. It shows the number
-observed and the longest duration, or clearly reports unavailable browsers,
+observed, the longest duration, and the portion of each observed task beyond
+50 ms within that three-second window. It reports unavailable browsers,
 cancellation and navigation. At 128 recorded tasks it reports a lower bound.
+This local sum is not the standard lab Total Blocking Time metric.
 There is no observer until you choose to measure; it disconnects when the
 sample finishes or is canceled, and no results, URLs, or task attribution
 are persisted or transmitted to a website.
