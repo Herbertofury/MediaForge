@@ -21,6 +21,8 @@ async function main() {
     '<input id="password" type="password" value="fixture-password">'+
     (req.url.startsWith('/article')?"<article><h1>The heading</h1><p>Intro <a href=\"https://example.invalid/not-contacted\">link</a>.</p><nav><p>Private navigation</p></nav><fieldset contenteditable><p>Draft editor secret</p></fieldset><div style=\"display:none\"><p>Hidden private text</p></div><section style=\"opacity:0\"><p>Transparent secret</p></section><p>First line<br>Second line.</p><pre>line one\n  line two</pre><aside><p>Advertisement</p></aside></article>":'')+
     (req.url==='/article/ambiguous'?'<article><p>Other source</p></article>':'')+
+    (req.url.startsWith('/landmark')?'<main hidden><p>Hidden main</p></main><div role="main"><h1>Documentation body</h1><p>Keep the manual.</p><div role="navigation"><p>Skip the navigation.</p></div><div role="textbox"><p>Skip the editor.</p></div></div><aside><p>Skip the sidebar.</p></aside>':'')+
+    (req.url==='/landmark/ambiguous'?'<main><p>Other main area</p></main>':'')+
     (req.url==='/sequence?page=1'?'<a rel="next" href="/sequence?page=2">Next</a>':'')+
     (req.url==='/sequence/ambiguous'?'<link rel="next" href="/seen/one"><a rel="next" href="/seen/two">Next</a>':'')+
     (req.url==='/sequence/cross'?'<a rel="next" href="https://www.google.com/search?q=wrong">Next</a>':'')));
@@ -197,6 +199,16 @@ async function main() {
     await chapters.getByText('No readable main article was found. Select the passage you want instead.',{exact:true}).waitFor();
     assert.equal(attempted.length,1,'article reading cannot contact other sites');
     console.log('Workshop article draft: one visible semantic article, exact reviewed structure, no hidden/editor/navigation text, ambiguity refused.');
+    await source.goto(origin+'/landmark');
+    await article.click();
+    await chapters.getByText(/Review the article from 127/).waitFor();
+    assert.equal(await text.inputValue(),'Documentation body\n\nKeep the manual.');
+    assert.equal(await chapters.locator('ol li').count(),2,'reading does not silently add a chapter');
+    await source.goto(origin+'/landmark/ambiguous');
+    await article.click();
+    await chapters.getByText('More than one main reading area is visible. Select the passage you want instead.',{exact:true}).waitFor();
+    assert.equal(await text.isVisible(),false);
+    console.log('Workshop semantic docs reader: sole main landmark read; hidden, editor and navigation text excluded; multiple main areas refused.');
     await chapters.getByText('Review the site’s next-page link',{exact:true}).click();
     const findNext=chapters.getByRole('button',{name:'Find the next-page link',exact:true});
     const openNext=chapters.getByRole('button',{name:'Open reviewed next page',exact:true});
