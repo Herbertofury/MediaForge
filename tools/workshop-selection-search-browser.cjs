@@ -172,10 +172,13 @@ async function main() {
     await saveComparison.click();
     await comparison.getByText('Comparison save not confirmed. You can retry.',{exact:true}).waitFor();
     assert.deepEqual(await comparisonDownloads(),beforeComparison);
-    const [comparisonFile]=await Promise.all([workshop.waitForEvent('download'),saveComparison.click()]);
-    assert.equal(comparisonFile.suggestedFilename(),'mediaforge-page-comparison.json');
+    // Use the disposable profile's configured download folder instead of
+    // Playwright's GUID filename for blobs. The browser must confirm the save.
+    const downloadSession=await context.newCDPSession(workshop);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'default'});
+    await saveComparison.click();
     await comparison.getByText('Comparison saved. No site or browsing details included.',{exact:true}).waitFor();
-    const comparisonBytes=await fs.readFile(await comparisonFile.path(),'utf8');
+    const comparisonBytes=await fs.readFile(path.join(downloads,'mediaforge-page-comparison.json'),'utf8');
     const savedComparison=JSON.parse(comparisonBytes);
     assert.deepEqual(Object.keys(savedComparison),['format','version','scope','sampleDurationMs','metrics']);
     assert.deepEqual([savedComparison.format,savedComparison.version,savedComparison.scope,savedComparison.sampleDurationMs],
@@ -310,11 +313,10 @@ async function main() {
     await addChapter.click();
     await chapters.getByText('This exact passage is already in the draft.',{exact:true}).waitFor();
     await chapters.getByRole('button',{name:'Move up chapter 2',exact:true}).click();
-    const downloadSession=await context.newCDPSession(workshop);
     await downloadSession.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await downloadChapters.click();
     await chapters.getByText(/Chapter text save not confirmed.*draft remains/).waitFor();
-    assert.deepEqual(await fs.readdir(downloads),[]);
+    assert.deepEqual(await fs.readdir(downloads),['mediaforge-page-comparison.json']);
     await downloadSession.send('Browser.setDownloadBehavior',{behavior:'default'});
     assert.equal(await chapters.locator('#chapter-rows > li').count(),2,'a failed save preserves the draft');
     await downloadChapters.click();
@@ -327,7 +329,7 @@ async function main() {
     await downloadReader.click();
     await chapters.getByText('Offline reader saved. The draft remains in this tab.',{exact:true}).waitFor();
     const savedReader=path.join(downloads,'mediaforge-chapters.html');
-    assert.deepEqual((await fs.readdir(downloads)).sort(),['mediaforge-chapters.html','mediaforge-chapters.txt']);
+    assert.deepEqual((await fs.readdir(downloads)).sort(),['mediaforge-chapters.html','mediaforge-chapters.txt','mediaforge-page-comparison.json']);
     const reader=await context.newPage(), readerRequests=[];
     reader.on('request',req=>{if(/^https?:/i.test(req.url()))readerRequests.push(req.url());});
     await reader.goto(pathToFileURL(savedReader).href);
