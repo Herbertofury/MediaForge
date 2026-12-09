@@ -134,6 +134,9 @@ async function startDownload(rec, options = {}) {
   const blocked=directMediaIssue(rec);
   if (blocked) throw new Error(blocked);
   if (!rec || !isDownloadableUrl(rec.url)) throw new Error('No direct downloadable media URL is available.');
+  if (typeof chrome.downloads?.download !== 'function') {
+    throw new Error('This browser does not support MediaForge downloads. No file was saved.');
+  }
   const settings = options.settings || await getSettings();
   const filename = options.filename || buildFilename(rec, settings, options.forceExt);
   const downloadId = await chrome.downloads.download({
@@ -878,6 +881,7 @@ if (typeof module === 'object' && module.exports) {
     trustedSender,
     isReceiptSender,
     getMetOriginal,
+    startDownload,
     browserDownloadResult,
     trackSelectionBatch,
     refreshDownloadReceipt,
