@@ -2,10 +2,24 @@
 
 The public package matrix has not changed. This test derives a temporary, unsigned Firefox XPI from an exact held Chromium Workshop candidate, preserving runtime code byte-for-byte. The test adds one fixture script tag to the sidebar HTML; it is not packaged for distribution. It substitutes Firefox's background-script list and sidebar manifest entries, removes the Chromium-only sidebar permission, and adds a fixed test add-on ID and an isolated self-test page. It does not add native userscript permission.
 
+For a reproducible unsigned preview with **no smoke-test hooks**, run the
+exact-source packager while the Workshop is held:
+
+    python -B tools/package.py NEW_OUTPUT EXACT_GIT_SHA --firefox-workshop
+
+Alongside the unchanged default artifacts it writes a held
+\`*-WorkshopTest-Firefox.xpi\` and includes it in the SHA-256 manifest. This
+build uses Firefox's [background scripts](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/background)
+and [sidebar manifest entry](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/sidebar_action).
+The public packager cannot emit this Firefox preview. No store signing,
+browser-store release, or added userscript permission is implied. The
+same smoke command below also accepts the held Firefox XPI; it installs
+that exact file temporarily before using a separate instrumented copy.
+
 Use a [Mozilla geckodriver release](https://github.com/mozilla/geckodriver/releases) and a supported Firefox binary. Run:
 
 ```text
-python -B tools/workshop_firefox_smoke.py <held-Chromium.zip> <new-test-output> <geckodriver> <firefox>
+python -B tools/workshop_firefox_smoke.py <held-Chromium.zip-or-Firefox.xpi> <new-test-output> <geckodriver> <firefox>
 ```
 
 Geckodriver uses the [temporary add-on workflow](https://extensionworkshop.com/documentation/develop/temporary-installation-in-firefox/) and a fresh fixture-owned headless profile. The harness stays within the add-on's own documents, reports only a synthetic receipt to loopback, and does not ask WebDriver for browser-level privileges. No existing browser profile or security settings are used or modified.

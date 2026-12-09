@@ -85,7 +85,28 @@ def ensure_workshop_links(runtime, blob):
                     raise ValueError(f'Workshop package dependency in {source} is missing or not an allowed local module: {specifier}')
 
 
-def package(out, revision, *, public=False):
+FIREFOX_WORKSHOP_ID = 'mediaforge-workshop-fixture@example.invalid'
+FIREFOX_BACKGROUND = ('src/x-media.js', 'src/media-classifier.js', 'src/download-path.js', 'src/background.js')
+
+
+def firefox_workshop_manifest(chromium_bytes):
+    manifest = json.loads(chromium_bytes)
+    if (manifest.get('manifest_version') != 3 or
+        manifest.get('background') != {'service_worker': 'src/background.js'} or
+        manifest.get('side_panel') != {'default_path': 'sidepanel.html'} or
+        set(manifest.get('permissions', [])) != {'downloads','storage','tabs','sidePanel','scripting'} or
+        any(key in manifest for key in ('browser_specific_settings','sidebar_action','optional_permissions','optional_host_permissions'))):
+        raise ValueError('Unexpected Chromium permission or manifest change; review the Firefox recipe')
+    manifest.pop('minimum_chrome_version', None)
+    manifest.pop('side_panel')
+    manifest['permissions'].remove('sidePanel')
+    manifest['background'] = {'scripts': list(FIREFOX_BACKGROUND)}
+    manifest['browser_specific_settings'] = {'gecko': {'id': FIREFOX_WORKSHOP_ID, 'strict_min_version': '128.0'}}
+    manifest['sidebar_action'] = {'default_title': 'MediaForge GX', 'default_panel': 'sidepanel.html'}
+    return (json.dumps(manifest, ensure_ascii=False, indent=2)+'\n').encode('utf-8')
+
+
+def package(out, revision, *, public=False, firefox_workshop=False):
     sha = git('rev-parse', '--verify', '--end-of-options', revision + '^{commit}').decode().strip()
     def blob(name):
         return git('show', f'{sha}:{name}')
@@ -155,6 +176,8 @@ def package(out, revision, *, public=False):
         runtime += ('src/workshop/catalog-follows.mjs',)
     if workshop:
         ensure_workshop_links(runtime, blob)
+    if firefox_workshop and (public or not workshop or policy['state'] != 'hold'):
+        raise ValueError('Firefox Workshop packaging is limited to an unsigned, held WorkshopTest artifact')
     suffix = '-WorkshopTest' if workshop and policy['state'] == 'hold' else ''
     prefix = f'MediaForge-GX-v{version}{suffix}'
     out.mkdir(parents=True, exist_ok=True)
@@ -167,6 +190,13 @@ def package(out, revision, *, public=False):
             archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
         for target, manifest in manifests.items():
             with ZipFile(stage / f'{prefix}-{target}.zip', 'w') as archive:
+                for name in sorted((*runtime, 'manifest.json')):
+                    zip_entry(archive, name, manifest if name == 'manifest.json' else blob(name))
+        if firefox_workshop:
+            manifest = firefox_workshop_manifest(manifests['Chromium'])
+            if not set(FIREFOX_BACKGROUND).issubset(runtime):
+                raise ValueError('A Firefox background script is missing from the reviewed runtime')
+            with ZipFile(stage / f'{prefix}-Firefox.xpi', 'w') as archive:
                 for name in sorted((*runtime, 'manifest.json')):
                     zip_entry(archive, name, manifest if name == 'manifest.json' else blob(name))
         with (stage / f'{prefix}-Source.zip').open('xb') as dest:
@@ -190,9 +220,11 @@ def package(out, revision, *, public=False):
 
 
 if __name__ == '__main__':
-    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] != '--public'):
-        sys.exit('Usage: package.py OUTPUT REVISION [--public]')
+    if len(sys.argv) not in (3, 4) or (len(sys.argv) == 4 and sys.argv[3] not in ('--public','--firefox-workshop')):
+        sys.exit('Usage: package.py OUTPUT REVISION [--public | --firefox-workshop]')
+    option = sys.argv[3] if len(sys.argv) == 4 else None
     try:
-        package(Path(sys.argv[1]).resolve(), sys.argv[2], public=len(sys.argv) == 4)
+        package(Path(sys.argv[1]).resolve(), sys.argv[2], public=option=='--public',
+                firefox_workshop=option=='--firefox-workshop')
     except ValueError as exc:
         sys.exit(str(exc))

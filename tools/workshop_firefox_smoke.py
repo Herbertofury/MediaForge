@@ -18,7 +18,9 @@ from uuid import uuid4
 from xml.etree import ElementTree
 from zipfile import ZipFile, ZIP_DEFLATED, ZIP_STORED
 
-ADDON = 'mediaforge-workshop-fixture@example.invalid'
+from package import FIREFOX_BACKGROUND, FIREFOX_WORKSHOP_ID, firefox_workshop_manifest
+
+ADDON = FIREFOX_WORKSHOP_ID
 IMAGE = base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a9S0AAAAASUVORK5CYII=')
 
 
@@ -46,23 +48,24 @@ def greasemonkey_fixture():
 
 
 def temporary_xpi(chromium_zip, xpi, receipt, candidate_version=None, manager_zip=None):
-    if not re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Chromium\.zip', chromium_zip.name):
-        raise ValueError('Expected the held, nonpublic Workshop Chromium test ZIP')
+    chromium = bool(re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Chromium\.zip', chromium_zip.name))
+    gecko = bool(re.fullmatch(r'MediaForge-GX-v[0-9.]+-WorkshopTest-Firefox\.xpi', chromium_zip.name))
+    if not chromium and not gecko:
+        raise ValueError('Expected the held Workshop Chromium ZIP or unsigned Workshop Firefox XPI')
     with ZipFile(chromium_zip) as source:
-        manifest = json.loads(source.read('manifest.json'))
-        assert manifest['manifest_version'] == 3
-        assert manifest['background']['service_worker'] == 'src/background.js'
-        assert 'userScripts' not in manifest['permissions']
+        original=source.read('manifest.json')
+        manifest=json.loads(firefox_workshop_manifest(original) if chromium else original)
+        if (manifest.get('manifest_version')!=3 or
+            manifest.get('browser_specific_settings',{}).get('gecko',{}).get('id')!=ADDON or
+            manifest.get('background')!={'scripts':list(FIREFOX_BACKGROUND)} or
+            set(manifest.get('permissions',[]))!={'downloads','storage','tabs','scripting'} or
+            manifest.get('sidebar_action',{}).get('default_panel')!='sidepanel.html'):
+            raise ValueError('Unexpected Firefox Workshop manifest')
         if candidate_version:
             if not re.fullmatch(r'\d+\.\d+\.\d+', candidate_version):
                 raise ValueError('Invalid test candidate version')
             manifest['version'] = candidate_version
-        manifest.pop('minimum_chrome_version', None)
-        manifest.pop('side_panel', None)
-        manifest['permissions'].remove('sidePanel')
-        manifest['background'] = {'scripts': ['src/x-media.js', 'src/media-classifier.js', 'src/download-path.js', 'src/background.js', 'firefox-smoke-launch.js']}
-        manifest['browser_specific_settings'] = {'gecko': {'id': ADDON, 'strict_min_version': '128.0'}}
-        manifest['sidebar_action'] = {'default_title': 'MediaForge GX', 'default_panel': 'sidepanel.html'}
+        manifest['background']['scripts'].append('firefox-smoke-launch.js')
         with ZipFile(xpi, 'x', ZIP_DEFLATED) as out:
             for name in source.namelist():
                 payload = json.dumps(manifest) if name == 'manifest.json' else source.read(name)
@@ -194,6 +197,19 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             profile = Path(launch['capabilities']['moz:profile']).resolve()
             if not profile.is_relative_to(args.output) or profile == args.output:
                 raise RuntimeError('Expected a new fixture-owned Firefox profile')
+            if args.chromium_zip.suffix=='.xpi':
+                # Try the exact uninstrumented candidate first, without
+                # injecting a launch hook or entering a privileged context.
+                windows=webdriver(base,'GET',session+'/window/handles')
+                addon=webdriver(base,'POST',session+'/moz/addon/install',
+                                 {'path':str(args.chromium_zip),'temporary':True})
+                if addon!=ADDON:
+                    raise RuntimeError('Unexpected uninstrumented Firefox add-on identity')
+                try:
+                    assert webdriver(base,'GET',session+'/window/handles')==windows, 'Install opened an unsolicited tab'
+                finally:
+                    webdriver(base,'POST',session+'/moz/addon/uninstall',{'id':addon})
+                print('Firefox uninstrumented candidate: exact held XPI installed and uninstalled without opening a tab.')
             def install(candidate, version, reason, previous):
                 offset=len(replies)
                 assert webdriver(base,'POST',session+'/moz/addon/install',{'path':str(candidate),'temporary':True}) == ADDON
