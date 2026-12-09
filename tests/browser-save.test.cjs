@@ -1,0 +1,59 @@
+'use strict';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const {verify}=require('../src/browser-save.js');
+
+function fixture(initial){
+  const observers=new Set();
+  let item=initial;
+  let reads=0;
+  return {
+    api:{
+      search:async ({id})=>{assert.equal(id,42);reads++;return [item];},
+      onChanged:{addListener:fn=>observers.add(fn),removeListener:fn=>observers.delete(fn)},
+    },
+    get reads(){return reads;},
+    get listeners(){return observers.size;},
+    change(value,id=42){
+      item=value;
+      for(const observer of observers)observer({id,state:{current:value.state}});
+    },
+  };
+}
+test('does not accept somebody else’s download or an in-progress snapshot',async()=>{
+  const f=fixture({id:42,state:'in_progress'});
+  const output=verify(f.api,42,{expectedBytes:6});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.reads,1);
+  f.change({id:77,state:'complete',fileSize:6},77);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(f.reads,1);
+  assert.equal(f.listeners,1);
+  f.change({id:42,state:'complete',fileSize:6,exists:true});
+  await output;
+  assert.equal(f.listeners,0);
+});
+test('fails explicitly on an interrupted, absent or partial generated file',async()=>{
+  for (const [item,reason] of [
+    [{id:42,state:'interrupted',error:'USER_CANCELED'},/Please retry chapter save/],
+    [{id:42,state:'complete',fileSize:5},/verify the complete file/],
+    [{id:42,state:'complete',fileSize:6,exists:false},/verify the complete file/],
+    [undefined,/Check Downloads/],
+  ]){
+    const f=fixture(item);
+    await assert.rejects(verify(f.api,42,{expectedBytes:6,canceledMessage:'Please retry chapter save'}),reason);
+    assert.equal(f.listeners,0);
+  }
+});
+test('abort or a failing API releases the observer, without retrying a save',async()=>{
+  const f=fixture({id:42,state:'in_progress'});
+  const abort=new AbortController();
+  const output=verify(f.api,42,{signal:abort.signal});
+  abort.abort();
+  await assert.rejects(output,/No longer watching/);
+  assert.equal(f.listeners,0);
+  const failure=fixture();
+  failure.api.search=()=>{throw Error('not supported');};
+  await assert.rejects(verify(failure.api,42),/Check browser Downloads/);
+  assert.equal(failure.listeners,0);
+});

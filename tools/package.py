@@ -19,7 +19,7 @@ RUNTIME = (
     'src/background.js', 'src/content.js', 'src/content.css', 'src/x-media.js',
     'src/x-interceptor.js', 'src/x-media-page.js', 'src/quantize.mjs', 'src/gif-utils.mjs', 'src/media-classifier.js',
     'src/gif-dither-wasm.mjs', 'src/gif-dither.wasm', 'src/gif-clean-palette.wasm',
-    'src/zip-core.js', 'src/zip-stream.js', 'src/clear-hls.js', 'src/download-path.js', 'vendor/gifenc/gifenc.mjs',
+    'src/zip-core.js', 'src/zip-stream.js', 'src/clear-hls.js', 'src/download-path.js', 'src/browser-save.js', 'vendor/gifenc/gifenc.mjs',
     'vendor/zipjs/LICENSE', 'vendor/zipjs/zip-core.min.js',
     'src/stream-mux.js', 'src/stream-mux-worker.mjs', 'src/stream-disk-mux-worker.mjs',
     'vendor/hls-mux/mediaforge_hls_browser_mux.mjs', 'vendor/hls-mux/mediaforge_hls_browser_mux_bg.wasm',

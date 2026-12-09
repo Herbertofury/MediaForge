@@ -559,44 +559,9 @@ function streamMessage(text,cancellable){
   streamStatus.textContent=text;
   stopStream.hidden=!cancellable;
 }
-function verifyBrowserSave(id,{expectedBytes,signal,record,canceledMessage}={}){
-  if(typeof chrome.downloads?.search!=='function'||typeof chrome.downloads?.onChanged?.addListener!=='function'){
-    return Promise.reject(new Error('This browser cannot confirm a completed download. Check Downloads before retrying.'));
-  }
-  if(!Number.isSafeInteger(id)||id<0)return Promise.reject(new Error('No browser download ID. Check Downloads before retrying.'));
-  return new Promise((resolve,reject)=>{
-    let timer,settled=false;
-    const finish=(message)=>{
-      if(settled)return;
-      settled=true;
-      clearTimeout(timer);
-      chrome.downloads.onChanged.removeListener(change);
-      signal?.removeEventListener('abort',abandon);
-      if(message)reject(new Error(message));else resolve();
-    };
-    const inspect=()=>chrome.downloads.search({id}).then(([item])=>{
-      if(settled)return;
-      if(!item||item.id!==id)finish('The browser did not retain the download. Check Downloads before retrying.');
-      else if(item.state==='complete'){
-        if(item.exists===false||(expectedBytes!==undefined&&item.fileSize!==expectedBytes)){
-          finish('The browser could not verify the complete file.');
-        }else if(record&&Classifier?.unexpectedDocument(item.mime,record)){
-          finish('The server returned a web page instead of media. Check Downloads before retrying.');
-        }else finish('');
-      }
-      else if(item.state==='interrupted')finish(item.error==='USER_CANCELED'?
-        (canceledMessage||'Download canceled. You can retry from the media card.'):
-        'The browser interrupted the download. No complete save was verified.');
-    },()=>finish('Check browser Downloads for the result before retrying.'));
-    const change=event=>{if(event.id===id&&event.state?.current)inspect();};
-    const abandon=()=>finish('No longer watching this download.');
-    if(signal?.aborted){abandon();return;}
-    signal?.addEventListener('abort',abandon,{once:true});
-    chrome.downloads.onChanged.addListener(change);
-    // Do not retry an uncertain browser save; the original may still complete.
-    timer=setTimeout(()=>finish('Check browser Downloads for the result before retrying.'),120000);
-    inspect();
-  });
+function verifyBrowserSave(id,{record,...options}={}){
+  return globalThis.MediaForgeBrowserSave.verify(chrome.downloads,id,{...options,
+    unexpectedDocument:record?mime=>Classifier?.unexpectedDocument(mime,record):undefined});
 }
 stopStream?.addEventListener('click',()=>activeStream?.abort());
 

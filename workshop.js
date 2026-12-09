@@ -821,17 +821,24 @@ backupDownload.addEventListener('click',()=>{
   if(backupJob)return;
   const complete=measured('backup-export');
   sayBackup('Preparing backup locally. Nothing downloaded yet.');
-  startBackupJob('export',true,complete,(result,canceledFocus)=>{
+  startBackupJob('export',true,complete,async (result,canceledFocus)=>{
     if(result?.ok!==true || !(result.bytes instanceof Uint8Array)) {
       sayBackup(result?.message || 'Could not prepare the backup. Try downloading it again.');
       complete('refused',result?.elapsedMs);
     } else {
-      const href=URL.createObjectURL(new Blob([result.bytes],{type:'application/json'}));
-      const link=element('a','');
-      link.href=href;link.download='mediaforge-inactive-library.json';link.click();
-      setTimeout(()=>URL.revokeObjectURL(href),1000);
-      sayBackup('Backup download requested. No approvals or settings included.');
-      complete('complete',result.elapsedMs);
+      backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
+      sayBackup('Waiting for the browser to confirm the backup save.');
+      try {
+        await saveLocalBlob(new Blob([result.bytes],{type:'application/json'}),'mediaforge-inactive-library.json','Backup');
+        sayBackup('Backup saved. No approvals or settings included.');
+        complete('complete',result.elapsedMs);
+      } catch(error) {
+        sayBackup('Backup save not confirmed. '+String(error?.message||error).slice(0,160));
+        complete('refused',result.elapsedMs);
+      } finally {
+        backupDownload.disabled=backupInput.disabled=false;
+        backupRestore.disabled=!backupPreview?.length;
+      }
     }
     if(canceledFocus)backupDownload.focus();
   });
@@ -938,7 +945,7 @@ function renderChapters() {
     line.append(label,source,actions);
     return line;
   }));
-  chapterDownloadHtml.disabled=chapterDownload.disabled=chapterDraft.length===0;
+  chapterDownloadHtml.disabled=chapterDownload.disabled=chapterSaving||chapterDraft.length===0;
 }
 articleRead.hidden=chapterRead.hidden=selectionTab===null;
 if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
@@ -1011,24 +1018,45 @@ function offlineChapters(draft){
     chapters.join('\n')+'</main></body></html>\n';
 }
 
-function downloadLocalChapters(output,type,filename){
-  const href=URL.createObjectURL(new Blob([output],{type}));
-  const link=element('a','');
-  link.href=href;link.download=filename;link.click();
-  setTimeout(()=>URL.revokeObjectURL(href),1000);
+let chapterSaving=false;
+async function saveLocalBlob(blob,filename,label){
+  const api=globalThis.chrome?.downloads;
+  if(typeof api?.download!=='function' || typeof api.search!=='function' ||
+     typeof api.onChanged?.addListener!=='function' || typeof api.onChanged?.removeListener!=='function'){
+    throw Error('This browser cannot confirm a file save.');
+  }
+  const href=URL.createObjectURL(blob);
+  try {
+    const id=await api.download({url:href,filename,saveAs:false,conflictAction:'uniquify'});
+    await globalThis.MediaForgeBrowserSave.verify(api,id,{expectedBytes:blob.size,
+      canceledMessage:label+' save canceled. You can retry.'});
+  } finally {URL.revokeObjectURL(href);}
+}
+async function downloadLocalChapters(output,type,filename,label){
+  if(chapterSaving)return;
+  chapterSaving=true;
+  chapterDownload.disabled=chapterDownloadHtml.disabled=true;
+  chapterStatus.textContent='Waiting for the browser to confirm the save. The draft remains in this tab.';
+  try {
+    await saveLocalBlob(new Blob([output],{type}),filename,label);
+    chapterStatus.textContent=label+' saved. The draft remains in this tab.';
+  } catch(error) {
+    chapterStatus.textContent=label+' save not confirmed. '+String(error?.message||error).slice(0,160)+' The draft remains in this tab.';
+  } finally {
+    chapterSaving=false;
+    chapterDownload.disabled=chapterDownloadHtml.disabled=!chapterDraft.length;
+  }
 }
 
 chapterDownload.addEventListener('click',()=>{
   if(!chapterDraft.length)return;
   const output=chapterDraft.map((chapter,i)=>(i+1)+'. '+chapter.name+'\n\n'+chapter.text).join('\n\n---\n\n')+'\n';
-  downloadLocalChapters(output,'text/plain;charset=utf-8','mediaforge-chapters.txt');
-  chapterStatus.textContent='Text download requested. The draft remains in this tab.';
+  void downloadLocalChapters(output,'text/plain;charset=utf-8','mediaforge-chapters.txt','Chapter text');
 });
 
 chapterDownloadHtml.addEventListener('click',()=>{
   if(!chapterDraft.length)return;
-  downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html');
-  chapterStatus.textContent='Offline reader download requested. The draft remains in this tab.';
+  void downloadLocalChapters(offlineChapters(chapterDraft),'text/html;charset=utf-8','mediaforge-chapters.html','Offline reader');
 });
 
 const remoteForm=document.getElementById('catalog-remote-form');
