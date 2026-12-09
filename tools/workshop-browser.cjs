@@ -785,6 +785,24 @@ let emittedBackupFiles=0;
     assert.equal(await editorText.isVisible(),false);
     assert.deepEqual(attempts,[],'an editor with only local files must not reach a site');
     console.log('Workshop local editor: untouched byte-exact export, edited BOM and CRLF retention, dirty-tab preservation, and explicit inactive copy.');
+
+    const draftLibrarySaved=page.locator('#local-library');
+    if(!await draftLibrarySaved.evaluate(node=>node.open))await draftLibrarySaved.locator('summary').click();
+    const openSavedDraft=draftLibrarySaved.getByRole('button',{name:'Edit a copy of Diff fixture',exact:true});
+    await openSavedDraft.click();
+    await editor.getByText(/^Draft opened from your saved revision /).waitFor();
+    assert.equal(await editorText.inputValue(),edited);
+    const secondPatch=edited.replace('a=29','a=71');
+    await editorText.fill(secondPatch);
+    await openSavedDraft.click();
+    await editor.getByText(/^The edited draft is still open. Save or discard it before opening another revision/).waitFor();
+    assert.equal(await editorText.inputValue(),secondPatch);
+    await editor.getByRole('button',{name:'Discard draft'}).click();
+    await openSavedDraft.click();
+    await editor.getByText(/^Draft opened from your saved revision /).waitFor();
+    assert.equal(await editorText.inputValue(),edited,'editing a saved revision must not overwrite its bytes');
+    assert.deepEqual(attempts,[],'opening a saved revision cannot contact a website');
+    console.log('Workshop edit saved copy: direct verified library open, guard against losing edits, and original preserved.');
     const historyRequests=[]; let madeNewRevision=false;
     const slug='24204-picviewer-ce';
     await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{

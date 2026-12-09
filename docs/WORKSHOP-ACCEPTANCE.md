@@ -180,3 +180,9 @@ For a disposable Firefox editor proof, run
 The probe installs a temporary test XPI in a new profile, opens the real
 editor, and verifies the downloaded UTF-8 BOM, CRLF and edited text bytes
 on disk. It does not reuse a signed-in profile or publish an XPI.
+
+From the inactive library, **Edit a copy** opens a saved revision directly
+in the editor. The original bytes are checked against its fingerprint
+before opening. Existing unsaved edits stay open until you discard them;
+reopening after a discard restores the original saved source. Saving
+creates a separate inactive copy, never replaces the baseline.
