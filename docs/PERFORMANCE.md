@@ -287,3 +287,19 @@ updates the mounted posts' controls without a separate full media scan.
 Turning off automatic metadata probing stops sending more batches and
 discards outstanding results; already-issued browser requests may finish.
 An explicit deep rescan remains available.
+
+
+## Stable gallery sorting
+
+The gallery sorts its own filtered array directly. Equal keys keep their
+original order and unknown numeric values remain at the end. This avoids a
+wrapper object per record and a second result array on every render.
+
+Three interleaved Windows before/after runs per browser each checked nine
+timed sorts per mode on 20,000 deterministic records. All 11 order hashes
+matched, selection was preserved, and at most 72 cards mounted. For page
+position, median sort time changed from 7.8 to 2.1 ms in Chromium and
+7.4 to 3.9 ms in Opera GX. Filename sort changed from 17.3 to 11.0 ms and
+12.2 to 11.3 ms respectively. Opera GX width sort was 5.7 versus 6.0 ms.
+These are controlled sidebar-sort timings, not page-load speed. Repeat with
+`MFGX_SORT_BENCH=1` and the exact packaged runtimes in tools/browser-scale.cjs.
