@@ -136,6 +136,45 @@ these particular runs. Raw snapshots depend on allocation timing; the
 collected values are not whole-process memory or long-session leak tests.
 The diagnostic flag is off in the default CI invocation.
 
+#### Repeat with a constrained page renderer
+
+Set `MFGX_BENCH_RENDERER_CPU_RATE=4` to apply [CDP CPU
+throttling](https://chromedevtools.github.io/devtools-protocol/tot/Emulation/#method-setCPUThrottlingRate)
+before navigation for **every** measured page in all lanes. Omit the
+variable for the normal CI check. This constrains the target renderer,
+not the operating system, worker processes, memory, or network. It
+does not stand in for a physical lower-end device.
+
+On Windows, the exact public v0.5.71 and held `b5670d6` packages
+passed 12 rounds per lane in Chromium 151 and Opera GX 140. All ZIP
+digests matched the recorded checksums and every extracted runtime
+file matched its ZIP. Each lane preserved the same ordered 720
+results, trusted keyboard input and one original page request. The
+Workshop was never opened and no userscript was active.
+
+Renderer `TaskDuration` milliseconds (p50 / p95) at 4×:
+
+| Browser | Phase | No extension | Public | Held |
+| --- | --- | ---: | ---: | ---: |
+| Chromium | Quiet | 1.602 / 3.281 | 1.609 / 2.437 | 1.316 / 2.470 |
+| Chromium | DOM updates | 29.078 / 32.242 | 29.493 / 32.009 | 29.512 / 34.316 |
+| Opera GX | Quiet | 1.523 / 1.974 | 1.838 / 3.435 | 1.508 / 2.134 |
+| Opera GX | DOM updates | 29.349 / 32.231 | 28.383 / 31.129 | 29.435 / 32.227 |
+
+Unthrottled control runs used the same exact archives and retained all
+functional assertions. Mutation task p50 / p95 at 1× were
+6.680 / 7.316 (bare), 6.723 / 7.329 (public) and 6.695 / 7.285 (held)
+in Chromium, and 6.511 / 7.119, 6.508 / 7.237 and 6.539 / 7.552 in Opera
+GX. These isolated batches are not a stable threshold calibration.
+
+The 600 ms requested timer's actual p50 was 1,517–1,575 ms in
+Chromium and 782–1,166 ms in Opera GX under emulation. Interpret
+these figures as observed work and timer behavior, not as equal
+wall-clock observation windows or per-second overhead. Candidate
+mutation tails were higher than public on both browsers in this run;
+neither a general speedup nor a product regression is established
+by this one controlled workload.
+
 ### On-demand source-tab sample
 
 With Workshop opened from a web page, its performance panel can ask the
