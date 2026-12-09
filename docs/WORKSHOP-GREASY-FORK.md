@@ -127,6 +127,10 @@ reopen the original listing explicitly when ready. Removing a bookmark does
 not remove the script or affect the provider. The shelf is bounded to 48
 listings and is separate from the inactive script library and its backups.
 
+**Filter saved listings** matches words in the saved name and provider,
+not the script source. Filtering is local to the current tab: it does not
+change your bookmarks, cancel a metadata check, or send any requests.
+
 ### Paste a listing link
 
 Use **Saved listings > Add a listing link** to bookmark a known page with

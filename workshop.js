@@ -1843,10 +1843,33 @@ const remoteRows=document.getElementById('catalog-remote-rows');
 let catalogWorker=null;
 const savedPanel=document.getElementById('saved-catalog');
 const savedRows=document.getElementById('saved-catalog-rows');
+const savedSearch=document.getElementById('saved-catalog-search');
 const savedStatus=document.getElementById('saved-catalog-status');
 const savedActionStatus=document.getElementById('catalog-save-status');
-let savedCache=[],savedMetadataJob=null;
+let savedCache=[],savedMetadataJob=null,savedReadFailed=false;
 const savedRowViews=new Map();
+const visibleSavedRows=()=>[...savedRows.children].filter(row=>!row.hidden);
+const savedFilterWords=()=>savedSearch.value.toLowerCase().trim().split(/\s+/u).filter(Boolean);
+function applySavedFilter(){
+  const words=savedFilterWords();
+  let visible=0;
+  for(const row of savedCache){
+    const view=savedRowViews.get(row.url);
+    if(!view)continue;
+    const searchable=(row.name+' '+catalogProviders[row.source]).toLowerCase();
+    view.node.hidden=!words.every(word=>searchable.includes(word));
+    if(!view.node.hidden)visible++;
+  }
+  savedStatus.textContent=savedReadFailed?'Saved listings could not be read. No changes were made.':words.length?
+    (visible?visible+' of '+savedCache.length+' saved listings.':'No saved listings match this filter.'):
+    savedCache.length?savedCache.length+' saved '+(savedCache.length===1?'listing.':'listings.'):'No saved listings yet.';
+}
+savedSearch.addEventListener('input',applySavedFilter);
+function focusSavedAfter(index){
+  const visible=visibleSavedRows();
+  (visible[Math.min(index,visible.length-1)]?.querySelector('button[data-remove-saved]')||
+    (savedFilterWords().length?savedSearch:savedPanel.querySelector('summary'))).focus();
+}
 function finishSavedMetadata(job,message,details){
   if(savedMetadataJob!==job)return;
   savedMetadataJob=null;
@@ -1887,8 +1910,9 @@ function requestSavedMetadata(row,button,status,rows){
     worker.postMessage({type:'openuserjs-metadata',url:row.url});
   }catch {finishSavedMetadata(job,'Metadata check could not start. You can retry.');}
 }
-function refreshSaved(rows){
+function refreshSaved(rows,readFailed=false){
   savedCache=rows;
+  savedReadFailed=readFailed;
   const urls=new Set(rows.map(row=>row.url));
   for(const button of remoteRows.querySelectorAll('[data-save-url]')){
     const saved=urls.has(button.dataset.saveUrl);
@@ -1898,7 +1922,7 @@ function refreshSaved(rows){
   if(!savedPanel.open)return;
   const active=document.activeElement;
   const activeRow=active?.closest('#saved-catalog-rows > li');
-  const previousIndex=activeRow?[...savedRows.children].indexOf(activeRow):-1;
+  const previousIndex=activeRow?visibleSavedRows().indexOf(activeRow):-1;
   // Retain controls and in-flight metadata for unaffected listings, including
   // edits arriving from another Workshop tab. Remove stale rows before placing
   // new ones so ordinary insertions/deletions never move surviving controls.
@@ -1943,20 +1967,19 @@ function refreshSaved(rows){
     if(node===before)before=before.nextElementSibling;
     else savedRows.insertBefore(node,before);
   }
+  applySavedFilter();
   if(activeRow&&document.activeElement!==active){
-    if(active.isConnected)active.focus();
-    else (nodes[Math.min(previousIndex,nodes.length-1)]?.querySelector('button[data-remove-saved]')||
-      savedPanel.querySelector('summary')).focus();
+    if(active.isConnected&&!activeRow.hidden)active.focus();
+    else focusSavedAfter(previousIndex);
   }
-  savedStatus.textContent=rows.length?rows.length+' saved '+(rows.length===1?'listing.':'listings.'):'No saved listings yet.';
 }
 function readSavedUI(){
   try {refreshSaved(readSaved(localStorage));}
-  catch {refreshSaved([]);if(savedPanel.open)savedStatus.textContent='Saved listings could not be read. No changes were made.';}
+  catch {refreshSaved([],true);}
 }
 async function changeSaved(row,button,wanted){
   const fromShelf=savedPanel.contains(button), focused=button===document.activeElement;
-  const index=fromShelf?[...savedRows.querySelectorAll('button[data-remove-saved]')].indexOf(button):-1;
+  const index=fromShelf?visibleSavedRows().indexOf(button.closest('li')):-1;
   button.disabled=true;
   try{
     const update=()=>setSaved(localStorage,row,wanted);
@@ -1967,8 +1990,7 @@ async function changeSaved(row,button,wanted){
     if(fromShelf){
       savedStatus.textContent=message+' '+savedStatus.textContent;
       if(focused&&(document.activeElement===document.body||document.activeElement===button)){
-        const remaining=savedRows.querySelectorAll('button[data-remove-saved]');
-        (remaining[Math.min(index,remaining.length-1)]||savedPanel.querySelector('summary')).focus();
+        focusSavedAfter(index);
       }
     }
   }catch(error){
