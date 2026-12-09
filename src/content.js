@@ -9,7 +9,7 @@
   const isX = /(^|\.)x\.com$|(^|\.)twitter\.com$/i.test(location.hostname);
   const pageProvider = (() => { const h=location.hostname.toLowerCase().replace(/^www\./,''); if(h==='youtube.com'||h.endsWith('.youtube.com')||h==='youtu.be')return 'youtube'; if(h==='spotify.com'||h.endsWith('.spotify.com'))return 'spotify'; if(h==='soundcloud.com'||h.endsWith('.soundcloud.com'))return 'soundcloud'; if(h==='bandcamp.com'||h.endsWith('.bandcamp.com'))return 'bandcamp'; if(isX)return 'x'; return 'web'; })();
   const xByTweet = new Map();
-  let settings = {
+  const contentDefaults = {
     hoverTools: true,
     xButtons: true,
     integratePicviewer: true,
@@ -20,6 +20,9 @@
     gifMaxWidth: 0,
     gifQuality: 'maximum'
   };
+  const settings = { ...contentDefaults };
+  const changedBeforeSettings = new Set();
+  let readingInitialSettings = true;
   let currentRecord = null;
   let currentTarget = null;
   let hoverTimer = 0;
@@ -75,18 +78,37 @@
     });
   }
 
-  send({ type: 'mfgx:getSettings' }).then((r) => {
-    if (r?.ok && r.settings) settings = { ...settings, ...r.settings };
-    updateHoverSettings();
-    queueScan();
-  });
-
+  const contentSettingKeys = Object.keys(contentDefaults);
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area !== 'local') return;
-    for (const key of Object.keys(settings)) if (changes[key]) settings[key] = changes[key].newValue;
+    for (const key of contentSettingKeys) {
+      if (!Object.hasOwn(changes,key)) continue;
+      if (readingInitialSettings) changedBeforeSettings.add(key);
+      const value=changes[key].newValue;
+      settings[key]=value===undefined?contentDefaults[key]:value;
+    }
     if (changes.integratePicviewer || changes.preferPicviewerBar || changes.hoverTools) updateHoverSettings();
     if (isX && changes.xButtons) queueScan(null, true);
   });
+
+  // The sidebar still uses the worker settings protocol. Every injected
+  // frame can read its own small subset directly without waking that worker.
+  async function initializeContentSettings() {
+    try {
+      const saved=await Promise.resolve().then(()=>chrome.storage?.local?.get(contentDefaults));
+      if (saved) for (const key of contentSettingKeys) {
+        if (!changedBeforeSettings.has(key)&&Object.hasOwn(saved,key)) settings[key]=saved[key];
+      }
+    } catch (_) {
+      // A disconnected or restricted extension frame keeps local defaults.
+    } finally {
+      readingInitialSettings=false;
+      changedBeforeSettings.clear();
+      updateHoverSettings();
+      queueScan();
+    }
+  }
+  void initializeContentSettings();
 
   function dedupeRecords(records) {
     const map = new Map();
@@ -1525,7 +1547,7 @@
   function queueScan(node = null, full = false) {
     if (full) fullXScanNeeded = true;
     if (node) markXDirty(node);
-    if (scanQueued || !isX) return;
+    if (scanQueued || !isX || readingInitialSettings) return;
     scanQueued = true;
     requestAnimationFrame(() => { scanQueued = false; scanX(); });
   }
