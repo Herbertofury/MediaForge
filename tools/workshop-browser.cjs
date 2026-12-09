@@ -185,6 +185,25 @@ async function main() {
     await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
+    if(process.env.MFGX_VM_CONVERTED_BACKUP) {
+      const imported=JSON.parse(await fs.readFile(process.env.MFGX_VM_CONVERTED_BACKUP,'utf8'));
+      assert.equal(imported.files.length,2);
+      await uploadBackup(imported);
+      await page.getByText('2 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+      assert.equal(await libraryRows.count(),1);
+      await backupRestore.click();
+      await page.getByText('2 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+      for(const record of imported.files) {
+        const row=libraryRows.filter({hasText:record.sha256});
+        const [download]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
+        assert.deepEqual(await fs.readFile(await download.path()),Buffer.from(record.base64,'base64'));
+        await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await row.waitFor({state:'detached'});
+      }
+      assert.equal(await libraryRows.count(),1);
+      assert.equal(attempts.length,networkBeforeBackup);
+      console.log('Workshop restored converted Violentmonkey originals as exact inactive bytes.');
+    }
     const otherTab = await context.newPage();
     await otherTab.goto(prefix+'/workshop.html');
     await otherTab.getByRole('heading',{name:'Discover',exact:true}).waitFor();

@@ -1,5 +1,6 @@
-"""Local Violentmonkey ZIP dry run. Never restore, extract, or execute anything."""
+"""Review a Violentmonkey ZIP, or convert its original scripts into an inactive backup."""
 import argparse
+from base64 import b64encode
 from hashlib import sha256
 import io
 import json
@@ -15,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 ARCHIVE_LIMIT = 4 * 1024 * 1024
 ENTRY_LIMIT = 256 * 1024
 MAX_ENTRIES = 48
+WORKSHOP_MAX_COPIES = 12
 TOTAL_LIMIT = 6 * 1024 * 1024
 VM_ESCAPE = re.compile(r'[-/:*?"<>|%\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]')
 
@@ -63,7 +65,7 @@ def read_entry(archive, item):
     return data
 
 
-def dry_run(path):
+def inspect_backup(path):
     with path.open("rb") as source:
         raw = source.read(ARCHIVE_LIMIT + 1)
     if not raw or len(raw) > ARCHIVE_LIMIT:
@@ -145,21 +147,44 @@ def dry_run(path):
             })
         unresolved = len(set(values) - seen_uri)
         fields = sorted(set(package) - {"scripts", "values"})
-        return {
+        report = {
             "format": "violentmonkey-zip", "mode": "dry-run", "writes": 0,
             "archiveSha256": sha256(raw).hexdigest(),
             "nonScriptEntriesNotReviewed": other_entries,
             "ignoredManifestSections": fields, "unmatchedValueRecords": unresolved,
             "scripts": sorted(records, key=lambda row: (row["position"], row["filename"])),
         }
+        return report, dict(zip(filenames, code))
+
+
+def dry_run(path):
+    return inspect_backup(path)[0]
+
+
+def inactive_backup(path):
+    report, originals = inspect_backup(path)
+    if len(originals) > WORKSHOP_MAX_COPIES:
+        raise ValueError("The Workshop can hold up to 12 scripts; no partial backup was converted")
+    copies = [{"sha256": row["sourceSha256"],
+               "base64": b64encode(originals[row["filename"]]).decode("ascii")}
+              for row in report["scripts"]]
+    return {"format": "mediaforge-inactive-library", "version": 1, "files": copies}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
+    parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
+                        help="write a new scripts-only Workshop backup with no settings or values")
     args = parser.parse_args()
     try:
-        print(json.dumps(dry_run(args.backup), ensure_ascii=True, indent=2))
+        if args.inactive_backup:
+            output = json.dumps(inactive_backup(args.backup), separators=(",", ":")).encode("ascii")
+            with args.inactive_backup.open("xb") as target:
+                target.write(output)
+            print(f"Wrote {args.inactive_backup}. No scripts were installed.")
+        else:
+            print(json.dumps(dry_run(args.backup), ensure_ascii=True, indent=2))
     except (OSError, ValueError, RecursionError, RuntimeError, zipfile.BadZipFile,
             subprocess.SubprocessError) as error:
         parser.exit(2, f"Not reviewed: {error}\n")

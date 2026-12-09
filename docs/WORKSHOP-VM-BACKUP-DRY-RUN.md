@@ -33,3 +33,20 @@ remain separate acceptance work.
 
 Source reference: [Violentmonkey 2.50.0](https://github.com/violentmonkey/violentmonkey/releases/tag/v2.50.0)
 and [ScriptCat's pinned import regression](https://github.com/scriptscat/scriptcat/blob/7b9c3a42b041199d02ac09bf1b2a210e24b69e66/src/pkg/backup/import.test.ts#L109-L134).
+
+## Move original files into Workshop as drafts
+
+```text
+python -B tools/workshop_vm_backup.py backup.zip --inactive-backup NEW-workshop-backup.json
+```
+
+Then choose the new JSON file in Workshop → My inactive scripts → Back up or
+restore inactive copies. Inspect its contents, then choose Restore inactive
+copies. The converter refuses an existing output path. It carries only the
+original script bytes and SHA-256, at most 12 scripts. It never imports
+stored values, custom matches/exclusions, dependencies, enabled states,
+permissions, or settings. This is not a working-environment migration. Keep
+the original archive for those settings. Neither file is encrypted.
+
+The scripts-only conversion and Chromium restore were verified using an
+actual Violentmonkey 2.50.0 ZIP exported with data in a disposable profile.
