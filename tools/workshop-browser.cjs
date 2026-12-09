@@ -1513,7 +1513,12 @@ let emittedBackupFiles=0;
     await compatibility.getByText(/cannot honor @require/).waitFor();
     assert.doesNotMatch(await compatibility.locator('#source-editor-companion-status').textContent(),/private-example|secret-script/);
     assert.deepEqual(attempts,[],'refused declarations never fetch their dependencies');
-    await editorText.fill(compatSource.replace('GM_log','GM_setValue'));
+    const editedCompat=compatSource.replace('GM_log','GM_setValue');
+    // A textarea contains normalized LF. Feeding CRLF to trusted keyboard
+    // insertion depends on browser/platform line-break handling.
+    const normalizedCompat=editedCompat.replace(/\r\n/g,'\n');
+    await editorText.fill(normalizedCompat);
+    assert.equal(await editorText.inputValue(),normalizedCompat);
     console.log('Workshop companion refusal: exact unsupported API and declaration labels without source URLs or requests.');
     const editDownload=editor.getByRole('button',{name:'Download edited copy',exact:true});
     const beforeRefusal=await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id));
@@ -1525,11 +1530,13 @@ let emittedBackupFiles=0;
       };
     });
     await editDownload.click();
-    await editor.getByText(/^Script draft save not confirmed.*Fixture browser refused this draft download.*draft remains/).waitFor();
+    const editorSaveStatus=editor.locator('#source-editor-status');
+    await editorSaveStatus.filter({hasText:/^Script draft save not confirmed.*Fixture browser refused this draft download.*draft remains/}).waitFor({timeout:5000})
+      .catch(async error=>{throw Error('Edited save reported: '+await editorSaveStatus.textContent(),{cause:error});});
     assert.deepEqual(await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id)),beforeRefusal);
     const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
     await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
-    assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(compatSource.replace('GM_log','GM_setValue')));
+    assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(editedCompat));
     await editor.getByRole('button',{name:'Discard draft'}).click();
     console.log('Workshop scoped compatibility review: verified exact draft declarations offline and refused unsupported grants before any installation.');
     console.log('Workshop edited export: refused browser save is visible in Studio and retry saves exact edited bytes.');
