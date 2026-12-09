@@ -174,6 +174,63 @@ const tenth=n=>Math.round(n*10)/10;
   await panel.locator('.media-card').filter({hasText:'/brand-logo.svg'}).waitFor();
   assert.equal(await feature.isChecked(),false,'All Media must not restore the removed selection');
   console.log('Media discovery continuity: instant deselection survives exact deep frame, shadow, stylesheet and resource merge; Best Content and All Media preserve distinct views.');
+  if(process.env.MFGX_ROUTE_RACE==='1'){
+   const children=await worker.evaluate(id=>chrome.scripting.executeScript({target:{tabId:id,allFrames:true},func:()=>location.pathname}),id);
+   const child=children.find(frame=>frame.result==='/frame');
+   assert.ok(child,'the test must include a real iframe');
+   const frame=source.frames().find(candidate=>candidate.url()===origin+'/frame');
+   assert.ok(frame);
+   await frame.evaluate(()=>document.body.insertAdjacentHTML('beforeend','<span>ordinary frame content</span>'.repeat(500)));
+   for(const [target,change] of [[0,'/changed-route'],[child.frameId,'/changed-frame']]){
+   const installed=await worker.evaluate(async ({id,target})=>(await chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},func:()=>{
+    if(typeof globalThis.scheduler?.yield!=='function')return false;
+    const previous=Object.getOwnPropertyDescriptor(scheduler,'yield'),original=scheduler.yield;
+    let signal;
+    const gate=new Promise(resolve=>{signal=resolve;});
+    globalThis.__routeTestPaused=false;
+    globalThis.__releaseRouteTest=()=>{
+      if(previous)Object.defineProperty(scheduler,'yield',previous);else delete scheduler.yield;
+      delete globalThis.__routeTestPaused;delete globalThis.__releaseRouteTest;
+      signal();
+    };
+    Object.defineProperty(scheduler,'yield',{configurable:true,value:()=>{
+      if(!globalThis.__routeTestPaused){globalThis.__routeTestPaused=true;return gate;}
+      return original.call(scheduler);
+    }});
+    return true;
+   }}))[0]?.result,{id,target});
+   assert.ok(installed,'routing fixture requires the browser scheduler');
+   try{
+    const pending=panel.evaluate(id=>sendRuntime({type:'mfgx:scanTab',tabId:id}),id);
+    const deadline=Date.now()+6500;
+    while(Date.now()<deadline){
+     const paused=await worker.evaluate(async ({id,target})=>(await chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},
+       func:()=>globalThis.__routeTestPaused===true}))[0]?.result,{id,target});
+     if(paused)break;
+     await new Promise(resolve=>setTimeout(resolve,30));
+    }
+    const paused=await worker.evaluate(async ({id,target})=>(await chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},
+      func:()=>globalThis.__routeTestPaused===true}))[0]?.result,{id,target});
+    assert.equal(paused,true,'discovery must start before the real route transition');
+    const selectedFrame=target===0?source:source.frames().find(frame=>frame.url()===origin+'/frame');
+    assert.ok(selectedFrame);
+    const mediaName=change.slice(1)+'.svg';
+    await selectedFrame.evaluate(({change,mediaName})=>{
+     history.pushState({fixture:1},'',change);
+     const link=document.createElement('a');link.href='/'+mediaName;link.textContent='New route original';
+     document.body.append(link);
+    },{change,mediaName});
+    await worker.evaluate(({id,target})=>chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},func:()=>globalThis.__releaseRouteTest?.()}),{id,target});
+    assert.deepEqual(await pending,{ok:false,reason:'page-changed'},'the stale reply cannot include any cross-route rows');
+    const next=await panel.evaluate(id=>sendRuntime({type:'mfgx:scanTab',tabId:id}),id);
+    assert.ok(next.ok);
+    assert.ok(next.records.some(record=>record.url===origin+'/'+mediaName&&record.frameUrl===origin+change));
+   }finally{
+    await worker.evaluate(({id,target})=>chrome.scripting.executeScript({target:{tabId:id,frameIds:[target]},func:()=>globalThis.__releaseRouteTest?.()}),{id,target});
+   }
+   }
+   console.log('Media route isolation: active top and child route changes returned no mixed rows; fresh scans found the new routes.');
+  }
   const cdp=await context.newCDPSession(panel);
   await cdp.send('Performance.enable');
   const heap=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value])).JSHeapUsedSize;

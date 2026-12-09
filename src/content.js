@@ -33,6 +33,7 @@
   let snapshotRevision = 0;
   let snapshotRecords = [];
   let snapshotPromise = null;
+  let snapshotURL='', scanningURL='';
   const openRoots = [document];
   const knownRoots = new WeakSet([document]);
   let shadowRootsDirty = true;
@@ -1140,19 +1141,29 @@
     return [...map.values()].sort((a, b) => (a.position || 0) - (b.position || 0));
   }
 
+  function changedMediaRoute(){
+    return Object.assign(new Error('The page changed before the media scan finished.'),{code:'MFGX_PAGE_CHANGED'});
+  }
   async function pageMediaSnapshot(force = false) {
-    if (!force && snapshotRevision === mediaRevision && snapshotRecords.length) return snapshotRecords;
-    if (snapshotPromise) return snapshotPromise;
+    const url=location.href;
+    if (!force && snapshotURL===url && snapshotRevision === mediaRevision && snapshotRecords.length) return snapshotRecords;
+    if (snapshotPromise) {
+      if(scanningURL!==url)throw changedMediaRoute();
+      return snapshotPromise;
+    }
     const targetRevision = mediaRevision;
+    scanningURL=url;
     // Run the complete deep snapshot as a low-priority scheduled task when
     // Chromium exposes Prioritized Task Scheduling. Every scheduler.yield()
     // inside the scan then inherits background priority, keeping page input and
     // rendering ahead of MediaForge without dropping any discovery source.
     snapshotPromise = postBackgroundTask(() => collectPageMediaYielding(true)).then((result) => {
+      if(url!==location.href)throw changedMediaRoute();
       snapshotRecords = result;
       snapshotRevision = targetRevision;
+      snapshotURL=url;
       return result;
-    }).finally(() => { snapshotPromise = null; });
+    }).finally(() => { snapshotPromise = null; scanningURL=''; });
     return snapshotPromise;
   }
 
@@ -1657,17 +1668,22 @@
       stylesheetCacheDirty = true;
       shadowRootsDirty = true;
     }
+    let records;
+    const url=location.href;
+    try {records=await pageMediaSnapshot(mustRefresh);}
+    catch(error){if(error?.code==='MFGX_PAGE_CHANGED')return {ok:false,reason:'page-changed'};throw error;}
+    if(url!==location.href)return {ok:false,reason:'page-changed'};
     return {
       page: {
         title: document.title,
-        url: location.href,
+        url,
         hostname: location.hostname,
         isX,
         provider: pageProvider,
         top: window.top === window
       },
       documentKey,
-      records: await pageMediaSnapshot(mustRefresh)
+      records
     };
   }
   try {
