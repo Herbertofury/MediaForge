@@ -6,7 +6,9 @@ const {createHash}=require('node:crypto');
 const {chromium}=require('playwright');
 
 (async()=>{
-  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT);
+  const tempRoot=process.env.MFGX_TEMP_ROOT||process.env.RUNNER_TEMP;
+  assert.ok(tempRoot,'Set MFGX_TEMP_ROOT or use the CI runner temporary directory.');
+  const parent=await fs.realpath(tempRoot);
   const owned=await fs.mkdtemp(path.join(parent,'mfgx-full-library-backup-'));
   const extension=await fs.realpath(process.env.MFGX_EXTENSION_DIR);
   const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
