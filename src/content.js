@@ -1639,8 +1639,12 @@
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
-    if (message.type==='mfgx:reviewedSearchSelection') {
-      if (_sender.id !== chrome.runtime.id || window !== window.top || !/^https?:$/.test(location.protocol)) {
+    if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection') {
+      const chapter=message.type==='mfgx:reviewedChapterSelection';
+      const limit=chapter ? 32768 : 240;
+      const nodes=chapter ? 1024 : 192;
+      if (_sender.id !== chrome.runtime.id || typeof _sender.url!=='string' ||
+          _sender.url.split(/[?#]/u,1)[0]!==chrome.runtime.getURL('workshop.html') || window !== window.top || !/^https?:$/.test(location.protocol)) {
         sendResponse({ok:false,reason:'unavailable'});
         return false;
       }
@@ -1661,7 +1665,7 @@
       for (let node=root.nodeType===Node.TEXT_NODE ? root : walker.nextNode();node;node=walker.nextNode()) {
         // Bound selection materialization before asking Chromium for its rendered
         // text; a large selected document must not create an unbounded payload.
-        if (++inspected>192 || length>240) {
+        if (++inspected>nodes || length>limit) {
           sendResponse({ok:false,reason:'too-long'});
           return false;
         }
@@ -1671,9 +1675,10 @@
         const end=node===range.endContainer ? range.endOffset : node.length;
         length+=Math.max(0,end-start);
       }
-      const text=length<=240 ? selection.toString().replace(/\s+/gu,' ').trim() : '';
-      if (!text || text.length>240) sendResponse({ok:false,reason:length>240 || text?'too-long':'empty'});
-      else sendResponse({ok:true,text,hostname:location.hostname});
+      const selected=length<=limit ? selection.toString() : '';
+      const text=(chapter ? selected.replace(/\r\n?/gu,'\n') : selected.replace(/\s+/gu,' ')).trim();
+      if (!text || text.length>limit) sendResponse({ok:false,reason:length>limit || text?'too-long':'empty'});
+      else sendResponse({ok:true,text,hostname:location.hostname,...(chapter ? {title:document.title.slice(0,160)} : {})});
       return false;
     }
     if(message.type==='mfgx:sourceGifDone'&&pendingGifJobs.has(message.jobId)){

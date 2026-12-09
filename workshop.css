@@ -182,3 +182,8 @@ footer span { color: var(--accent); }
 .local-library-rows { display: grid; gap: 8px; list-style: none; padding: 0; }
 .local-library-rows li { min-width: 0; padding: 12px; border: 1px solid #5b443e; border-radius: 8px; overflow-wrap: anywhere; }
 .local-library-rows li p, .local-library-rows li code { color: var(--muted); font-size: .82rem; }
+
+#chapter-form { display:grid; grid-template-columns:minmax(0,1fr); }
+#chapter-form :is(input,textarea) { width:100%; }
+#chapter-text { resize:vertical; min-height:7rem; }
+#chapter-form button { justify-self:start; }
