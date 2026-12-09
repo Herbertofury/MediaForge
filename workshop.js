@@ -3,7 +3,7 @@ import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/wor
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -697,14 +697,28 @@ const localPreview=document.getElementById('local-library-preview');
 const localSave=document.getElementById('local-library-save');
 const localStatus=document.getElementById('local-library-status');
 const localRows=document.getElementById('local-library-rows');
+const libraryPages=document.getElementById('local-library-pages');
+const libraryPageLabel=document.getElementById('local-library-page');
+const libraryPrev=document.getElementById('local-library-prev');
+const libraryNext=document.getElementById('local-library-next');
+const backupSelected=new Set();
+let libraryPage=0,libraryRender=0,libraryCount=0,backupWriting=false;
 let localGeneration=0, localPending;
 const sayLocal=text=>{localStatus.textContent=text;};
 const storedName=entry=>entry.name || 'Unnamed script';
 
 async function renderLocalCopies() {
+  const turn=++libraryRender;
   try {
     const entries=await listLocalCopies();
-    localRows.replaceChildren(...entries.map(entry=>{
+    if(turn!==libraryRender)return;
+    libraryCount=entries.length;
+    const present=new Set(entries.map(entry=>entry.id));
+    for(const id of backupSelected)if(!present.has(id))backupSelected.delete(id);
+    const pages=Math.max(1,Math.ceil(libraryCount/MAX_BACKUP_COPIES));
+    libraryPage=Math.max(0,Math.min(libraryPage,pages-1));
+    const start=libraryPage*MAX_BACKUP_COPIES;
+    localRows.replaceChildren(...entries.slice(start,start+MAX_BACKUP_COPIES).map(entry=>{
       const row=element('li','');
       const title=element('strong',storedName(entry));
       const context=element('p',(entry.version ? 'Version '+entry.version : 'No version declared')+' · Inactive · '+entry.size.toLocaleString()+' bytes');
@@ -712,6 +726,20 @@ async function renderLocalCopies() {
       const remove=element('button','Remove saved copy');
       const compare=element('button','Use as current header');
       const edit=element('button','Edit a copy');
+      const selection=element('label','');
+      selection.className='hint';
+      const include=element('input','');
+      include.type='checkbox';
+      include.dataset.backupCopy=entry.id;
+      include.checked=backupSelected.has(entry.id);
+      include.setAttribute('aria-label','Include '+storedName(entry)+' in backup');
+      include.addEventListener('change',()=>{
+        if(include.checked&&backupSelected.size<MAX_BACKUP_COPIES)backupSelected.add(entry.id);
+        else backupSelected.delete(entry.id);
+        include.checked=backupSelected.has(entry.id);
+        syncBackupSelection();
+      });
+      selection.append(include,' Include in backup');
       edit.addEventListener('click',()=>void editSavedLocalCopy(entry,edit));
       for (const button of [compare,edit,recover,remove]) {
         button.type='button';
@@ -768,12 +796,22 @@ async function renderLocalCopies() {
       const actions=element('div','');
       actions.className='inspect-actions';
       actions.append(compare,edit,recover,remove);
-      row.append(title,context,identity,actions);
+      row.append(title,context,identity,selection,actions);
       return row;
     }));
     document.getElementById('local-library-empty').hidden=entries.length>0;
-  } catch {sayLocal('The local library is unavailable. Your original files were not changed.');}
+    libraryPages.hidden=pages<=1;
+    libraryPageLabel.textContent='Page '+(libraryPage+1)+' of '+pages+' · '+libraryCount+' inactive copies';
+    libraryPrev.disabled=libraryPage===0;
+    libraryNext.disabled=libraryPage===pages-1;
+    syncBackupSelection();
+  } catch {if(turn===libraryRender)sayLocal('The local library is unavailable. Your original files were not changed.');}
 }
+for(const [button,step] of [[libraryPrev,-1],[libraryNext,1]])button.addEventListener('click',async()=>{
+  libraryPage+=step;
+  await renderLocalCopies();
+  if(button.disabled&&document.getElementById('local-library').open)libraryPageLabel.focus();
+});
 
 document.getElementById('local-library').addEventListener('toggle',event=>{
   if(event.target.open) void renderLocalCopies();
@@ -830,10 +868,31 @@ const backupStatus=document.getElementById('backup-status');
 const backupCancel=document.getElementById('backup-cancel');
 const backupExpectedCount=document.getElementById('backup-expected-count');
 const backupCountStatus=document.getElementById('backup-count-status');
+const backupSelectionStatus=document.getElementById('backup-selection-status');
+const backupClearSelection=document.getElementById('backup-clear-selection');
 // One deadline per explicitly started review/export, with no idle polling.
 const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
+function syncBackupSelection(){
+  const selected=backupSelected.size;
+  const busy=Boolean(backupJob||backupWriting);
+  backupDownload.textContent=selected||libraryCount>MAX_BACKUP_COPIES?'Download selected backup':'Download library backup';
+  backupDownload.disabled=busy||(!selected&&libraryCount>MAX_BACKUP_COPIES);
+  backupSelectionStatus.textContent=selected?selected+' selected for this backup (up to 12).':libraryCount>MAX_BACKUP_COPIES?
+    'Select up to 12 saved copies. This library is too large for one portable backup.':'';
+  backupClearSelection.hidden=!selected;
+  backupClearSelection.disabled=busy;
+  for(const checkbox of localRows.querySelectorAll('[data-backup-copy]')){
+    checkbox.checked=backupSelected.has(checkbox.dataset.backupCopy);
+    checkbox.disabled=busy||(!checkbox.checked&&selected>=MAX_BACKUP_COPIES);
+  }
+}
+backupClearSelection.addEventListener('click',()=>{
+  backupSelected.clear();
+  syncBackupSelection();
+  (backupDownload.disabled?backupSelectionStatus:backupDownload).focus();
+});
 function syncBackupCount(){
   const raw=backupExpectedCount.value.trim();
   const valid=raw===''||/^(?:[1-9]|1[0-2])$/u.test(raw);
@@ -854,7 +913,8 @@ function detachBackupJob(job) {
   clearTimeout(job.deadline);
   job.worker.terminate();
   backupCancel.hidden=true;
-  backupDownload.disabled=backupInput.disabled=false;
+  backupInput.disabled=false;
+  syncBackupSelection();
   syncBackupCount();
   return true;
 }
@@ -873,7 +933,8 @@ function startBackupJob(input,exporting,complete,receive) {
   const job=backupJob={worker,complete,exporting};
   backupCancel.textContent=exporting?'Cancel backup preparation':'Cancel backup review';
   backupCancel.hidden=false;
-  backupDownload.disabled=backupRestore.disabled=true;
+  backupRestore.disabled=true;
+  syncBackupSelection();
   if(exporting)backupInput.disabled=true;
   function finish(result) {
     const canceledFocus=document.activeElement===backupCancel;
@@ -889,15 +950,18 @@ function startBackupJob(input,exporting,complete,receive) {
   try {worker.postMessage(input);} catch {finish(null);}
 }
 backupDownload.addEventListener('click',()=>{
-  if(backupJob)return;
+  if(backupJob||backupWriting||backupDownload.disabled)return;
+  const selected=backupSelected.size?[...backupSelected]:undefined;
   const complete=measured('backup-export');
   sayBackup('Preparing backup locally. Nothing downloaded yet.');
-  startBackupJob('export',true,complete,async (result,canceledFocus)=>{
+  startBackupJob(selected?{kind:'export',selected}:'export',true,complete,async (result,canceledFocus)=>{
     if(result?.ok!==true || !(result.bytes instanceof Uint8Array)) {
       sayBackup(result?.message || 'Could not prepare the backup. Try downloading it again.');
       complete('refused',result?.elapsedMs);
     } else {
+      backupWriting=true;
       backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
+      syncBackupSelection();
       sayBackup('Waiting for the browser to confirm the backup save.');
       try {
         await saveLocalBlob(new Blob([result.bytes],{type:'application/json'}),'mediaforge-inactive-library.json','Backup');
@@ -907,7 +971,9 @@ backupDownload.addEventListener('click',()=>{
         sayBackup('Backup save not confirmed. '+String(error?.message||error).slice(0,160));
         complete('refused',result.elapsedMs);
       } finally {
-        backupDownload.disabled=backupInput.disabled=false;
+        backupWriting=false;
+        backupInput.disabled=false;
+        syncBackupSelection();
         syncBackupCount();
       }
     }
@@ -962,7 +1028,9 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(!syncBackupCount()) return;
   const copies=backupPreview;
+  backupWriting=true;
   backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
+  syncBackupSelection();
   try {
     const result=await restoreInactiveBackup(copies);
     if(result.full){
@@ -977,7 +1045,9 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
   } catch(error) {
     sayBackup(error.message);
   } finally {
-    backupDownload.disabled=backupInput.disabled=false;
+    backupWriting=false;
+    backupInput.disabled=false;
+    syncBackupSelection();
     syncBackupCount();
     backupStatus.focus();
   }

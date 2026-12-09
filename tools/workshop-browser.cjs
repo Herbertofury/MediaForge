@@ -410,16 +410,69 @@ async function main() {
       for(let i=1;i<lib.MAX_COPIES;i++) await lib.saveLocalCopy(await make(i));
       const overflow=await lib.saveLocalCopy(await make(lib.MAX_COPIES));
       await lib.removeLocalCopy(first.entry.id);
-      const restoreOverflow=await lib.restoreInactiveBackup([await make(20),await make(21)]);
+      const restoreOverflow=await lib.restoreInactiveBackup([await make(lib.MAX_COPIES+1),await make(lib.MAX_COPIES+2)]);
       const afterRestore=(await lib.listLocalCopies()).map(entry=>entry.name);
-      if (afterRestore.some(name=>name==='Copy 20'||name==='Copy 21')) throw Error('Capacity failure wrote a partial backup');
+      if (afterRestore.some(name=>name==='Copy '+(lib.MAX_COPIES+1)||name==='Copy '+(lib.MAX_COPIES+2))) throw Error('Capacity failure wrote a partial backup');
       await lib.saveLocalCopy(first);
       const saved=await lib.listLocalCopies();
       await Promise.all(saved.map(entry=>lib.removeLocalCopy(entry.id)));
       return {race,overflow,restoreOverflow,total:saved.length,remaining:(await lib.listLocalCopies()).length};
-    }),{race:['duplicate','saved'],overflow:'full',restoreOverflow:{full:true},total:12,remaining:0});
+    }),{race:['duplicate','saved'],overflow:'full',restoreOverflow:{full:true},total:120,remaining:0});
 
     console.log('Workshop inactive library: explicit save, exact-byte duplicate detection, reload, byte-preserving export, bounds, and local removal.');
+    const selections=await page.evaluate(async()=>{
+      const lib=await import('/src/workshop/local-library.mjs');
+      const entries=[];
+      for(let n=0;n<25;n++){
+        const raw='// ==UserScript==\r\n// @name Paged '+n+'\r\n// ==/UserScript==\r\n// original '+n;
+        const snapshot=await lib.previewLibraryFile(new Blob([raw]));
+        await lib.saveLocalCopy(snapshot);
+        entries.push({id:snapshot.entry.id,raw});
+      }
+      try{await lib.exportInactiveBackup();throw Error('oversized whole export unexpectedly succeeded');}
+      catch(error){if(!error.message.includes('exceeds one portable backup'))throw error;}
+      return entries;
+    });
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    await page.getByText('Page 1 of 3 · 25 inactive copies',{exact:true}).waitFor();
+    assert.equal(await libraryRows.count(),12);
+    assert.equal(await page.getByRole('button',{name:'Download selected backup',exact:true}).isEnabled(),false);
+    const checkbox=libraryRows.locator('[data-backup-copy]').first();
+    const firstId=await checkbox.getAttribute('data-backup-copy');
+    await checkbox.check();
+    await page.getByRole('button',{name:'Next scripts',exact:true}).click();
+    await page.getByText('Page 2 of 3 · 25 inactive copies',{exact:true}).waitFor();
+    const secondId=await checkbox.getAttribute('data-backup-copy');
+    assert.notEqual(secondId,firstId);
+    await checkbox.check();
+    const selectedExport=page.getByRole('button',{name:'Download selected backup',exact:true});
+    const [chosen]=await Promise.all([page.waitForEvent('download'),selectedExport.click()]);
+    const chosenBackup=JSON.parse(await fs.readFile(await chosen.path(),'utf8'));
+    assert.deepEqual(chosenBackup.files,selections.filter(row=>[firstId,secondId].includes(row.id))
+      .map(row=>({sha256:row.id,base64:Buffer.from(row.raw).toString('base64')})).sort((a,b)=>a.sha256.localeCompare(b.sha256)));
+    await page.getByText('Backup saved. No approvals or settings included.',{exact:true}).waitFor();
+    await page.evaluate(async id=>{const lib=await import('/src/workshop/local-library.mjs');await lib.removeLocalCopy(id);},secondId);
+    let staleDownloads=0;
+    const countStale=()=>staleDownloads++;
+    page.on('download',countStale);
+    await selectedExport.click();
+    await page.getByText('A selected original is missing. Refresh the library and try again. Nothing was downloaded.',{exact:true}).waitFor();
+    page.off('download',countStale);
+    assert.equal(staleDownloads,0);
+    await page.getByRole('button',{name:'Previous scripts',exact:true}).click();
+    await page.getByText('Page 1 of 2 · 24 inactive copies',{exact:true}).waitFor();
+    assert.equal(await libraryRows.locator('[data-backup-copy]:checked').count(),1);
+    await page.getByRole('button',{name:'Clear backup selection',exact:true}).click();
+    assert.equal(await selectedExport.isEnabled(),false);
+    await page.evaluate(async()=>{
+      const lib=await import('/src/workshop/local-library.mjs');
+      await Promise.all((await lib.listLocalCopies()).map(row=>lib.removeLocalCopy(row.id)));
+    });
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    await page.getByText('My inactive scripts',{exact:true}).click();
+    await page.getByText('No inactive copies saved.',{exact:true}).waitFor();
+    console.log('Workshop library scale: 120 bounded originals, atomic capacity refusal, 12 visible rows, exact cross-page selected export and stale-selection refusal.');
     const largeFiles=Array.from({length:12},(_,n)=>{
       const header=Buffer.from('// ==UserScript==\n// @name Backup copy '+n+'\n// ==/UserScript==\n// ');
       const bytes=Buffer.concat([header,Buffer.alloc(256*1024-header.length,97+n)]);

@@ -3,8 +3,8 @@ import {MAX_BACKUP_BYTES,previewInactiveBackup,exportInactiveBackup} from './loc
 self.addEventListener('message',async ({data:file})=>{
   const start=performance.now();
   try {
-    if(file==='export') {
-      const bytes=new TextEncoder().encode(await exportInactiveBackup());
+    if(file==='export'||file?.kind==='export') {
+      const bytes=new TextEncoder().encode(await exportInactiveBackup(file==='export'?undefined:file.selected));
       self.postMessage({ok:true,bytes,elapsedMs:performance.now()-start},[bytes.buffer]);
       return;
     }
