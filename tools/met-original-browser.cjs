@@ -39,10 +39,12 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    globalThis.metRequests=[];
    globalThis.metDownloads=[];
    globalThis.metDelay=false;
+   globalThis.metStatus=200;
    globalThis.fetch=async(url,options)=>{
     if(!String(url).startsWith(api))return fetchOriginal(url,options);
     globalThis.metRequests.push({url,credentials:options.credentials,redirect:options.redirect});
     if(live)return fetchOriginal(url,options);
+    if(globalThis.metStatus!==200)return new Response('{}',{status:globalThis.metStatus,headers:{'Content-Type':'application/json'}});
     if(globalThis.metDelay) await new Promise(resolve=>{globalThis.releaseMet=resolve;});
     const id=Number(String(url).slice(api.length));
     return new Response(JSON.stringify({objectID:id,objectURL:root+id,title:'Met fixture',
@@ -65,6 +67,16 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    console.log(JSON.stringify({publicMetOriginal:true,bytes:actual.length,sha256:createHash('sha256').update(actual).digest('hex')}));
   }else{
    assert.equal(await worker.evaluate(()=>globalThis.metDownloads[0]?.url),image);
+   await worker.evaluate(()=>{globalThis.metStatus=429;});
+   await button.click();
+   await panel.getByText(/HTTP 429.*Nothing was downloaded.*Try again later/).waitFor();
+   assert.equal(await worker.evaluate(()=>globalThis.metDownloads.length),1);
+   assert.equal(await worker.evaluate(()=>globalThis.metRequests.length),2,'rate refusal must not retry itself');
+   await worker.evaluate(()=>{globalThis.metStatus=403;});
+   await button.click();
+   await panel.getByText(/refused access \(HTTP 403\).*Nothing was downloaded/).waitFor();
+   assert.equal(await worker.evaluate(()=>globalThis.metDownloads.length),1);
+   await worker.evaluate(()=>{globalThis.metStatus=200;});
    await page.goto(root+'56354');
    await panel.getByText('Met fixture 56354',{exact:true}).waitFor();
    await button.click();
@@ -80,7 +92,8 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
    await worker.evaluate(()=>globalThis.releaseMet());
    await panel.waitForFunction(() => !document.querySelector('#metOriginalDownload').disabled);
    assert.equal(await worker.evaluate(()=>globalThis.metDownloads.length),1,'a stale tab must not start any download');
-   console.log(JSON.stringify({explicitOnly:true,primaryNotThumbnail:true,deniedNoDownload:true,staleTabNoDownload:true}));
+   console.log(JSON.stringify({explicitOnly:true,primaryNotThumbnail:true,deniedNoDownload:true,staleTabNoDownload:true,
+     catalogErrorsVisible:true,rateLimitDidNotRetry:true}));
   }
  }finally{
   await context?.close();
