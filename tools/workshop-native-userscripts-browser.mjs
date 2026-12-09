@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import fs from 'node:fs/promises';
@@ -148,7 +149,8 @@ try{
  await preview.setViewportSize({width:350,height:750});
  await preview.goto('chrome-extension://'+id+'/preview.html');
  const local=preview.getByLabel('Choose a local userscript',{exact:true});
- await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:Buffer.from(code+'\n// reviewed in the visible UI')});
+ const visibleSource=Buffer.from((code+'\n// reviewed UTF-8 \u2603 in the visible UI').replaceAll('\n','\r\n'));
+ await local.setInputFiles({name:'edited-fixture.user.js',mimeType:'text/javascript',buffer:visibleSource});
  await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
  const registerButton=preview.getByRole('button',{name:'Register reviewed script',exact:true});
  assert.equal(await registerButton.isEnabled(),false);
@@ -161,6 +163,12 @@ try{
  if(await remove.count())await remove.click();
  await registerButton.click();
  await preview.getByText('Registered for the approved paths. Only new page loads will run it.',{exact:true}).waitFor();
+ const [registeredFile]=await Promise.all([preview.waitForEvent('download'),
+   preview.getByRole('button',{name:'Download registered original',exact:true}).click()]);
+ assert.equal(registeredFile.suggestedFilename(),'mediaforge-'+createHash('sha256').update(visibleSource).digest('hex').slice(0,12)+'.user.js');
+ assert.deepEqual(await fs.readFile(await registeredFile.path()),visibleSource);
+ assert.equal(await control.evaluate(async()=> (await chrome.userScripts.getScripts()).length),1);
+ console.log('Native companion registered original: browser download matches reviewed bytes and keeps the registration unchanged.');
  await positive();
  await negative(excluded);
  const apply=preview.getByRole('button',{name:'Apply reviewed replacement',exact:true});

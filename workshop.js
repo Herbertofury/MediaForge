@@ -889,6 +889,7 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
 });
 
 const chapterRead=document.getElementById('chapter-read');
+const articleRead=document.getElementById('article-read');
 const chapterForm=document.getElementById('chapter-form');
 const chapterTitle=document.getElementById('chapter-title');
 const chapterText=document.getElementById('chapter-text');
@@ -924,23 +925,26 @@ function renderChapters() {
   }));
   chapterDownload.disabled=chapterDraft.length===0;
 }
-chapterRead.hidden=selectionTab===null;
+articleRead.hidden=chapterRead.hidden=selectionTab===null;
 if(selectionTab===null)chapterStatus.textContent='Open Workshop from the source tab’s MediaForge sidebar to select chapter text.';
-chapterRead.addEventListener('click',async()=>{
+async function readChapter(article) {
   if(selectionTab===null)return;
   chapterPending=null;
   chapterForm.hidden=true;
   chapterText.value='';
-  chapterRead.disabled=true;
-  chapterStatus.textContent='Reading the selected text only.';
+  articleRead.disabled=chapterRead.disabled=true;
+  chapterStatus.textContent=article?'Reading this page’s article only.':'Reading the selected text only.';
   try {
-    const r=await chrome.tabs.sendMessage(selectionTab,{type:'mfgx:reviewedChapterSelection'},{frameId:0});
+    const r=await chrome.tabs.sendMessage(selectionTab,{type:article?'mfgx:reviewedReadableArticle':'mfgx:reviewedChapterSelection'},{frameId:0});
     if(r?.ok!==true || typeof r.text!=='string' || !r.text.trim() || r.text.length>32768 ||
        typeof r.title!=='string' || typeof r.hostname!=='string' || r.hostname.length>255) {
       chapterStatus.textContent={
         'editable':'Text in editors stays on the page.',
         'empty':'Select some chapter text on the source tab first.',
         'too-long':'This selection is too large. Select a smaller passage.',
+        'complex':'This page is too complex to read automatically. Select the passage you want instead.',
+        'ambiguous':'More than one article is visible. Select the passage you want instead.',
+        'no-article':'No readable main article was found. Select the passage you want instead.',
       }[r?.reason] || 'The source tab is unavailable.';
       return;
     }
@@ -948,11 +952,13 @@ chapterRead.addEventListener('click',async()=>{
     chapterTitle.value=cleanChapterTitle(r.title);
     chapterText.value=r.text;
     chapterForm.hidden=false;
-    chapterStatus.textContent='Review the selected text from '+r.hostname+'. Nothing saved or sent.';
+    chapterStatus.textContent='Review the '+(article?'article':'selected text')+' from '+r.hostname+'. Nothing saved or sent.';
     chapterTitle.focus();
   } catch {chapterStatus.textContent='The source tab is unavailable.';}
-  finally {chapterRead.disabled=false;}
-});
+  finally {articleRead.disabled=chapterRead.disabled=false;}
+}
+chapterRead.addEventListener('click',()=>void readChapter(false));
+articleRead.addEventListener('click',()=>void readChapter(true));
 chapterForm.addEventListener('submit',event=>{
   event.preventDefault();
   if(!chapterPending)return;

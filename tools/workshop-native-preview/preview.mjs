@@ -1,4 +1,4 @@
-import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,revokeReviewedSite,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
+import {activateReviewedNativeScript,deactivateReviewedNativeScript,replaceReviewedNativeScript,readReviewedNativeOriginal,revokeReviewedSite,reviewNativeScript,MAX_NATIVE_SCRIPT_BYTES}
   from './runner.mjs';
 
 import {site as origin,target} from './companion-site.mjs';
@@ -43,7 +43,7 @@ async function refresh() {
     if(entries.length===1 && typeof entries[0].js?.[0]?.code==='string') {
       try {
         const stored=await reviewNativeScript(new TextEncoder().encode(entries[0].js[0].code).buffer,origin);
-        active={id:entries[0].id,digest:stored.digest};
+        active={id:entries[0].id,digest:stored.digest,name:stored.name};
       } catch { /* Existing opaque registrations can only be removed. */ }
     }
     for(const entry of entries) {
@@ -62,6 +62,26 @@ async function refresh() {
         } catch {status('outcome','Removal could not be confirmed. Check browser access and retry.');}
         finally {await refresh();busy=false;state();}
       });
+      const current=active?.id===entry.id?active:null;
+      if(current) {
+        const label=document.createElement('strong');label.textContent=current.name;
+        const digest=document.createElement('code');digest.textContent='SHA-256 '+current.digest;
+        const download=document.createElement('button');download.className='secondary';
+        download.textContent='Download registered original';
+        download.addEventListener('click',async()=>{
+          if(busy)return;
+          busy=true;state();download.disabled=true;
+          try {
+            const result=await serial(()=>readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest}));
+            const href=URL.createObjectURL(new Blob([result.bytes],{type:'application/octet-stream'}));
+            const link=document.createElement('a');link.href=href;link.download='mediaforge-'+result.digest.slice(0,12)+'.user.js';
+            link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
+            status('outcome','Exact registered original download requested. The registration was not changed.');
+          } catch(error) {status('outcome',error.message||'Could not verify the original for download.');}
+          finally {await refresh();busy=false;state();ui('outcome').focus();}
+        });
+        row.append(label,digest,download);
+      }
       row.append(scope,remove);
       ui('registrations').append(row);
     }
