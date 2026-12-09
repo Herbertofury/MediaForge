@@ -53,3 +53,51 @@ The isolated Chromium rehearsal can replace the registered script using its brow
 A saved approval does not prove that a browser registration is still present. The read-only probe distinguishes drafts, revocations, needs review, unavailable browser state, missing site permission, and a missing registration. It reports registered only when current exact bytes and scope agree. Nothing is automatically restored. The Chromium test removes the registration first, confirms no injection, and explicitly reactivates only the exact reviewed bytes.
 
 [Chrome](https://developer.chrome.com/docs/extensions/reference/api/userScripts#extension-updates) and [Firefox](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts#extension_updates) document clearing registrations during extension upgrades. An unpacked Chromium restart here reported a new install, not a true version upgrade, so the real upgrade acceptance remains unverified. The controlled removal test is not reported as an upgrade or as a production release.
+
+## Local developer companion for one HTTPS origin
+
+The loopback UI also has a source-only builder for an independent companion.
+It does not modify MediaForge, inherit its media permissions, publish an
+artifact, or install anything into a browser profile.
+
+    python -B tools/package_workshop_companion.py NEW-LOCAL-FOLDER https://docs.example.com
+
+Use an exact HTTPS origin, without trailing slash, port or wildcard. The
+developer build targets Chromium 138+ with the browser's per-extension
+Allow User Scripts switch. Review a local file before you request the
+optional host grant. A grant alone does not register anything. Only
+explicit no-grant same-site declarations are accepted. The browser runs
+the approved script in its isolated userscripts world, without MediaForge
+messaging, remote dependencies, GM APIs, or fallback injection.
+
+Removing a registration doesn't undo changes already made to an open
+page. Revoking the site removes this companion's registrations before
+releasing its own permission and reading both back. If the browser
+prevents revocation, remove the companion in the browser.
+
+Windows Chromium verified the companion package had no required host
+grant and started a real optional request without enabling registration.
+The prompt remained pending in the isolated headless browser. Accepted
+optional permission and HTTPS-site execution have not been qualified;
+the positive execution and rollback tests above still use the separate
+loopback fixture with a test-only manifest grant.
+
+A separate Chromium fixture with a required test grant verified partial
+failure honestly: the native registration was removed and stopped running
+on new loads even though Chromium refused to release the required grant.
+The companion does not report full site revocation when that happens.
+
+### Firefox developer companion
+
+    python -B tools/package_workshop_companion.py NEW-LOCAL-FOLDER https://docs.example.com --browser firefox
+
+Firefox 136 and later use the MV3 native userscripts API with a separate
+optional script permission. This build starts with neither that permission
+nor the chosen HTTPS site's permission. Review first, request both through
+Firefox deliberately, then explicitly register. A different site produces a
+different Firefox add-on identity. See [Mozilla's permission requirements](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts#permissions).
+
+On Windows Firefox 162.0, the temporary test XPI exposed the intended site,
+showed an inert review, and kept registration disabled when both scopes
+were absent. The test does not accept the real browser's permission prompt,
+contact the selected HTTPS site, or certify Firefox userscript execution.

@@ -140,3 +140,29 @@ export async function reviewedNativeRegistrationState({api,permissions,receipt})
     return {state:'unverified'};
   }
 }
+
+// Caller must hold the companion lock. Read back first and last so withdrawing
+// access cannot make a missing registration look like successful revocation.
+export async function revokeReviewedSite({api,permissions,origin}) {
+  const allowed=scope(origin)+'/';
+  const grant={origins:[allowed+'*']};
+  async function idsForSite() {
+    const entries=await api.getScripts();
+    if(!Array.isArray(entries))throw Error('Browser registrations could not be verified');
+    return entries.filter(entry=>typeof entry?.id==='string' && entry.id.startsWith(idPrefix) &&
+      Array.isArray(entry.matches) && entry.matches.some(match=>typeof match==='string'&&match.startsWith(allowed)))
+      .map(entry=>{
+        if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(entry.id) ||
+          !entry.matches.every(match=>typeof match==='string'&&match.startsWith(allowed))) {
+          throw Error('A registration includes an unverified site scope');
+        }
+        return entry.id;
+      });
+  }
+  const ids=await idsForSite();
+  if(ids.length)await api.unregister({ids});
+  if((await idsForSite()).length)throw Error('Browser did not remove the registration');
+  if(await permissions.contains(grant) && !await permissions.remove(grant))throw Error('Site grant was not removed');
+  if(await permissions.contains(grant))throw Error('The browser still reports site access');
+  return ids.length;
+}

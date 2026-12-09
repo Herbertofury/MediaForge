@@ -106,3 +106,32 @@ test('approved receipts never infer a live browser registration or reenable anyt
  assert.deepEqual(await reviewedNativeRegistrationState({...args,permissions:{contains:async()=>false}}),{state:'permission-required'});
  assert.deepEqual(await reviewedNativeRegistrationState({...args,api:null}),{state:'unverified'});
 });
+
+test('explicit site revocation verifies removal before releasing only its exact permission', async()=>{
+ const {reviewNativeScript,revokeReviewedSite}=await engine;
+ const {registration}=await reviewNativeScript(bytes(),origin);
+ const other={...registration,id:'mfgx-reviewed-'+'e'.repeat(64),matches:['https://other.invalid/*']};
+ let entries=[registration,other],granted=true,events=[];
+ const request={origin,api:{
+   getScripts:async()=>entries,
+   unregister:async ({ids})=>{
+     assert.deepEqual(ids,[registration.id]);events.push('remove-script');
+     entries=entries.filter(entry=>!ids.includes(entry.id));
+   },
+ },permissions:{
+   contains:async ({origins})=>{assert.deepEqual(origins,[origin+'/*']);return granted;},
+   remove:async ({origins})=>{
+     assert.deepEqual(origins,[origin+'/*']);events.push('release-grant');granted=false;return true;
+   }
+ }};
+ await assert.rejects(revokeReviewedSite({...request,api:{...request.api,unregister:async()=>{}}}),/did not remove/);
+ assert.deepEqual(events,[]);
+ entries=[{...registration,matches:[...registration.matches,...other.matches]},other];
+ await assert.rejects(revokeReviewedSite(request),/unverified site scope/);
+ assert.deepEqual(events,[]);
+ entries=[registration,other];
+ assert.equal(await revokeReviewedSite(request),1);
+ assert.deepEqual(events,['remove-script','release-grant']);
+ assert.deepEqual(entries,[other]);
+ assert.equal(await revokeReviewedSite(request),0);
+});
