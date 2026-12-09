@@ -155,3 +155,32 @@ test('explicit two-catalog search keeps sources separate and retains a successfu
   assert.equal(partial[0].rows.length,1);
   assert.match(partial[1].error,/ScriptCat is limiting/);
 });
+
+
+test('GitLab search keeps queries, public scopes and nested canonical paths exact',async()=>{
+ const {gitlabCatalogUrl,gitlabCatalogRows,searchGitlabCatalog}=await core;
+ const url=gitlabCatalogUrl('a&visibility=private');
+ assert.equal(url.origin,'https://gitlab.com');
+ assert.equal(url.pathname,'/api/v4/projects');
+ assert.deepEqual([...url.searchParams],[['search','a&visibility=private'],['visibility','public'],['simple','true'],['per_page','12']]);
+ const listed={id:12,path:'repo',path_with_namespace:'upper/tools/repo',namespace:{full_path:'upper/tools'},
+   web_url:'https://gitlab.com/upper/tools/repo',visibility:'public',archived:true,description:'\u202eTest'};
+ const expected={id:12,name:'upper/tools/repo',url:listed.web_url,description:'Test',version:'',authors:[],archived:true};
+ const rows=[listed,{...listed,id:20},{...listed,id:21,visibility:'internal'},
+   {...listed,id:22,namespace:{full_path:'another-owner'}},{...listed,id:23,web_url:listed.web_url+'?redirect=true'},
+   {...listed,id:24,web_url:'https://gitlab.com.invalid/upper/tools/repo'},
+   {...listed,id:25,path_with_namespace:'upper/../repo',web_url:'https://gitlab.com/upper/../repo',namespace:{full_path:'upper/..'}},
+   {...listed,id:26,path_with_namespace:'upper/tools%2frepo/repo',web_url:'https://gitlab.com/upper/tools%2frepo/repo',namespace:{full_path:'upper/tools%2frepo'}}];
+ assert.deepEqual(gitlabCatalogRows(rows),[expected]);
+ assert.deepEqual(gitlabCatalogRows([]),[]);
+ assert.throws(()=>gitlabCatalogRows(rows.slice(2)),/usable public/);
+ let requests=0;
+ const found=await searchGitlabCatalog('a&visibility=private',async (target,options)=>{
+   requests++;
+   assert.equal(String(target),String(url));assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');
+   assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
+   return new Response(JSON.stringify(rows),{headers:{'content-type':'application/json'}});
+ });
+ assert.deepEqual(found,[expected]);assert.equal(requests,1);
+ await assert.rejects(searchGitlabCatalog('stop\nnow',async()=>assert.fail('Invalid query reached network')),/search characters/);
+});

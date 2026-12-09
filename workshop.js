@@ -1278,7 +1278,8 @@ chapterDownloadHtml.addEventListener('click',()=>{
 
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',both:'Greasy Fork and ScriptCat'});
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',both:'Greasy Fork and ScriptCat'});
+const isRepository=source=>source==='github'||source==='gitlab';
 const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
 const remoteCancel=document.getElementById('catalog-remote-cancel');
@@ -1312,12 +1313,12 @@ function appendCatalogRows(source,rows){
   for(const row of rows){
       const item=element('li',''), name=element('strong',row.name);
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
-      const review=element('a',source==='github'?'Review repository on GitHub':'Review listing on '+provider);
+      const review=element('a',(isRepository(source)?'Review repository on ':'Review listing on ')+provider);
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
       item.append(name,byline,element('p',row.description),review);
-      if(source==='github'){
-        item.append(element('p',row.license?'GitHub reports repository license: '+row.license:'Repository license not reported.'));
-        if(row.archived)item.append(element('p','Repository archived on GitHub.'));
+      if(isRepository(source)){
+        item.append(element('p',row.license?provider+' reports repository license: '+row.license:'Repository license not reported.'));
+        if(row.archived)item.append(element('p','Repository archived on '+provider+'.'));
       }
       if(row.slug){
         const history=element('button','Check revision history');
@@ -1367,7 +1368,7 @@ remoteForm.addEventListener('submit',event=>{
       return;
     }
     appendCatalogRows(source,reply.rows);
-    const noun=source==='github'?(reply.rows.length===1?'repository':'repositories'):(reply.rows.length===1?'listing':'listings');
+    const noun=isRepository(source)?(reply.rows.length===1?'repository':'repositories'):(reply.rows.length===1?'listing':'listings');
     remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for \u201c'+query+'\u201d. Review before installing any script.' :
       'No public '+noun+' matched \u201c'+query+'\u201d.';
   }

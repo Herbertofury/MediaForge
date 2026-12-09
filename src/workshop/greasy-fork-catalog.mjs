@@ -179,6 +179,41 @@ export async function searchGithubCatalog(query,fetchFn=fetch){
   return githubCatalogRows(await requestJson(githubCatalogUrl(query),'search',fetchFn,'GitHub'));
 }
 
+const gitlabOrigin='https://gitlab.com';
+export function gitlabCatalogUrl(query){
+  if(typeof query!=='string'||query.trim().length<2||query.length>MAX_QUERY||
+     /[\u0000-\u001f\u007f-\u009f]/u.test(query))throw Error('Enter 2 to 80 search characters.');
+  const url=new URL('/api/v4/projects',gitlabOrigin);
+  url.search=new URLSearchParams({search:query.trim(),visibility:'public',simple:'true',
+    per_page:String(visibleLimit)}).toString();
+  return url;
+}
+
+export function gitlabCatalogRows(data){
+  if(!Array.isArray(data))throw Error('GitLab did not return a public repository list.');
+  const found=[],ids=new Set(),names=new Set();
+  for(const row of data){
+    if(!idOk(row?.id)||row.visibility!=='public'||typeof row.path_with_namespace!=='string')continue;
+    const full=row.path_with_namespace;
+    if(full.length>400)continue;
+    const parts=full.split('/');
+    if(parts.length<2||!parts.every(part=>/^[A-Za-z0-9_][A-Za-z0-9_.-]{0,254}$/u.test(part)))continue;
+    if(row.path!==parts.at(-1)||row.namespace?.full_path!==parts.slice(0,-1).join('/'))continue;
+    const url=gitlabOrigin+'/'+full, key=full.toLowerCase();
+    if(row.web_url!==url||ids.has(row.id)||names.has(key))continue;
+    ids.add(row.id);names.add(key);
+    found.push({id:row.id,name:full,description:safeText(row.description,320),version:'',authors:[],url,
+      ...(row.archived===true?{archived:true}:{})});
+    if(found.length===visibleLimit)break;
+  }
+  if(data.length&&!found.length)throw Error('GitLab did not return a usable public repository.');
+  return found;
+}
+
+export async function searchGitlabCatalog(query,fetchFn=fetch){
+  return gitlabCatalogRows(await requestJson(gitlabCatalogUrl(query),'search',fetchFn,'GitLab'));
+}
+
 export async function searchTwoScriptCatalogs(query,fetchFn=fetch,onGroup=()=>{}){
   // Validate once before either provider receives the submitted query.
   catalogUrl(query);

@@ -1311,6 +1311,43 @@ let emittedBackupFiles=0;
     assert.equal(catalogRequests.length,savedGreasy);
     assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
     console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
+    const gitlabRequests=[];
+    await context.route('https://gitlab.com/api/v4/projects?*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      assert.equal(req.method(),'GET');
+      for(const h of ['cookie','referer','authorization'])assert.equal(req.headers()[h],undefined);
+      assert.deepEqual([...url.searchParams],[['search','userscript'],['visibility','public'],['simple','true'],['per_page','12']]);
+      gitlabRequests.push(req.url());
+      if(process.env.MFGX_GITLAB_CATALOG_LIVE==='1')return route.continue();
+      const fixture={id:32,path:'userscripts',path_with_namespace:'library/tools/userscripts',
+        web_url:'https://gitlab.com/library/tools/userscripts',visibility:'public',
+        namespace:{full_path:'library/tools'},description:'Fixture repository'};
+      return route.fulfill({json:[fixture,{...fixture,id:33},
+        {...fixture,id:34,web_url:'https://never-load.invalid/source'},{...fixture,id:35,visibility:'private'}]});
+    });
+    await sourceChoice.selectOption('gitlab');
+    const gitlabQuery=remote.getByLabel('GitLab search words',{exact:true});
+    await gitlabQuery.fill('userscript');
+    assert.deepEqual(gitlabRequests,[],'typing does not send anything');
+    await remote.getByRole('button',{name:'Search GitLab',exact:true}).click();
+    const repositories=remote.getByRole('link',{name:'Review repository on GitLab',exact:true});
+    await repositories.first().waitFor();
+    const gitlabLinks=await repositories.evaluateAll(nodes=>nodes.map(node=>[node.href,node.rel]));
+    assert.ok(gitlabLinks.length<=12);
+    for(const [url,rel] of gitlabLinks){
+      assert.match(url,/^https:\/\/gitlab\.com\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)+[A-Za-z0-9_][A-Za-z0-9_.-]*$/);
+      assert.equal(rel,'noopener noreferrer');
+    }
+    if(process.env.MFGX_GITLAB_CATALOG_LIVE!=='1'){
+      assert.deepEqual(gitlabLinks,[['https://gitlab.com/library/tools/userscripts','noopener noreferrer']]);
+      await remote.getByText('Repository license not reported.',{exact:true}).waitFor();
+    }
+    assert.equal(await remote.getByRole('button',{name:'Check revision history',exact:true}).count(),0);
+    assert.equal(gitlabRequests.length,1);
+    assert.equal(githubRequests.length,1);assert.equal(catRequests.length,1);
+    assert.equal(catalogRequests.length,savedGreasy);
+    assert.deepEqual(attempts,[],'GitLab query must not contact source URLs or other providers');
+    console.log('Workshop GitLab discovery: one explicit anonymous public project search, canonical subgroup links, no source fetch.');
     await sourceChoice.selectOption('both');
     await remote.getByText(/^This search sends the submitted words to both Greasy Fork and ScriptCat/).waitFor();
     const bothQuery=remote.getByLabel('Greasy Fork and ScriptCat search words',{exact:true});

@@ -91,3 +91,16 @@ not a claim about all scripts or resources in that repository. Missing
 licenses stay unknown. Searches are not shared with other providers.
 Repository discovery does not browse gists, enumerate scripts inside a
 repository, or claim equivalence between a repository and a script listing.
+
+
+## GitLab repository discovery
+
+Choose **GitLab repositories** for a separate anonymous search of public
+projects on GitLab.com. It uses the official
+[Projects API](https://docs.gitlab.com/api/projects/#list-all-projects)
+once after submission and displays at most 12 canonical repository links,
+including projects in subgroups. No credentials, script files, other
+provider requests or repository installation are involved. A match only
+means the terms appear in the repository search; it does not establish
+userscript compatibility, version, license or safety. Unknown license is
+labeled explicitly.
