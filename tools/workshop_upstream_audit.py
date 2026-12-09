@@ -6,7 +6,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 from urllib.parse import quote, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = ROOT / "docs" / "workshop-upstream-ledger.json"
@@ -80,19 +80,26 @@ def header_summary(data):
             "dependency_declarations": len(fields.get("require", [])), "resource_declarations": len(fields.get("resource", []))}
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 def read_url(url, limit):
-    require(urlsplit(url).hostname in ("api.github.com", "raw.githubusercontent.com"), "Unexpected source host")
+    parsed = urlsplit(url)
+    require(parsed.scheme == "https" and parsed.netloc in ("api.github.com", "raw.githubusercontent.com"),
+            "Unexpected source host")
     req = Request(url, headers={"User-Agent": "MediaForge-pinned-upstream-audit/1"})
-    with urlopen(req, timeout=18) as response:
+    with build_opener(NoRedirect()).open(req, timeout=18) as response:
         require(response.geturl() == url, "Redirected pinned source")
         data = response.read(limit + 1)
     require(0 < len(data) <= limit, "Pinned source exceeds audit budget")
     return data
 
 
-def raw(repo, pin, path):
+def raw(repo, pin, path, read=read_url):
     encoded = "/".join(quote(part, safe="") for part in path.split("/"))
-    return read_url(f"https://raw.githubusercontent.com/{repo}/{pin}/{encoded}", MAX_SOURCE)
+    return read(f"https://raw.githubusercontent.com/{repo}/{pin}/{encoded}", MAX_SOURCE)
 
 
 def snapshot():

@@ -62,7 +62,16 @@ exact Git tree against the reviewed snapshot. Use `--revision` for a separately
 chosen official commit. Changed paths retain their baseline and candidate
 blob identities. New files are unreviewed; excluded files remain excluded.
 A finding is not a version approval, license decision, permission review, or
-automatic update. The command makes no request for any script body.
+automatic update. The default comparison makes no request for any script body.
+
+For an explicitly chosen modified core or companion path, add
+`--review-header PATH`. This reads exactly two bounded pinned source files
+in memory, verifies each Git blob and reports changed, added, removed or
+reordered directives. Grant API names can be shown; scope patterns,
+dependency and update URLs, and the executable body are not returned.
+A changed header is not a permissions verdict, and identical headers do
+not prove that the executable code is unchanged or safe. Files are not
+retained, installed, or run.
 
 ## Foundation comparison
 
