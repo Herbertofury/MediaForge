@@ -286,6 +286,7 @@ async function main() {
         postMessage(...args) {
           // Hold the first two deliveries in this isolated fixture so keyboard
           // cancellation and replacement deterministically win the race.
+          if(this.backupAttempt && args[0]==='export' && window.holdBackupExport)return;
           if(this.backupAttempt!==1 && this.backupAttempt!==2)return super.postMessage(...args);
         }
         terminate(){
@@ -310,6 +311,66 @@ async function main() {
     assert.equal(await libraryRows.count(),0);
     await backupRestore.click();
     await page.getByText('12 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+let emittedBackupFiles=0;
+    page.on('download',()=>{
+      emittedBackupFiles++;
+    });
+    const exportBackup=page.getByRole('button',{name:'Download library backup',exact:true});
+    await page.evaluate(()=>{window.holdBackupExport=true;});
+    await exportBackup.click();
+    const cancelExport=page.getByRole('button',{name:'Cancel backup preparation',exact:true});
+    await cancelExport.waitFor();
+    await cancelExport.focus();
+    await page.keyboard.press('Enter');
+    await page.getByText('Backup preparation canceled. Nothing was downloaded.',{exact:true}).waitFor();
+    assert.equal(emittedBackupFiles,0);
+    assert.equal(await libraryRows.count(),12);
+    await page.evaluate(()=>{window.holdBackupExport=false;});
+    const [maxBackupDownload]=await Promise.all([page.waitForEvent('download'),exportBackup.click()]);
+    const maxBackupExport=JSON.parse(await fs.readFile(await maxBackupDownload.path(),'utf8'));
+    const sortFiles=files=>files.sort((a,b)=>a.sha256.localeCompare(b.sha256));
+    assert.equal(maxBackupExport.format,'mediaforge-inactive-library');
+    assert.equal(maxBackupExport.version,1);
+    assert.deepEqual(sortFiles(maxBackupExport.files),sortFiles([...largeFiles]));
+    console.log('Workshop backup export worker: cancel produces no file; full retry writes 12 original files byte for byte.');
+    if(process.env.MFGX_BACKUP_BENCH==='1'){
+      const measurements=await page.evaluate(async()=>{
+        const {exportInactiveBackup}=await import('/src/workshop/local-library.mjs');
+        const direct=async()=>new TextEncoder().encode(await exportInactiveBackup());
+        const workerRun=()=>new Promise((resolve,reject)=>{
+          const worker=new Worker('/src/workshop/backup-preview-worker.mjs',{type:'module'});
+          worker.addEventListener('error',event=>{worker.terminate();reject(Error(event.message));},{once:true});
+          worker.addEventListener('message',event=>{
+            worker.terminate();
+            if(event.data.ok)resolve(event.data.bytes);
+            else reject(Error(event.data.message));
+          },{once:true});
+          worker.postMessage('export');
+        });
+        const fingerprint=async bytes=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).join(',');
+        const expected=await fingerprint(await direct());
+        const results={main:[],worker:[]};
+        for(let i=0;i<8;i++)for(const kind of(i%2===0?['main','worker']:['worker','main'])){
+          let gap=0,last=performance.now();
+          const timer=setInterval(()=>{const now=performance.now();gap=Math.max(gap,now-last);last=now;},4);
+          try {
+            const start=performance.now();
+            const bytes=await (kind==='main'?direct():workerRun());
+            const elapsed=performance.now()-start;
+            await new Promise(resolve=>setTimeout(resolve,12));
+            if(i)results[kind].push({elapsed,gap});
+            if(await fingerprint(bytes)!==expected)throw Error('Backup export result drift');
+          } finally {clearInterval(timer);}
+        }
+        const median=(rows,key)=>rows.map(row=>row[key]).sort((a,b)=>a-b)[3];
+        return Object.fromEntries(Object.entries(results).map(([kind,rows])=>[kind,{
+          elapsed:median(rows,'elapsed'),largestTimerGap:median(rows,'gap')
+        }]));
+      });
+      console.log('Workshop backup export benchmark (7 interleaved runs, median milliseconds): '+JSON.stringify(measurements));
+    }
+
+
     const readback=await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       const entries=await lib.listLocalCopies();

@@ -1,6 +1,7 @@
 """Build and qualify a disposable Firefox Workshop candidate, never a public XPI."""
 import argparse
 import base64
+import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 import os
@@ -175,8 +176,21 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             install(xpi,initial_version,'install',None)
             if upgrade:
                 install(upgrade[0],upgrade[1],'update',initial_version)
-            completed = [item for item in downloads.rglob('*') if item.is_file()]
-            assert len(completed)==(2 if upgrade else 1) and all(item.parent.name=='Firefox proof output' and item.suffix=='.png' and item.read_bytes()==IMAGE for item in completed), 'Expected byte-exact PNG per candidate'
+
+            expected_count = 2 if upgrade else 1
+            for _ in range(100):
+                completed = [item for item in downloads.rglob('*') if item.is_file()]
+                pngs = [item for item in completed if item.suffix == '.png']
+                jsons = [item for item in completed if item.suffix == '.json']
+                if len(pngs) == len(jsons) == expected_count and len(completed) == 2 * expected_count:
+                    break
+                time.sleep(.1)
+            assert len(pngs)==expected_count and all(item.parent.name=='Firefox proof output' and item.read_bytes()==IMAGE for item in pngs)
+            expected = '// ==UserScript==\r\n// @name Firefox receipt \u2603\r\n// ==/UserScript==\r\nwindow.workshopBackupExecuted=true;\r\n'.encode()
+            manifest = {"format":"mediaforge-inactive-library","version":1,"files":[{
+                "sha256":hashlib.sha256(expected).hexdigest(),"base64":base64.b64encode(expected).decode("ascii")}]}
+            assert len(jsons)==expected_count and all(json.loads(item.read_text(encoding='utf-8'))==manifest for item in jsons)
+            print('Firefox real local backup download: exact UTF-8 bytes per candidate.')
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
             print('Firefox inactive backup: corrupt bytes refused; explicit restore preserved exact inactive originals.')
             print('Firefox direct download: one complete, byte-exact PNG per candidate; unusable input refused.')

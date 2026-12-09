@@ -1,5 +1,5 @@
 // Ephemeral and limited to our own named, explicitly started operations.
-const operations=new Set(['metadata','compare','rules','backup']);
+const operations=new Set(['metadata','compare','rules','backup','backup-export']);
 const outcomes=new Set(['complete','refused','canceled']);
 export function createOperationTiming(now=()=>performance.now()) {
   const recent=[];
@@ -15,7 +15,7 @@ export function createOperationTiming(now=()=>performance.now()) {
         done=true;
         const elapsedMs=now()-started;
         if(!Number.isFinite(elapsedMs) || elapsedMs<0) return;
-        workerMs=(kind==='rules' || kind==='backup') && Number.isFinite(workerMs) && workerMs>=0 ? workerMs : null;
+        workerMs=(kind==='rules' || kind==='backup' || kind==='backup-export') && Number.isFinite(workerMs) && workerMs>=0 ? workerMs : null;
         recent.unshift(Object.freeze({kind,outcome,elapsedMs,workerMs}));
         if(recent.length>8) recent.pop();
       };
