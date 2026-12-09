@@ -27,23 +27,28 @@ const {chromium}=require('playwright');
     await page.goto(new URL('/workshop.html',service.url()).href);
     const library=page.getByText('My inactive scripts',{exact:true});
     await library.click();
-    const ids=await page.evaluate(async()=>{
+    const maximum=process.env.MFGX_FULL_BACKUP_MAX==='1';
+    const ids=await page.evaluate(async maximum=>{
       const lib=await import('/src/workshop/local-library.mjs'), ids=[];
       for(let i=0;i<lib.MAX_COPIES;i++){
-        const text='// ==UserScript==\r\n// @name Archive fixture '+i+'\r\n// ==/UserScript==\r\n// '+
-          String.fromCharCode(65+i%26).repeat(40*1024);
+        const header='// ==UserScript==\r\n// @name Archive fixture '+i+'\r\n// ==/UserScript==\r\n// ';
+        const size=maximum?lib.MAX_LIBRARY_BYTES:40*1024;
+        const text=header+String.fromCharCode(65+i%26).repeat(size-header.length);
         const candidate=await lib.previewLibraryFile(new Blob([text]));
         if(await lib.saveLocalCopy(candidate)!=='saved')throw Error('Fixture could not save each original');
         ids.push(candidate.entry.id);
       }
       return ids.sort();
-    });
+    },maximum);
     assert.equal(ids.length,120);
+    await page.getByText('Back up or restore inactive copies',{exact:true}).click();
     const download=page.getByRole('button',{name:'Download library backup',exact:true});
-    const [file]=await Promise.all([page.waitForEvent('download'),download.click()]);
+    const [file]=await Promise.all([page.waitForEvent('download'),download.click()]).catch(async error=>{
+      throw Error('Backup status: '+await page.locator('#backup-status').textContent(),{cause:error});
+    });
     await page.getByText('Backup saved. No approvals or settings included.',{exact:true}).waitFor();
     const received=await fs.readFile(await file.path());
-    assert.ok(received.byteLength>4*1024*1024+4096);
+    assert.ok(received.byteLength>(maximum?38:4)*1024*1024+4096);
     const exportRow=JSON.parse(received);
     assert.deepEqual([exportRow.format,exportRow.version,exportRow.files.length],['mediaforge-inactive-library',2,120]);
     assert.deepEqual(exportRow.files.map(f=>[f.sha256,digest(Buffer.from(f.base64,'base64'))]),ids.map(id=>[id,id]));
