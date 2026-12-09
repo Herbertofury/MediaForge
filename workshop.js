@@ -2211,6 +2211,8 @@ const sourceBefore=document.getElementById('source-diff-before');
 const sourceAfter=document.getElementById('source-diff-after');
 const sourceDiffStatus=document.getElementById('source-diff-status');
 const sourceDiffRows=document.getElementById('source-diff-rows');
+const sourceDiffPage=document.getElementById('source-diff-page');
+const sourceDiffClassReview=document.getElementById('source-diff-class-review');
 const sourceDiffCancel=document.getElementById('source-diff-cancel');
 const sourceDiffSubmit=document.getElementById('source-diff-submit');
 let sourceDiffJob=null,finishSourceTiming=null;
@@ -2250,8 +2252,10 @@ function stopSourceDiff(outcome='canceled',workerMs=null){
 function clearSourceDiff(){
   stopSourceDiff();
   sourceDiffRows.replaceChildren();
+  sourceDiffClassReview.replaceChildren();
   sourceDiffStatus.textContent='';
 }
+sourceDiffPage.addEventListener('input',clearSourceDiff);
 sourceBefore.addEventListener('change',clearSourceDiff);
 sourceAfter.addEventListener('change',clearSourceDiff);
 sourceCompare.addEventListener('toggle',()=>{
@@ -2274,7 +2278,7 @@ sourceDiffForm.addEventListener('submit',event=>{
   let worker;
   try {worker=new Worker(new URL('./src/workshop/source-diff-worker.mjs',import.meta.url),{type:'module'});}
   catch {stopSourceDiff('refused');sourceDiffStatus.textContent='Could not start local comparison. Try again.';return;}
-  const job=sourceDiffJob=runOneShotWorker(worker,{before,after},7500);
+  const job=sourceDiffJob=runOneShotWorker(worker,{before,after,page:sourceDiffPage.value.trim()},7500);
   sourceDiffCancel.hidden=false;
   sourceDiffStatus.textContent='Comparing both files locally…';
   function finish(report){
@@ -2282,6 +2286,7 @@ sourceDiffForm.addEventListener('submit',event=>{
     const restore=document.activeElement===sourceDiffCancel;
     const completed=report?.state==='same'||(report?.state==='changed'&&Array.isArray(report.rows));
     stopSourceDiff(completed?'complete':'refused',report?.workerMs);if(restore)sourceDiffSubmit.focus();
+    if(completed&&report.classReview)showClassReview(report.classReview);
     if(report?.state==='same'){sourceDiffStatus.textContent='No differences in the two UTF-8 files.';return;}
     if(report?.state==='too-complex'){
       sourceDiffStatus.textContent='The changed region is too large for an exact comparison. No partial result was shown.';return;
@@ -2303,6 +2308,33 @@ sourceDiffForm.addEventListener('submit',event=>{
     ? {message:'Comparison timed out. No partial result was shown. Retry the same files or saved revisions.'}
     : data));
 });
+
+function showClassReview(review){
+  const labels={
+    large:'Class-overlap check unavailable for sources over 64 KiB.',
+    unknown:'Class-overlap check unavailable. Both files need supported, exact page declarations and valid classic JavaScript.',
+    separate:'The supported declarations do not place both scripts on this page.',
+    'same-identity':'These are versions of the same script, not two separate scripts.',
+  };
+  const results=element('div','');
+  results.className='compare-file-evidence';
+  results.append(element('strong','Class-overlap check'));
+  if(review.state!=='checked')results.append(element('p',labels[review.state]||'Not assessed.'));
+  else {
+    results.append(element('p',review.total?
+      'The sources show '+review.total+' opposite direct class operations on the same target. Review before using both scripts together.':
+      'No opposite direct class operations found in the supported forms.'));
+    if(review.rows.length){
+      const list=element('ul','');
+      for(const row of review.rows)list.append(element('li',row.root+' class '+row.name+
+        ': current line '+row.current.line+' '+row.current.action+'; proposed line '+row.proposed.line+' '+row.proposed.action+'.'));
+      results.append(list);
+      if(review.total>review.rows.length)results.append(element('p','Showing the first '+review.rows.length+' findings.'));
+    }
+  }
+  results.append(element('p','Static clue only. It does not show whether either script ran, in which order, or what the page actually did.'));
+  sourceDiffClassReview.append(results);
+}
 
 import {summarizeWorkshopPermissions} from './src/workshop/permission-receipt.mjs';
 const permissionCheck=document.getElementById('workshop-permissions-check');

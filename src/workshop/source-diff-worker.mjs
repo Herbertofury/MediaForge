@@ -1,4 +1,5 @@
 import {compareSource,SOURCE_LIMIT} from './source-diff.mjs';
+import {compareDeclaredClassWrites} from './source-class-review.mjs';
 import {fingerprintLocalBytes,readLocalCopy} from './local-library.mjs';
 
 async function resolveSource(source){
@@ -20,7 +21,9 @@ self.addEventListener('message',async ({data})=>{
     const [before,after]=await Promise.all([resolveSource(data?.before),resolveSource(data?.after)]);
     const started=performance.now();
     const report=compareSource(before,after);
-    self.postMessage({...report,workerMs:performance.now()-started});
+    const classReview=(report.state==='same'||report.state==='changed')&&typeof data?.page==='string'&&data.page.length<=1000?
+      compareDeclaredClassWrites(before,after,data.page):null;
+    self.postMessage({...report,classReview,workerMs:performance.now()-started});
   } catch(error){
     self.postMessage({state:'invalid',message:String(error?.message||'Local comparison failed.').slice(0,180)});
   }

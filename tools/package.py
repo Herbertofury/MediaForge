@@ -144,6 +144,8 @@ def package(out, revision, *, public=False, firefox_workshop=False):
         runtime += ('src/workshop/source-performance.mjs',)
     if workshop and b'id="source-diff-form"' in blob('workshop.html'):
         runtime += ('src/workshop/source-diff.mjs', 'src/workshop/source-diff-worker.mjs')
+        if b'./source-class-review.mjs' in blob('src/workshop/source-diff-worker.mjs'):
+            runtime += ('src/workshop/source-class-review.mjs',)
     if workshop and b'id="preset-preview"' in blob('workshop.html'):
         runtime += ('src/workshop/search-preset-preview.mjs', 'src/workshop/search-preset-preview-worker.mjs')
     if workshop and b'id="operation-timing-rows"' in blob('workshop.html'):
