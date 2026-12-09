@@ -1,7 +1,8 @@
 import {inspectUserscriptMetadata} from './script-metadata.js';
 
 export const MAX_LIBRARY_BYTES = 256 * 1024;
-export const MAX_COPIES = 12;
+export const MAX_COPIES = 120;
+export const MAX_BACKUP_COPIES = 12;
 const DB = 'mediaforge-workshop-inactive-v1';
 const metadata = 'metadata';
 const originals = 'originals';
@@ -64,8 +65,11 @@ async function transaction(stores,mode,action) {
 
 export function listLocalCopies() {
   return transaction([metadata],'readonly',(tx,done)=>{
-    const find=tx.objectStore(metadata).getAll(undefined,MAX_COPIES);
-    find.onsuccess=()=>done(find.result.sort((a,b)=>b.addedAt-a.addedAt || a.id.localeCompare(b.id)));
+    const find=tx.objectStore(metadata).getAll(undefined,MAX_COPIES+1);
+    find.onsuccess=()=>{
+      if(find.result.length>MAX_COPIES){tx.abort();return;}
+      done(find.result.sort((a,b)=>b.addedAt-a.addedAt || a.id.localeCompare(b.id)));
+    };
   });
 }
 
@@ -115,19 +119,37 @@ export function readLocalCopy(id) {
 const backupFormat='mediaforge-inactive-library';
 export const MAX_BACKUP_BYTES=4*1024*1024+4096;
 
-export async function exportInactiveBackup() {
-  const copies=await transaction([metadata,originals],'readonly',(tx,done)=>{
-    const found=tx.objectStore(metadata).getAll(undefined,MAX_COPIES+1);
+export async function exportInactiveBackup(selected) {
+  const ids=Array.isArray(selected)&&selected.length<=MAX_BACKUP_COPIES?Array.from(selected):null;
+  if(selected!==undefined&&(!ids?.length||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/u.test(id))||
+     new Set(ids).size!==ids.length))
+    throw Error('Choose 1 to 12 different saved originals for this backup.');
+  const {copies,overLimit}=await transaction([metadata,originals],'readonly',(tx,done)=>{
+    const entries=tx.objectStore(metadata),files=tx.objectStore(originals);
+    if(ids){
+      const result=ids.map(id=>({id}));
+      for(const copy of result){
+        const entryRequest=entries.get(copy.id),sourceRequest=files.get(copy.id);
+        entryRequest.onsuccess=()=>{copy.entry=entryRequest.result;};
+        sourceRequest.onsuccess=()=>{copy.bytes=sourceRequest.result;};
+      }
+      done({copies:result});return;
+    }
+    const found=entries.getAll(undefined,MAX_BACKUP_COPIES+1);
     found.onsuccess=()=>{
       const result=found.result.map(entry=>({entry}));
-      if(result.length>MAX_COPIES) {tx.abort();return;}
+      // A default whole-library backup must never silently omit originals.
+      if(result.length>MAX_BACKUP_COPIES){done({overLimit:true});return;}
       for(const copy of result) {
-        const request=tx.objectStore(originals).get(copy.entry.id);
+        const request=files.get(copy.entry.id);
         request.onsuccess=()=>{copy.bytes=request.result;};
       }
-      done(result);
+      done({copies:result});
     };
   });
+  if(overLimit)throw Error('This library exceeds one portable backup. Select up to 12 copies. Nothing was downloaded.');
+  if(copies.some(({entry,bytes})=>!entry||!(bytes instanceof ArrayBuffer)))
+    throw Error('A selected original is missing. Refresh the library and try again. Nothing was downloaded.');
   copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
   const files=[];
   for(const {entry,bytes} of copies) {
@@ -180,7 +202,7 @@ function decodeOriginal(encoded){
   }catch {throw Error('Backup contains invalid file data.');}
 }
 async function reviewTampermonkey(data) {
-  if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_COPIES)
+  if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_BACKUP_COPIES)
     throw Error('Choose a Tampermonkey File export version 1 with 1 to 12 originals.');
   return reviewManagerOriginals(data.scripts.map(record=>decodeOriginal(record?.source)),'tampermonkey');
 }
@@ -201,7 +223,7 @@ export async function previewInactiveBackup(file) {
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
   if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
     const {managerZipOriginals}=await import('./manager-backup-zip.mjs');
-    const {originals,source}=await managerZipOriginals(bytes,MAX_COPIES,parseBackupJSON);
+    const {originals,source}=await managerZipOriginals(bytes,MAX_BACKUP_COPIES,parseBackupJSON);
     return reviewManagerOriginals(originals,source);
   }
   const data=parseBackupJSON(bytes);
@@ -210,7 +232,7 @@ export async function previewInactiveBackup(file) {
     return reviewTampermonkey(data);
   }
   if(!data||data.format!==backupFormat||data.version!==1||!Array.isArray(data.files)||
-    data.files.length>MAX_COPIES||Object.keys(data).length!==3)throw Error('Unsupported Workshop backup.');
+    data.files.length>MAX_BACKUP_COPIES||Object.keys(data).length!==3)throw Error('Unsupported Workshop backup.');
   const copies=[],seen=new Set();
   for(const record of data.files){
     if(!record||Object.keys(record).length!==2||typeof record.sha256!=='string'||
@@ -224,6 +246,8 @@ export async function previewInactiveBackup(file) {
 }
 
 export function restoreInactiveBackup(copies) {
+  if(!Array.isArray(copies)||copies.length>MAX_BACKUP_COPIES)
+    return Promise.reject(Error('Restore no more than 12 originals in one backup.'));
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata), files=tx.objectStore(originals);
     const find=entries.getAllKeys(undefined,MAX_COPIES+1);

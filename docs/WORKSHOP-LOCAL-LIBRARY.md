@@ -6,7 +6,8 @@ saved until you choose **Save inactive copy**. The library retains the exact byt
 including the original encoding marker and line endings, in this browser profile.
 It does not sync, execute, install, fetch resources, or register a script.
 
-The library is limited to twelve copies of up to 256 KiB each. Identical SHA-256
+The library holds up to 120 copies of up to 256 KiB each, showing 12 at a time.
+Identical SHA-256
 copies are deduplicated even if you rename the source file. Different versions
 are not overwritten. Download a copy before clearing browser extension data if
 you need to keep it. Removing a library copy does not affect its source file.
@@ -37,6 +38,11 @@ The version-1 JSON backup contains original bytes and SHA-256 for each copy,
 not manager settings, permissions, approvals, or installation state. Backups
 are unencrypted local files. Treat them as private if scripts contain private
 data. Fingerprints detect damage; they do not prove who wrote a script.
+Each portable backup still contains at most 12 originals. With a larger
+library, tick **Include in backup** on the copies you want. The selection
+stays as you move between pages; **Download selected backup** saves exactly
+those copies. There is no partial whole-library export. If another tab
+removes a selected original, the backup is refused rather than omitting it.
 
 A restore previews names and versions parsed from the actual file bytes. It
 requires a separate action, skips exact copies, and adds every new copy in one
