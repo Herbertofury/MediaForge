@@ -1,4 +1,5 @@
-import {searchCatalog,checkOpenUserJsMetadata,checkRevisionHistory,checkScriptCatHistory,checkGithubReleases,searchScriptCat,searchGithubCatalog,searchGitlabCatalog,searchCodebergCatalog,searchTwoScriptCatalogs} from './greasy-fork-catalog.mjs';
+import {searchCatalog,checkOpenUserJsMetadata,checkRevisionHistory,checkScriptCatHistory,checkGithubReleases,searchScriptCat,searchGithubCatalog,searchGitlabCatalog,searchCodebergCatalog,searchCatalogGroup} from './greasy-fork-catalog.mjs';
+import {catalogGroups} from './catalog-groups.mjs';
 self.addEventListener('message',async ({data})=>{
   try {
     if(data?.type==='openuserjs-metadata'){
@@ -9,8 +10,8 @@ self.addEventListener('message',async ({data})=>{
       self.postMessage({ok:true,history:await checkScriptCatHistory(data.id)});
     } else if(data?.type==='github-releases'){
       self.postMessage({ok:true,history:await checkGithubReleases(data.repository)});
-    } else if(data?.type==='both'){
-      const groups=await searchTwoScriptCatalogs(data.query,fetch,group=>self.postMessage({kind:'catalog-group',group}));
+    } else if(Object.hasOwn(catalogGroups,data?.type)){
+      const groups=await searchCatalogGroup(data.type,data.query,fetch,group=>self.postMessage({kind:'catalog-group',group}));
       self.postMessage({ok:true,groups});
     } else if(data?.type==='github'){
       self.postMessage({ok:true,rows:await searchGithubCatalog(data.query)});

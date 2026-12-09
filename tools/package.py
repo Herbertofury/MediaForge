@@ -162,6 +162,8 @@ def package(out, revision, *, public=False, firefox_workshop=False):
         runtime += ('src/workshop/backup-preview-worker.mjs',)
     if workshop and b'id="catalog-remote-form"' in blob('workshop.html'):
         runtime += ('src/workshop/greasy-fork-catalog.mjs', 'src/workshop/catalog-search-worker.mjs')
+        if b'./catalog-groups.mjs' in blob('src/workshop/catalog-search-worker.mjs'):
+            runtime += ('src/workshop/catalog-groups.mjs',)
         if b'./codeberg-listing.mjs' in blob('src/workshop/greasy-fork-catalog.mjs'):
             runtime += ('src/workshop/codeberg-listing.mjs',)
     if workshop and b'id="workshop-permissions-check"' in blob('workshop.html'):
