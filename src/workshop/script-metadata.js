@@ -209,7 +209,38 @@ const reviewFirst = new Set([
   'downloadurl','updateurl'
 ]);
 
-export function compareUserscriptMetadata(current, proposed) {
+const reviewHost=/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
+function exactReviewPage(raw){
+  if(typeof raw!=='string'||raw.length>512||!/^(?:https?):\/\/[a-z0-9.-]+(?:\/[A-Za-z0-9_~!$&'()+,;=@.\/-]*)?$/u.test(raw))return null;
+  try {
+    const url=new URL(raw);
+    return reviewHost.test(url.hostname)&&(url.href===raw||url.href===raw+'/')?url:null;
+  }catch{return null;}
+}
+function matchesReviewPattern(raw,page){
+  if(typeof raw!=='string'||raw.length>512)return null;
+  const match=/^(\*|https?):\/\/([^/]+)(\/[A-Za-z0-9_~!$&'()+,;=@.\/-]*)(\*)?$/u.exec(raw);
+  if(!match)return null;
+  const [,scheme,host,path,tail]=match;
+  const suffix=host.startsWith('*.')?host.slice(2):null;
+  if(host!=='*'&&!reviewHost.test(suffix||host))return null;
+  const hostMatches=host==='*'||(suffix?(page.hostname===suffix||page.hostname.endsWith('.'+suffix)):page.hostname===host);
+  return (scheme==='*'||page.protocol===scheme+':')&&hostMatches&&(tail?page.pathname.startsWith(path):page.pathname===path);
+}
+function explainReviewScope(report,page){
+  const {fields,unknown}=report;
+  const included=fields.match??[],excluded=fields['exclude-match']??[];
+  // Other metadata semantics vary by manager. Do not infer scope from
+  // a declaration that this deliberately narrow offline check cannot model.
+  if(unknown.length||fields.include||fields.exclude||!included.length||
+     included.length>32||excluded.length>32)return 'unsupported';
+  const checks=included.map(pattern=>matchesReviewPattern(pattern,page));
+  const vetoes=excluded.map(pattern=>matchesReviewPattern(pattern,page));
+  if(checks.includes(null)||vetoes.includes(null))return 'unsupported';
+  if(!checks.includes(true))return 'no-match';
+  return vetoes.includes(true)?'excluded':'matches';
+}
+export function compareUserscriptMetadata(current, proposed, reviewUrl=null) {
   const old = inspectUserscriptMetadata(current);
   if (old.status !== 'ok') return {status:'unavailable',side:'current',reason:old.status};
   const next = inspectUserscriptMetadata(proposed);
@@ -232,5 +263,10 @@ export function compareUserscriptMetadata(current, proposed) {
     const count=[...new Set(old.fields[key]??[])].filter(value=>value&&proposedValues.has(value)).length;
     return [key,count];
   })):null;
-  return {status:'compared',changes,unknown,identityChanged,sharedDeclarations};
+  const report={status:'compared',changes,unknown,identityChanged,sharedDeclarations};
+  if(reviewUrl!==null){
+    const page=exactReviewPage(reviewUrl);
+    report.pageReview=page?{current:explainReviewScope(old,page),proposed:explainReviewScope(next,page)}:{invalid:true};
+  }
+  return report;
 }

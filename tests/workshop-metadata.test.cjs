@@ -137,3 +137,23 @@ test('shows dependency evidence by source line without rewriting or guessing equ
   assert.equal(report.fields.require.length, 5);
   assert.equal(report.fields.resource.length, 5);
 });
+
+test('optional local page scope previews a conservative match and exclusion subset',async()=>{
+ const {compareUserscriptMetadata}=await import('../src/workshop/script-metadata.js');
+ const script=(name,...lines)=>'// ==UserScript==\n// @name '+name+'\n'+lines.map(x=>'// '+x).join('\n')+'\n// ==/UserScript==';
+ const current=script('Current','@match *://*.example.invalid/*');
+ const proposed=script('Proposed','@match https://review.example.invalid/*','@exclude-match https://review.example.invalid/private/*');
+ const at=url=>compareUserscriptMetadata(current,proposed,url).pageReview;
+ assert.deepEqual(at('https://review.example.invalid/private/article'),{current:'matches',proposed:'excluded'});
+ assert.deepEqual(at('https://review.example.invalid/docs/article'),{current:'matches',proposed:'matches'});
+ assert.deepEqual(at('http://example.invalid/'),{current:'matches',proposed:'no-match'});
+ assert.deepEqual(at('https://review.example.invalid.other.invalid/'),{current:'no-match',proposed:'no-match'});
+ for(const url of ['https://review.example.invalid/a?token=fixture','https://review.example.invalid/a#x','https://a:b@example.invalid/a',
+  'https://example.invalid:443/a','ftp://example.invalid/','https://256.300.20.99/a','http://example.invalid/a/../b'])
+  assert.deepEqual(at(url),{invalid:true});
+ const uncommon=script('Legacy','@include /^https:\\/\\/example.invalid/');
+ assert.equal(compareUserscriptMetadata(current,uncommon,'https://example.invalid').pageReview.proposed,'unsupported');
+ const suffix=script('Complex','@match https://review.example.invalid/*/more/*');
+ assert.equal(compareUserscriptMetadata(current,suffix,'https://review.example.invalid/docs/more/a').pageReview.proposed,'unsupported');
+ assert.equal(Object.hasOwn(compareUserscriptMetadata(current,proposed),'pageReview'),false);
+});

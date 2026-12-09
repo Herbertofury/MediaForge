@@ -608,10 +608,12 @@ const compareStatus = document.getElementById('compare-status');
 const compareResult = document.getElementById('compare-result');
 const currentText = document.getElementById('current-script');
 const proposedText = document.getElementById('proposed-script');
+const comparisonPage = document.getElementById('compare-page-url');
 const proposedFile = document.getElementById('proposed-file');
 let comparisonGeneration = 0;
 const comparisonFiles = new Map();
 function clearComparison() { comparisonGeneration++; compareResult.replaceChildren(); compareStatus.textContent = ''; }
+comparisonPage.addEventListener('input',clearComparison);
 for (const input of [currentText, proposedText]) {
   input.addEventListener('input', () => {
     comparisonFiles.delete(input);
@@ -660,7 +662,8 @@ compareForm.addEventListener('submit', event => {
   event.preventDefault();
   clearComparison();
   const complete = measured('compare');
-  const report = compareUserscriptMetadata(currentText.value, proposedText.value);
+  const reviewUrl=comparisonPage.value.trim()||null;
+  const report = compareUserscriptMetadata(currentText.value, proposedText.value,reviewUrl);
   complete(report.status === 'compared' ? 'complete' : 'refused');
   if (report.status !== 'compared') {
     const input = report.side === 'current' ? currentText : proposedText;
@@ -709,6 +712,21 @@ compareForm.addEventListener('submit', event => {
     note.append(element('p',shared.map(([key,count])=>count+' shared @'+key).join(' · ')+'.'));
     note.append(element('p','Matching text is a review clue, not a conflict or duplicate request. Exclusions, timing and actual behavior are not evaluated.'));
     compareResult.append(note);
+  }
+  if(report.pageReview){
+    const review=element('div','');
+    review.className='compare-file-evidence';
+    review.append(element('strong','Local page scope preview'));
+    if(report.pageReview.invalid)review.append(element('p','Use a plain HTTP(S) page URL without a port, query, fragment or credentials.'));
+    else{
+      const label={matches:'Matches the declared page pattern',excluded:'Excluded by a declared pattern',
+        'no-match':'No supported declared match for this page',unsupported:'Not assessed: unsupported or missing declarations'};
+      for(const [key,title] of [['current','Current'],['proposed','Proposed']])
+        review.append(element('p',title+': '+label[report.pageReview[key]]+'.'));
+      if(report.pageReview.current==='matches'&&report.pageReview.proposed==='matches')
+        review.append(element('p','Both declarations cover this page. This does not establish a runtime conflict.'));
+    }
+    compareResult.append(review);
   }
   if (report.unknown.length) compareResult.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'. Review these even if unchanged.'));
   showDeclarationChanges(compareResult,report);

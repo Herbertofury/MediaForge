@@ -399,6 +399,11 @@
         <label class="compare-file" for="proposed-file">Or choose a proposed userscript file
           <input id="proposed-file" type="file" accept=".js,.txt,text/javascript,text/plain">
         </label>
+        <div class="saved-link-form">
+          <label for="compare-page-url">Optional page URL for a local scope preview</label>
+          <input id="compare-page-url" inputmode="url" maxlength="512" spellcheck="false" autocomplete="off" aria-describedby="compare-page-hint">
+          <p class="hint" id="compare-page-hint">Use an HTTP(S) URL without sign-in details, a query or fragment. Nothing is opened, checked online, or saved.</p>
+        </div>
         <div class="inspect-actions">
           <button type="submit" class="button button-primary">Compare declarations</button>
           <button type="reset" class="button button-quiet">Clear comparison</button>
