@@ -69,15 +69,15 @@ export function revisionRows(data,id,slug){
   return {total:rows.length,rows:rows.slice(0,historyLimit).map(row=>({...row,reusedLabel:labels.get(row.label)>1}))};
 }
 
-async function requestJson(url,operation,fetchFn){
+async function requestJson(url,operation,fetchFn,provider='Greasy Fork'){
   const controller=new AbortController();
   const timeout=setTimeout(()=>controller.abort(),8500);
   try {
     const response=await fetchFn(url,{method:'GET',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',headers:{Accept:'application/json'},signal:controller.signal});
-    if(response.status===429)throw Error(operation==='search'?'Greasy Fork is limiting searches. Try again later.':'Greasy Fork is limiting history requests. Try again later.');
-    if(!response.ok)throw Error('Greasy Fork did not allow or complete this request.');
+    if(response.status===429)throw Error(operation==='search'?provider+' is limiting searches. Try again later.':provider+' is limiting history requests. Try again later.');
+    if(!response.ok)throw Error(provider+' did not allow or complete this request.');
     if(!/^application\/json(?:\s*;|$)/iu.test(response.headers.get('content-type')||'') || !response.body)
-      throw Error('Greasy Fork did not return JSON.');
+      throw Error(provider+' did not return JSON.');
     const length=Number(response.headers.get('content-length'));
     if(length>responseLimit)throw Error('The '+operation+' response is too large to display safely.');
     const reader=response.body.getReader(); let received=0,text='';
@@ -93,10 +93,10 @@ async function requestJson(url,operation,fetchFn){
       text+=decoder.decode();
     } catch(error) {await reader.cancel().catch(()=>{});throw error;}
     finally {reader.releaseLock();}
-    try {return JSON.parse(text);} catch {throw Error('Greasy Fork did not return valid JSON.');}
+    try {return JSON.parse(text);} catch {throw Error(provider+' did not return valid JSON.');}
   } catch(error) {
-    if(controller.signal.aborted)throw Error('Greasy Fork '+operation+' timed out. You can retry.');
-    if(error instanceof TypeError)throw Error('Could not connect to Greasy Fork for '+operation+'.');
+    if(controller.signal.aborted)throw Error(provider+' '+operation+' timed out. You can retry.');
+    if(error instanceof TypeError)throw Error('Could not connect to '+provider+' for '+operation+'.');
     throw error;
   } finally {clearTimeout(timeout);}
 }
@@ -107,4 +107,32 @@ export async function searchCatalog(query,fetchFn=fetch){
 
 export async function checkRevisionHistory(id,slug,fetchFn=fetch){
   return revisionRows(await requestJson(revisionHistoryUrl(id,slug),'history',fetchFn),id,slug);
+}
+
+export function scriptCatUrl(query){
+  if(typeof query!=='string'||query.trim().length<2||query.length>MAX_QUERY)throw Error('Enter 2 to 80 search characters.');
+  const url=new URL('https://scriptcat.org/api/v2/scripts');
+  url.search=new URLSearchParams({page:'1',size:String(visibleLimit),script_type:'0',sort:'today_download',keyword:query.trim()}).toString();
+  return url;
+}
+
+export function scriptCatRows(data){
+  if(data?.code!==0||!Array.isArray(data?.data?.list))throw Error('ScriptCat did not return a public listing array.');
+  const source=data.data.list, found=[], seen=new Set();
+  for(const row of source){
+    if(!idOk(row?.id)||seen.has(row.id))continue;
+    const name=safeText(row.name,160);
+    if(!name)continue;
+    const author=safeText(row.username,60);
+    seen.add(row.id);
+    found.push({id:row.id,name,description:safeText(row.description,320),version:safeText(row.script?.version,48),
+      authors:author?[author]:[],url:'https://scriptcat.org/en/script-show-page/'+row.id});
+    if(found.length===visibleLimit)break;
+  }
+  if(source.length&&!found.length)throw Error('ScriptCat did not return a usable listing.');
+  return found;
+}
+
+export async function searchScriptCat(query,fetchFn=fetch){
+  return scriptCatRows(await requestJson(scriptCatUrl(query),'search',fetchFn,'ScriptCat'));
 }

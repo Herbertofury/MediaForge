@@ -612,7 +612,7 @@ let emittedBackupFiles=0;
         url:'https://never-load.invalid/listing',code_url:'https://never-load.invalid/code'},
         {id:45,name:'Duplicate fixture'},{id:'evil',name:'Invalid identity'}]}).catch(()=>{});
     });
-    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    await page.getByText('Search public scripts',{exact:true}).click();
     const remote=page.locator('#catalog-remote');
     const query=remote.getByLabel('Greasy Fork search words');
     const searchRemote=remote.getByRole('button',{name:'Search Greasy Fork',exact:true});
@@ -687,7 +687,7 @@ const historyRequests=[]; let madeNewRevision=false;
     await check.waitFor();
     assert.equal(historyRequests.length,1,'following should not make a network request');
     await page.reload();
-    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    await page.getByText('Search public scripts',{exact:true}).click();
     await follow.click();
     await check.waitFor();
     assert.equal(historyRequests.length,1,'opening saved follows after reload must not check history');
@@ -708,7 +708,7 @@ const historyRequests=[]; let madeNewRevision=false;
     await remote.getByText('Removed Picviewer CE+ from this browser’s follows.',{exact:true}).waitFor();
     assert.equal(await check.count(),0);
     await page.reload();
-    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    await page.getByText('Search public scripts',{exact:true}).click();
     await follow.click();
     await remote.getByText(/^No follows yet/).waitFor();
     assert.deepEqual(attempts,[],'follow, reload, remember and unfollow must not add external requests');
@@ -717,6 +717,38 @@ const historyRequests=[]; let madeNewRevision=false;
     assert.equal(await history.isVisible(),false);
     console.log('Workshop Greasy Fork history: distinct published revisions sharing the same version label, only one explicit metadata request, no script files fetched.');
 
+
+    const catRequests=[];
+    await context.route('https://scriptcat.org/api/v2/scripts?*',async route=>{
+      const req=route.request(),url=new URL(req.url());
+      assert.equal(req.method(),'GET');assert.equal(req.headers().cookie,undefined);
+      assert.equal(req.headers().referer,undefined);
+      assert.equal(url.searchParams.get('keyword'),'YouTube');
+      assert.equal(url.searchParams.get('size'),'12');
+      catRequests.push(req.url());
+      if(process.env.MFGX_SCRIPTCAT_LIVE==='1')return route.continue();
+      return route.fulfill({json:{code:0,data:{list:[
+        {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
+          script:{version:'1.1'},url:'https://never-load.invalid/script'}
+      ]}}});
+    });
+    const savedGreasy=catalogRequests.length;
+    const sourceChoice=remote.getByLabel('Catalog source');
+    await sourceChoice.selectOption('scriptcat');
+    await remote.getByLabel('ScriptCat search words').fill('YouTube');
+    assert.equal(catRequests.length,0);
+    await remote.getByRole('button',{name:'Search ScriptCat',exact:true}).click();
+    const cat=remote.getByRole('link',{name:'Review listing on ScriptCat'});
+    await cat.first().waitFor();
+    assert.match(await cat.first().getAttribute('href'),/^https:\/\/scriptcat\.org\/en\/script-show-page\/[1-9]\d*$/);
+    assert.equal(await cat.first().getAttribute('rel'),'noopener noreferrer');
+    assert.equal(await remote.getByRole('button',{name:'Check revision history',exact:true}).count(),0);
+    assert.equal(catRequests.length,1);
+    assert.equal(catalogRequests.length,savedGreasy,'the other provider must not receive the same query');
+    await sourceChoice.selectOption('greasyfork');
+    assert.equal(await cat.count(),0);
+    assert.deepEqual(attempts,[],'catalog must not contact other resources or script files');
+    console.log('Workshop ScriptCat discovery: one explicit provider-scoped search, attributed listing pages, no fan-out or script code.');
   } finally {
     await context?.close();
     await fs.rm(owner,{recursive:true,force:true});

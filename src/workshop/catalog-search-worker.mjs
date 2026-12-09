@@ -1,8 +1,10 @@
-import {searchCatalog,checkRevisionHistory} from './greasy-fork-catalog.mjs';
+import {searchCatalog,checkRevisionHistory,searchScriptCat} from './greasy-fork-catalog.mjs';
 self.addEventListener('message',async ({data})=>{
   try {
     if(data?.type==='history'){
       self.postMessage({ok:true,history:await checkRevisionHistory(data.id,data.slug)});
+    } else if(data?.type==='scriptcat'){
+      self.postMessage({ok:true,rows:await searchScriptCat(data.query)});
     } else {
       self.postMessage({ok:true,rows:await searchCatalog(data)});
     }

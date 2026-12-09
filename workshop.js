@@ -986,11 +986,18 @@ chapterDownload.addEventListener('click',()=>{
 });
 
 const remoteForm=document.getElementById('catalog-remote-form');
+const remoteProvider=document.getElementById('catalog-remote-provider');
+const providerName=()=>remoteProvider.value==='scriptcat'?'ScriptCat':'Greasy Fork';
 const remoteQuery=document.getElementById('catalog-remote-query');
 const remoteCancel=document.getElementById('catalog-remote-cancel');
 const remoteStatus=document.getElementById('catalog-remote-status');
 const remoteRows=document.getElementById('catalog-remote-rows');
 let catalogWorker=null;
+remoteProvider.addEventListener('change',()=>{
+  stopRemoteCatalog();resetHistory();remoteRows.replaceChildren();remoteStatus.textContent='';
+  document.getElementById('catalog-remote-query-label').textContent=providerName()+' search words';
+  document.getElementById('catalog-remote-submit').textContent='Search '+providerName();
+});
 function stopRemoteCatalog(){
   catalogWorker?.terminate();catalogWorker=null;remoteCancel.hidden=true;
 }
@@ -1006,27 +1013,27 @@ document.getElementById('catalog-remote').addEventListener('toggle',event=>{
 window.addEventListener('pagehide',stopRemoteCatalog);
 remoteForm.addEventListener('submit',event=>{
   event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
-  const query=remoteQuery.value.trim();
+  const query=remoteQuery.value.trim(),isScriptCat=remoteProvider.value==='scriptcat',provider=providerName();
   if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
   let worker;
   try {
     worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});
   } catch {remoteStatus.textContent='The catalog search could not start. Try again.';return;}
   catalogWorker=worker;remoteCancel.hidden=false;
-  remoteStatus.textContent='Searching Greasy Fork…';
+  remoteStatus.textContent='Searching '+provider+'…';
   function finish(reply){
     if(catalogWorker!==worker)return;
     const wasCancel=document.activeElement===remoteCancel;
     stopRemoteCatalog();
     if(wasCancel)remoteQuery.focus();
     if(reply?.ok!==true || !Array.isArray(reply.rows)){
-      remoteStatus.textContent=reply?.message || 'Could not read the Greasy Fork catalog.';
+      remoteStatus.textContent=reply?.message || 'Could not read the '+provider+' catalog.';
       return;
     }
     for(const row of reply.rows){
       const item=element('li',''), name=element('strong',row.name);
-      const byline=element('p','Greasy Fork'+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
-      const review=element('a','Review listing on Greasy Fork');
+      const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
+      const review=element('a','Review listing on '+provider);
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
       item.append(name,byline,element('p',row.description),review);
       if(row.slug){
@@ -1043,7 +1050,7 @@ remoteForm.addEventListener('submit',event=>{
   worker.addEventListener('message',event=>finish(event.data),{once:true});
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage(query);} catch {finish(null);}
+  try {worker.postMessage(isScriptCat?{type:'scriptcat',query}:query);} catch {finish(null);}
 });
 
 const nextFind=document.getElementById('chapter-next-find');
