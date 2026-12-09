@@ -115,10 +115,12 @@ class PackagedEvidenceTests(unittest.TestCase):
                            path=proof.WORKFLOW, event='push',
                            repository={'full_name': proof.REPO, 'id': 42},
                            status='completed', conclusion='success')
-        self.jobs = [dict(name='zip-export', head_sha=self.commit, run_id=self.run,
-                          run_attempt=self.attempt, status='completed', conclusion='success',
-                          steps=[dict(name=name, status='completed', conclusion='success')
-                                 for name in proof.REQUIRED_STEPS])]
+        self.jobs = [
+            dict(name=job, head_sha=self.commit, run_id=self.run,
+                 run_attempt=self.attempt, status='completed', conclusion='success',
+                 steps=[dict(name=name, status='completed', conclusion='success') for name in required])
+            for job, required in proof.REQUIRED_JOBS.items()
+        ]
         self.tmp = TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.out = Path(self.tmp.name)
@@ -159,6 +161,16 @@ class PackagedEvidenceTests(unittest.TestCase):
         self.jobs[0]['steps'][0]['conclusion'] = 'skipped'
         with self.assertRaisesRegex(ValueError, 'Required packaged browser'):
             self.verify()
+
+    def test_all_release_lanes_are_required_and_cannot_be_duplicated(self):
+        for name in proof.REQUIRED_JOBS:
+            jobs = [job for job in self.jobs if job['name'] != name]
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, name):
+                    proof.hosted_identity(self.commit, self.run, self.attempt, self.hosted, jobs)
+        with self.assertRaisesRegex(ValueError, 'packaged-workshop'):
+            job = next(job for job in self.jobs if job['name'] == 'packaged-workshop')
+            proof.hosted_identity(self.commit, self.run, self.attempt, self.hosted, self.jobs+[job])
 
     def test_local_reseal_cannot_override_hosted_archive_bytes(self):
         (self.out / self.archives[0]).write_bytes(b'altered')

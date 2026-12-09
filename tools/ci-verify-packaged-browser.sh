@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Browser lanes use a verified exact build from the same workflow attempt.
+set -euo pipefail
+lane="$1"
+work_root=$(mktemp -d)
+trap 'rm -rf -- "$work_root"' EXIT
+runtime="$work_root/runtime"
+mkdir "$runtime"
+unzip -q artifacts/release/*-Chromium.zip -d "$runtime"
+
+case "$lane" in
+  streams)
+node tools/zip-worker-browser.mjs
+node tools/gif-recovery-browser.cjs
+node tools/creator-selection-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/gif-tail-browser.cjs
+MFGX_FPS_TEXTURED=1 MFGX_FPS_TARGETS=50 MFGX_EXTENSION_DIR="$runtime" node tools/gif-fps-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
+MFGX_GIF_QUALITY=clean MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
+MFGX_GIF_QUALITY=fast MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
+    ;;
+  workshop)
+MFGX_TEMP_ROOT="$work_root" node tools/workshop-native-userscripts-browser.mjs
+vm_fixture="$work_root/manager-fixture"
+mkdir "$vm_fixture"
+python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" "$vm_fixture/tampermonkey-export.json" <<'PY'
+import base64, json, sys, zipfile
+scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
+manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
+with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
+    for index, (name, namespace) in enumerate(scripts.items()):
+        manifest["scripts"][name] = {"position": index, "config": {"enabled": index}}
+        archive.writestr(name + ".user.js",
+                         f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
+    archive.writestr("violentmonkey", json.dumps(manifest))
+with zipfile.ZipFile(sys.argv[2], "w", zipfile.ZIP_DEFLATED) as archive:
+    archive.writestr("scriptcat-config.json", "{}")
+    for name, namespace in scripts.items():
+        archive.writestr(name + ".user.js",
+                         f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
+        archive.writestr(name + ".options.json", "{}")
+        archive.writestr(name + ".storage.json", '{"ignore":"synthetic"}')
+with zipfile.ZipFile(sys.argv[3], "w", zipfile.ZIP_DEFLATED) as archive:
+    for i, (name, namespace) in enumerate(scripts.items()):
+        script = name + ".user.js"
+        url = "https://example.invalid/" + script.replace(" ", "%20") if i else None
+        filename = script.replace(" ", "%20") if url else script
+        archive.mkdir(name)
+        archive.writestr(f"{name}/{filename}",
+                         f"// ==UserScript==\r\n// @name {name}\r\n// @namespace {namespace}\r\n// ==/UserScript==\r\n")
+        archive.writestr(f"{name}/.gm.json", json.dumps({"downloadUrl": url, "enabled": bool(i)}))
+        archive.writestr(f"{name}/.stored.json", '{"ignore":"synthetic"}')
+twin = []
+for i, (_, namespace) in enumerate(scripts.items()):
+    source = f"// ==UserScript==\r\n// @name Fixture Twin\r\n// @namespace {namespace}\r\n// ==/UserScript==\r\n// caf\u00e9\r\n".encode("utf-8")
+    if not i:
+        source = b"\xef\xbb\xbf"+source
+    twin.append({"name": "Fixture Twin", "uuid": f"synthetic-{i}", "enabled": bool(i),
+                 "source": base64.b64encode(source).decode("ascii"),
+                 "requires": [{"source": "private fixture is not an original"}]})
+with open(sys.argv[4], "x", encoding="utf-8") as export:
+    json.dump({"version": "1", "scripts": twin, "settings": {"ignored": "fixture"}}, export)
+PY
+python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
+python3 -B tools/workshop_vm_backup.py "$vm_fixture/scriptcat.zip" --manager scriptcat --inactive-backup "$vm_fixture/scriptcat.json"
+python3 -B tools/workshop_vm_backup.py "$vm_fixture/greasemonkey.zip" --manager greasemonkey --inactive-backup "$vm_fixture/greasemonkey.json"
+python3 -B tools/workshop_vm_backup.py "$vm_fixture/tampermonkey-export.json" --manager tampermonkey-json --inactive-backup "$vm_fixture/tampermonkey.json"
+MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_VM_DIRECT_BACKUP="$vm_fixture/manager.zip" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_SC_DIRECT_BACKUP="$vm_fixture/scriptcat.zip" MFGX_GM_DIRECT_BACKUP="$vm_fixture/greasemonkey.zip" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_TM_CONVERTED_BACKUP="$vm_fixture/tampermonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/workshop-playback-sample-browser.cjs
+MFGX_FULL_MANAGER=1 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-complete-backup-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/workshop-permissions-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
+MFGX_TEMP_ROOT="$RUNNER_TEMP" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-closed-panel-bench.cjs
+MFGX_WORKSHOP_BENCHMARK=source-diff MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
+    ;;
+  providers)
+MFGX_EXTENSION_DIR="$runtime" node tools/adaptive-download-browser.cjs
+MFGX_TEST_LARGE=1 MFGX_TEST_SPLIT=1 MFGX_EXTENSION_DIR="$runtime" node tools/clear-hls-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/media-response-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/shadow-refresh-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/css-source-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/viewer-instant-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/picviewer-coexistence-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
+MFGX_COMMONS_MIDI=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
+MFGX_WIKIPEDIA_FILE=1 MFGX_EXTENSION_DIR="$runtime" node tools/commons-original-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/nasa-original-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/met-original-browser.cjs
+MFGX_NASA_VIDEO=1 MFGX_EXTENSION_DIR="$runtime" node tools/nasa-original-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/image-header-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/video-dimension-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/x-attribution-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/x-mutation-batch-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/responsive-quality-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/download-receipt-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/tiktok-permission-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/document-selection-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/gallery-continuity-browser.cjs
+MFGX_EXTENSION_DIR="$runtime" node tools/gallery-thumbnail-queue-browser.cjs
+MFGX_FINISH_THUMBS=1 MFGX_EXTENSION_DIR="$runtime" node tools/gallery-thumbnail-queue-browser.cjs
+MFGX_ROUTE_RACE=1 MFGX_RESOURCE_BURST=1 MFGX_EXTENSION_DIR="$runtime" node tools/browser-scale.cjs
+MFGX_PANEL_FIXTURE=1 MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
+    ;;
+  *) echo 'Unknown browser acceptance lane' >&2; exit 2 ;;
+esac
