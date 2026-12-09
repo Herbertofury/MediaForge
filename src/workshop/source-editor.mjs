@@ -1,6 +1,20 @@
 export const DRAFT_LIMIT=256*1024;
 const endOfLine={lf:'\n',crlf:'\r\n',cr:'\r'};
 
+// Acorn reports one-based JavaScript line and UTF-16 column positions.
+export function draftDiagnosticOffset(text,line,column){
+  if(!Number.isInteger(line)||line<1||!Number.isInteger(column)||column<1)return null;
+  const endings=/\r\n|[\r\n\u2028\u2029]/gu;
+  let start=0;
+  for(let n=1;n<line;n++){
+    if(!endings.exec(text))return null;
+    start=endings.lastIndex;
+  }
+  const next=endings.exec(text);
+  const offset=start+column-1;
+  return offset<=(next?.index??text.length)?offset:null;
+}
+
 export function openSourceDraft(bytes){
   if(!(bytes instanceof ArrayBuffer)||bytes.byteLength<1||bytes.byteLength>DRAFT_LIMIT)throw Error('Choose a UTF-8 file between 1 byte and 256 KiB.');
   let text;

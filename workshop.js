@@ -1,4 +1,4 @@
-import {openSourceDraft,exportSourceDraft,DRAFT_LIMIT} from './src/workshop/source-editor.mjs';
+import {openSourceDraft,exportSourceDraft,draftDiagnosticOffset,DRAFT_LIMIT} from './src/workshop/source-editor.mjs';
 import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
@@ -2379,6 +2379,7 @@ companionCheck.addEventListener('click',async()=>{
 });
 
 const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
+const draftSyntaxNavigation=document.getElementById('source-editor-syntax-navigation');
 const draftSyntaxMode=document.getElementById('source-editor-syntax-mode');
 let draftSyntaxJob;
 function stopDraftSyntax(){
@@ -2403,9 +2404,46 @@ const performanceHints={
 const callbackLabels={mutation:'Inside a mutation observer callback',event:'Inside a high-frequency event handler'};
 function clearDraftSyntax(){
   stopDraftSyntax();draftSyntaxStatus.textContent='';
+  draftSyntaxNavigation.replaceChildren();
   draftPerformance.hidden=true;draftPerformanceNote.textContent='';draftPerformanceRows.replaceChildren();
 }
-function showDraftPerformance(report){
+function draftLocationButton(text,{line,column},label){
+  const offset=draftDiagnosticOffset(text,line,column);
+  if(offset===null)return null;
+  const button=element('button',label+'line '+line+', column '+column);
+  button.className='button button-quiet';
+  button.type='button';
+  button.addEventListener('click',()=>{
+    if(!sourceDraft||editorText.value!==text)return;
+    editorText.focus({preventScroll:true});
+    const point=text.codePointAt(offset);
+    editorText.setSelectionRange(offset,offset+(point===undefined?0:point>0xffff?2:1));
+    const prefix=text.slice(0,offset);
+    const style=getComputedStyle(editorText);
+    const lineHeight=parseFloat(style.lineHeight);
+    if(Number.isFinite(lineHeight)){
+      const rows=prefix.split('\n');
+      editorText.scrollTop=(rows.length-1)*lineHeight-editorText.clientHeight/2;
+      if(editorText.scrollWidth>editorText.clientWidth){
+        const measure=document.createElement('canvas').getContext('2d');
+        if(measure){
+          measure.font=style.fontSize+' '+style.fontFamily;
+          const tabWidth=(parseFloat(style.tabSize)||8)*measure.measureText(' ').width;
+          const parts=rows.at(-1).split('\t');
+          let width=0;
+          for(let i=0;i<parts.length;i++){
+            width+=measure.measureText(parts[i]).width;
+            if(i<parts.length-1&&tabWidth>0)width=(Math.floor(width/tabWidth)+1)*tabWidth;
+          }
+          editorText.scrollLeft=width-editorText.clientWidth/2;
+        }
+      }
+    }
+    editorText.scrollIntoView({block:'center',inline:'nearest'});
+  });
+  return button;
+}
+function showDraftPerformance(report,text){
   if(!report || (!report.findings.length && !report.truncated))return;
   draftPerformance.hidden=false;
   draftPerformanceNote.textContent='Source patterns only. No performance measurement or script execution.'+
@@ -2417,7 +2455,10 @@ function showDraftPerformance(report){
     const label=callbackLabels[hint.trigger];
     const nested=label&&original.startsWith('This loop or interval')?
       original.replace('This loop or interval','This callback'):original;
-    draftPerformanceRows.append(element('li','Line '+hint.line+', column '+hint.column+': '+(label?label+'. ':'')+nested));
+    const row=element('li','Line '+hint.line+', column '+hint.column+': '+(label?label+'. ':'')+nested);
+    const button=draftLocationButton(text,hint,'Go to ');
+    if(button)row.append(button);
+    draftPerformanceRows.append(row);
   }
 }
 editorText.addEventListener('input',clearDraftSyntax);
@@ -2439,12 +2480,17 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
   function finish(answer){
     if(draftSyntaxJob!==job)return;
     draftSyntaxJob=null;
+    if(editorText.value!==text||draftSyntaxMode.value!==mode){complete('canceled');return;}
     complete(answer?.state==='valid'?'complete':'refused',answer?.workerMs);
     if(answer?.state==='valid'){
       draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
-      showDraftPerformance(answer.performance);
+      showDraftPerformance(answer.performance,text);
     }
-    else if(answer?.state==='syntax')draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
+    else if(answer?.state==='syntax'){
+      draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
+      const button=draftLocationButton(text,answer,'Go to syntax error at ');
+      if(button)draftSyntaxNavigation.append(button);
+    }
     else draftSyntaxStatus.textContent=answer?.message||'Could not check syntax. No verdict was made.';
   }
   void job.worker.result.then(({state,data})=>finish(state==='deadline'

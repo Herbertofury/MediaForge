@@ -124,6 +124,9 @@ h3 { font-size: 1.26rem; }
 .inspect-actions { margin-top: 14px; display: flex; flex-wrap: wrap; gap: 8px; }
 .inspection-state:empty { display: none; }
 .inspection-state { color: #f3b7a2; font-size: .87rem; line-height: 1.45; margin: 15px 0 0; }
+#source-editor-text { display: block; width: 100%; min-width: 0; line-height: 1.45; }
+#source-performance-warnings button { display: block; margin-block: 4px 8px; }
+#source-editor-syntax-navigation button { margin-block: 4px; }
 .inspection-result { margin-top: 13px; padding: 15px; border: 1px solid #664337; border-radius: 11px; background: #160d0a; overflow-wrap: anywhere; }
 dl { margin: 10px 0; display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr); gap: 7px 10px; font: .8rem/1.4 var(--mono); }
 dt { color: #f1b4a0; }
