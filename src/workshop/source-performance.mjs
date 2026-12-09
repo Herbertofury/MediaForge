@@ -11,6 +11,13 @@ function member(node,property){
   return node?.type==='MemberExpression' &&
     (node.computed ? node.property.type==='Literal'&&node.property.value===property : ident(node.property,property));
 }
+const layoutProperties = new Set(['offsetWidth','offsetHeight','clientWidth','clientHeight','scrollWidth','scrollHeight']);
+function documentElementRoot(node){
+  return (member(node,'documentElement')||member(node,'body'))&&ident(node.object,'document');
+}
+function globalCall(node,name){
+  return ident(node,name)||(member(node,name)&&(ident(node.object,'window')||ident(node.object,'globalThis')));
+}
 function documentRoot(node) {
   return ident(node,'document') ||
     (member(node,'documentElement') || member(node,'body')) && ident(node.object,'document');
@@ -30,18 +37,27 @@ function repeatingField(node,key) {
     default: return false;
   }
 }
-function queue(stack,child,repeated,explicitCallback=false) {
+function queue(stack,child,repeated,explicitCallback=false,writeOnly=false) {
   if(typeof child?.type!=='string')return;
   // Declaring a nested function isn't evidence that it is repeatedly
   // called. Only inline interval callbacks start their own repeat path.
-  stack.push(explicitCallback||(repeated&&!callback(child)&&child.type!=='FunctionDeclaration')?[child]:child);
+  stack.push(explicitCallback||(repeated&&!callback(child)&&child.type!=='FunctionDeclaration')?[child,!writeOnly]:child);
 }
-function shape(node,repeated){
+function shape(node,repeated,memberRead){
+  if(repeated && memberRead && node.type==='MemberExpression' && documentElementRoot(node.object) &&
+      layoutProperties.has(node.computed ? node.property.value : node.property.name))
+    return 'repeated-layout-read';
   if((node.type==='WhileStatement'||node.type==='DoWhileStatement') &&
       node.test.type==='Literal'&&node.test.value===true ||
       node.type==='ForStatement'&&node.test===null) return 'open-loop';
   if(node.type!=='CallExpression')return null;
   const {callee,arguments:args}=node;
+  if(repeated&&((member(callee,'getBoundingClientRect')&&documentElementRoot(callee.object))||
+      (globalCall(callee,'getComputedStyle')&&documentElementRoot(args[0]))))
+    return 'repeated-layout-read';
+  if(repeated&&globalCall(callee,'fetch')&&args.length===1&&args[0].type==='Literal'&&
+      typeof args[0].value==='string'&&/^(?:https:\/\/|\/(?!\/)|\.{1,2}\/)/.test(args[0].value))
+    return 'repeated-fetch';
   if(interval(node) && args[1]?.type==='Literal'&&typeof args[1].value==='number' &&
       args[1].value>=0 && args[1].value<=16) return 'short-interval';
   if(repeated&&member(callee,'querySelectorAll')&&documentRoot(callee.object))
@@ -60,7 +76,7 @@ export function inspectPerformanceShapes(tree) {
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     visited++;
-    const code=shape(node,repeated);
+    const code=shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
       if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1});
@@ -72,7 +88,8 @@ export function inspectPerformanceShapes(tree) {
         const runsRepeatedly=repeated||repeatingField(node,key);
         for(let i=value.length-1;i>=0;i--)queue(stack,value[i],runsRepeatedly,key==='arguments'&&i===0&&callback(value[i])&&interval(node));
       } else if(typeof value?.type==='string'){
-        queue(stack,value,repeated||repeatingField(node,key));
+        const writeOnly=key==='left'&&node.type==='AssignmentExpression'&&node.operator==='=';
+        queue(stack,value,repeated||repeatingField(node,key),false,writeOnly);
       }
     }
   }
