@@ -12,13 +12,18 @@ process.env.PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK='1';
 
 const managerHash='72f1de5a2edc4bc3cd3b3ca06c2b3631cdde4f06f8ed9e8b2b565bf77258b36c';
 const fixtureCount=600;
-const orders=[[0,1,3,2],[1,2,0,3],[2,3,1,0],[3,0,2,1]];
-const scriptLane=mode=>mode==='native'||mode==='manager';
+// Five-lane balanced crossover: every lane occupies every position, and
+// pair order is reversed before reporting the warm percentiles.
+const orders=Array.from({length:5},(_,i)=>[0,1,4,2,3].map(j=>(i+j)%5));
+orders.push(...orders.map(order=>[...order].reverse()));
+const scriptLane=mode=>mode==='native'||mode==='manager'||mode==='hybrid';
+const mediaLane=mode=>mode==='media'||mode==='hybrid';
 const site='http://127.0.0.1';
 const code=[
   '// ==UserScript==','// @name MediaForge runtime equivalence fixture','// @namespace workshop-loopback',
   '// @version 1.0.0','// @match '+site+'/apply/*','// @grant none','// @run-at document-end','// ==/UserScript==',
   'const started=performance.now();',
+  'document.documentElement.dataset.applyCount=String(+(document.documentElement.dataset.applyCount||0)+1);',
   'for(const [i,row] of [...document.querySelectorAll("#cards li")].entries())row.dataset.reviewed=String(i);',
   'document.documentElement.dataset.appliedAt=String(performance.now());',
   'document.documentElement.dataset.applyCost=String(performance.now()-started);',
@@ -35,11 +40,11 @@ const summary=values=>({p50:p(values,.5),p95:p(values,.95)});
 const toggle=page=>page.getByRole('button',{name:/^Allow User Scripts/})
   .or(page.getByRole('switch',{name:/^Allow User Scripts/}));
 
-async function openContext(root,mode,extension,proxyPort){
+async function openContext(root,mode,extensions,proxyPort){
   return chromium.launchPersistentContext(path.join(root,'profile-'+mode),{
     headless:true,proxy:{server:'http://127.0.0.1:'+proxyPort,bypass:'127.0.0.1,localhost'},
     ...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
-    args:extension?['--disable-extensions-except='+extension,'--load-extension='+extension]:['--disable-extensions'],
+    args:extensions.length?['--disable-extensions-except='+extensions.join(','),'--load-extension='+extensions.join(',')]:['--disable-extensions'],
   });
 }
 async function prepare(context,mode){
@@ -73,13 +78,36 @@ async function prepare(context,mode){
     await control.keyboard.press('Control+a');
     await control.keyboard.insertText(code);
     await control.getByRole('button',{name:'Save & Close',exact:true}).click();
-    await control.getByText('MediaForge runtime equivalence fixture',{exact:true}).waitFor({state:'attached'});
+    await control.locator('a.script-name').and(control.getByText('MediaForge runtime equivalence fixture',{exact:true}))
+      .waitFor({state:'attached',timeout:6000});
   }
   await control.close();
 }
 
+async function assertMediaInjection(context,url,expected){
+  const page=await context.newPage();
+  const session=await context.newCDPSession(page);
+  const worlds=new Map();
+  session.on('Runtime.executionContextCreated',({context})=>worlds.set(context.id,context));
+  session.on('Runtime.executionContextsCleared',()=>worlds.clear());
+  session.on('Runtime.executionContextDestroyed',({executionContextId})=>worlds.delete(executionContextId));
+  try{
+    await session.send('Runtime.enable');
+    assert.equal((await page.goto(url,{waitUntil:'load'})).status(),200);
+    const actual=[...worlds.values()].filter(c=>c.name==='MediaForge GX'&&c.auxData?.type==='isolated');
+    assert.equal(actual.length,expected?1:0,'verify actual MediaForge page injection once per lane outside measurement');
+    if(expected){
+      const {result}=await session.send('Runtime.evaluate',{contextId:actual[0].id,
+        expression:'globalThis.__MEDIAFORGE_GX_CONTENT__ === true',returnByValue:true});
+      assert.equal(result.value,true);
+    }
+  }finally{await session.detach();await page.close();}
+}
+
 async function measure(context,mode,url){
   const page=await context.newPage();
+  const requests=[];
+  page.on('request',request=>{if(/^https?:/.test(request.url()))requests.push(request.url());});
   try{
     const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:8000});
     assert.equal(response.status(),200);
@@ -88,6 +116,9 @@ async function measure(context,mode,url){
     assert.deepEqual(observed,scriptLane(mode)?expected:expected.map(([,value])=>[null,value]));
     await page.getByRole('textbox',{name:'Type here'}).press('a',{timeout:6000});
     assert.equal(await page.getByRole('textbox').inputValue(),'a');
+    assert.deepEqual(requests,[url],'same page workload with no remote resources');
+    assert.equal(await page.locator('html').getAttribute('data-apply-count'),scriptLane(mode)?'1':null,
+      'the reviewed fixture must execute exactly once or remain inactive');
     const stats=await page.evaluate(()=>{
       const {appliedAt,applyCost,inputStart}=document.documentElement.dataset;
       const navigation=performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd;
@@ -132,13 +163,13 @@ async function main(){
   const mediaTreeSha256=tree.digest('hex');
   assert.equal(mediaManifest.name,'MediaForge GX');
   assert.ok(!(mediaManifest.permissions??[]).includes('userScripts'));
-  const modes=['bare','media','manager','native'],contexts=new Map(),initial={};
+  const modes=['bare','media','manager','native','hybrid'],contexts=new Map(),initial={};
   try{
-    for(const [mode,extension] of [['bare',null],['media',media],['manager',manager],['native',native]]){
-      const context=await openContext(root,mode,extension,offline.address().port);
+    for(const [mode,extensions] of [['bare',[]],['media',[media]],['manager',[manager]],['native',[native]],['hybrid',[media,manager]]]){
+      const context=await openContext(root,mode,extensions,offline.address().port);
       contexts.set(mode,context);
       if(scriptLane(mode))await prepare(context,mode);
-      if(mode==='media'){
+      if(mediaLane(mode)){
         const worker=w=>new URL(w.url()).pathname==='/src/background.js'&&new URL(w.url()).protocol==='chrome-extension:';
         let verified=false;
         const deadline=Date.now()+12000;
@@ -160,15 +191,17 @@ async function main(){
       await outside.getByRole('textbox',{name:'Type here'}).press('a');
       await outside.waitForTimeout(120);
       assert.equal(await outside.locator('html').getAttribute('data-applied-at'),null);
+      assert.equal(await outside.locator('html').getAttribute('data-apply-count'),null);
       await outside.close();
+      await assertMediaInjection(context,url,mediaLane(mode));
     }
     const samples=Object.fromEntries(modes.map(mode=>[mode,[]]));
-    for(const order of [...orders,...orders,...orders])
+    for(const order of orders)
       for(const idx of order) samples[modes[idx]].push(await measure(contexts.get(modes[idx]),modes[idx],url));
     const timings=Object.fromEntries(modes.map(mode=>[mode,Object.fromEntries(Object.keys(samples[mode][0]).map(key=>
       [key,samples[mode][0][key]===null?null:summary(samples[mode].map(row=>row[key]))]))]));
-    console.log(JSON.stringify({scope:'Loopback prototype. Bare and exact packaged MediaForge with Workshop unopened use identical no-script output. The native prototype and manager execute the same script and return identical output. Navigation uses the page DCL timestamp and input is sampled after completion. Not field INP, a general browser speed score, or release acceptance.',
-      platform:process.platform,scriptSha256:digest(code),manager:'Violentmonkey 2.50.0',mediaVersion:mediaManifest.version,mediaTreeSha256,rounds:3*orders.length,rows:fixtureCount,firstNavigationAfterSetup:initial,warm:timings},null,2));
+    console.log(JSON.stringify({scope:'Loopback prototype. Bare and exact packaged MediaForge with Workshop unopened use identical no-script output. The native prototype, original manager, and side-by-side hybrid (exact MediaForge plus original manager) run the same fixture once. Hybrid here is coexistence, not production mode switching. Navigation uses the page DCL timestamp and input is sampled after completion. Not field INP, a general browser speed score, or release acceptance.',
+      platform:process.platform,scriptSha256:digest(code),manager:'Violentmonkey 2.50.0',mediaVersion:mediaManifest.version,mediaTreeSha256,rounds:orders.length,rows:fixtureCount,firstNavigationAfterSetup:initial,warm:timings},null,2));
   }finally{
     await Promise.all([...contexts.values()].map(ctx=>ctx.close()));
     for(const server of [web,offline]){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
