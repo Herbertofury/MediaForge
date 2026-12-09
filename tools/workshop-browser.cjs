@@ -229,7 +229,7 @@ async function main() {
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
     console.log('Workshop backup recovery: unresponsive worker terminated once, no partial restore, focus restored, same file retried.');
     for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
-      ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP]]) {
+      ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP],['Greasemonkey',process.env.MFGX_GM_CONVERTED_BACKUP]]) {
       if(!backupPath) continue;
       const imported=JSON.parse(await fs.readFile(backupPath,'utf8'));
       assert.equal(imported.files.length,2);

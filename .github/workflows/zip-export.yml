@@ -96,7 +96,7 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
           vm_fixture=$(mktemp -d)
-          python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" <<'PY'
+          python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" <<'PY'
           import json, sys, zipfile
           scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
           manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
@@ -113,10 +113,21 @@ jobs:
                                    f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
                   archive.writestr(name + ".options.json", "{}")
                   archive.writestr(name + ".storage.json", '{"ignore":"synthetic"}')
+          with zipfile.ZipFile(sys.argv[3], "w", zipfile.ZIP_DEFLATED) as archive:
+              for i, (name, namespace) in enumerate(scripts.items()):
+                  script = name + ".user.js"
+                  url = "https://example.invalid/" + script.replace(" ", "%20") if i else None
+                  filename = script.replace(" ", "%20") if url else script
+                  archive.mkdir(name)
+                  archive.writestr(f"{name}/{filename}",
+                                   f"// ==UserScript==\r\n// @name {name}\r\n// @namespace {namespace}\r\n// ==/UserScript==\r\n")
+                  archive.writestr(f"{name}/.gm.json", json.dumps({"downloadUrl": url, "enabled": bool(i)}))
+                  archive.writestr(f"{name}/.stored.json", '{"ignore":"synthetic"}')
           PY
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
           python3 -B tools/workshop_vm_backup.py "$vm_fixture/scriptcat.zip" --manager scriptcat --inactive-backup "$vm_fixture/scriptcat.json"
-          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
+          python3 -B tools/workshop_vm_backup.py "$vm_fixture/greasemonkey.zip" --manager greasemonkey --inactive-backup "$vm_fixture/greasemonkey.json"
+          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_WORKSHOP_BENCHMARK=source-diff MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs

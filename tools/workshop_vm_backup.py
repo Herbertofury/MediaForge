@@ -6,6 +6,7 @@ from hashlib import sha256
 import io
 import json
 from pathlib import Path
+from urllib.parse import urlsplit
 import re
 import stat
 import subprocess
@@ -67,7 +68,7 @@ def read_entry(archive, item):
 
 
 @contextmanager
-def reviewed_archive(path):
+def reviewed_archive(path, *, grouped=False):
     with path.open("rb") as source:
         raw = source.read(ARCHIVE_LIMIT + 1)
     if not raw or len(raw) > ARCHIVE_LIMIT:
@@ -80,11 +81,18 @@ def reviewed_archive(path):
         total = 0
         for item in infos:
             n = item.orig_filename
-            norm = unicodedata.normalize("NFKC", n).casefold()
+            parts = n.removesuffix("/").split("/") if grouped else [n]
+            folded = [unicodedata.normalize("NFKC", part).casefold() for part in parts]
+            is_dir = item.is_dir()
+            allowed_kinds = (0, stat.S_IFDIR) if is_dir else (0, stat.S_IFREG)
             if (not n or n != item.filename or len(n) > 240 or
-                    any(ord(c) < 32 or c in '/\\:' for c in norm) or norm in (".", "..") or
-                    item.is_dir() or stat.S_IFMT(item.external_attr >> 16) not in (0, stat.S_IFREG)):
-                raise ValueError("Unsupported archive item (only regular root files are reviewed)")
+                    (grouped and (len(parts) != (1 if is_dir else 2) or (is_dir and item.file_size))) or
+                    (not grouped and is_dir) or stat.S_IFMT(item.external_attr >> 16) not in allowed_kinds or
+                    any(part in ("", ".", "..") or any(ord(c) < 32 or c in '/\\:' for c in part)
+                        for part in folded)):
+                raise ValueError("Unsupported grouped archive item" if grouped else
+                                 "Unsupported archive item (only regular root files are reviewed)")
+            norm = "/".join(folded)
             if norm in normalized or item.flag_bits & 1:
                 raise ValueError("Duplicate or encrypted archive item")
             if item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
@@ -193,8 +201,72 @@ def scriptcat_originals(path):
         return originals
 
 
+def greasemonkey_originals(path):
+    """Select only the primary file identified by a Greasemonkey 4 export."""
+    with reviewed_archive(path, grouped=True) as (_, archive, index):
+        groups = {}
+        for name, item in index.items():
+            folder, _, filename = name.partition("/")
+            members = groups.setdefault(folder, {})
+            if filename:
+                members[filename] = item
+        if not 1 <= len(groups) <= WORKSHOP_MAX_COPIES:
+            raise ValueError("Choose a Greasemonkey backup with between 1 and 12 scripts")
+        originals = []
+        fallback_names = []
+        folder_ids = set()
+        for folder, members in groups.items():
+            normalized_folder = unicodedata.normalize("NFKC", folder).casefold()
+            if normalized_folder in folder_ids:
+                raise ValueError("Duplicate Greasemonkey folder identity")
+            folder_ids.add(normalized_folder)
+            marker = members.get(".gm.json")
+            if marker is None:
+                raise ValueError("A Greasemonkey script folder is missing .gm.json")
+            details = json.loads(read_entry(archive, marker).decode("utf-8-sig"),
+                                 object_pairs_hook=unique_pairs, parse_constant=bad_constant)
+            if not isinstance(details, dict) or type(details.get("enabled")) is not bool:
+                raise ValueError("Invalid Greasemonkey script details")
+            url = details.get("downloadUrl")
+            if url is None:
+                # A locally created script has no source URL. Do not guess if
+                # a dependency, resource or icon also looks like a userscript.
+                choices = [name for name in members if name.endswith(".user.js")]
+                if len(choices) != 1:
+                    raise ValueError("A local Greasemonkey primary script is ambiguous")
+                name = choices[0]
+                fallback_names.append((len(originals), name))
+            elif isinstance(url, str) and url and not any(ord(c) < 32 for c in url):
+                name = urlsplit(url).path.rsplit("/", 1)[-1]
+                if not name.endswith(".user.js") or name not in members:
+                    raise ValueError("A Greasemonkey primary script does not match its export URL")
+            else:
+                raise ValueError("Invalid Greasemonkey export URL")
+            file_map = members.get(".files.json")
+            mapped = {}
+            if file_map is not None:
+                mapped = json.loads(read_entry(archive, file_map).decode("utf-8-sig"),
+                                    object_pairs_hook=unique_pairs, parse_constant=bad_constant)
+                if not isinstance(mapped, dict) or not all(isinstance(v, str) for v in mapped.values()):
+                    raise ValueError("Invalid Greasemonkey resource map")
+            primary_path = folder + "/" + name
+            if primary_path in mapped.values() or details.get("iconFilename") == primary_path:
+                raise ValueError("A Greasemonkey primary script overlaps a companion file")
+            originals.append(read_entry(archive, members[name]))
+        headers = review_headers(originals)
+        for index, filename in fallback_names:
+            if filename != headers[index][1] + ".user.js":
+                raise ValueError("A local Greasemonkey filename does not match its script")
+        identities = [(namespace, name) for namespace, name, _ in headers]
+        if len(set(identities)) != len(identities):
+            raise ValueError("Duplicate script identity")
+        return originals
+
+
 def inactive_backup(path, manager="violentmonkey"):
-    if manager == "scriptcat":
+    if manager == "greasemonkey":
+        code = greasemonkey_originals(path)
+    elif manager == "scriptcat":
         code = scriptcat_originals(path)
     elif manager == "violentmonkey":
         report, originals = inspect_backup(path)
@@ -210,12 +282,12 @@ def inactive_backup(path, manager="violentmonkey"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
-    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat"), default="violentmonkey")
+    parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey"), default="violentmonkey")
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
     args = parser.parse_args()
-    if args.manager == "scriptcat" and not args.inactive_backup:
-        parser.error("ScriptCat support is limited to --inactive-backup")
+    if args.manager != "violentmonkey" and not args.inactive_backup:
+        parser.error("This manager is supported only with --inactive-backup")
     try:
         if args.inactive_backup:
             backup = inactive_backup(args.backup, args.manager)
