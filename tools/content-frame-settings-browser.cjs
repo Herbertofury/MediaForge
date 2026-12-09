@@ -50,19 +50,44 @@ const {chromium}=require('playwright');
       await chrome.storage.local.set({hoverTools:false});
     },origin);
     const page=await context.newPage();
+    const storageStartup=process.env.MFGX_CHECK_STORAGE_STARTUP;
+    let cdp,settingsReadBreakpoint,settingsReads=0,resumeError;
+    if(storageStartup!==undefined){
+      assert.ok(['0','13'].includes(storageStartup),'Expect 0 lazy or 13 eager exact-package reads.');
+      const source=(await fs.readFile(path.join(extension,'src/content.js'),'utf8')).split(/\r?\n/);
+      const line=source.findIndex(row=>row.includes('chrome.storage?.local?.get(contentDefaults)'));
+      assert.ok(line>=0,'Measure the exact frame settings read in the unmodified package.');
+      cdp=await context.newCDPSession(page);
+      await cdp.send('Debugger.enable');
+      ({breakpointId:settingsReadBreakpoint}=await cdp.send('Debugger.setBreakpointByUrl',{
+        lineNumber:line,url:'chrome-extension://'+new URL(worker.url()).hostname+'/src/content.js',
+      }));
+      cdp.on('Debugger.paused',event=>{
+        if(event.hitBreakpoints?.includes(settingsReadBreakpoint))settingsReads++;
+        void cdp.send('Debugger.resume').catch(error=>{resumeError=error;});
+      });
+    }
     await page.goto(origin+'/page',{waitUntil:'load'});
     assert.equal(served,13);
+    if(cdp)assert.equal(settingsReads,Number(storageStartup),'opening a page should not read preferences in untouched frames');
     const frame=page.frameLocator('iframe[title="Frame 0"]');
     const photo=frame.locator('.frame-photo');
     const childBar=frame.locator('#mfgx-hoverbar.mfgx-visible');
     const topBar=page.locator('#mfgx-hoverbar.mfgx-visible');
     const topPhoto=page.locator('#top-photo');
+    if(cdp){
+      await page.getByRole('heading',{name:'Workspace',exact:true}).hover();
+      await page.waitForTimeout(140);
+      assert.equal(settingsReads,Number(storageStartup),'hovering non-media content should not read preferences');
+    }
     await photo.hover();
     await page.waitForTimeout(220);
     assert.equal(await childBar.count(),0,'initial stored disable affects child document');
+    if(cdp)assert.equal(settingsReads,storageStartup==='0'?1:13,'first child media hover reads exactly once');
     await topPhoto.hover();
     await page.waitForTimeout(220);
     assert.equal(await topBar.count(),0,'initial stored disable affects top document');
+    if(cdp)assert.equal(settingsReads,storageStartup==='0'?2:13,'first top media hover reads exactly once');
     await worker.evaluate(()=>chrome.storage.local.set({hoverTools:true}));
     await photo.hover();
     await childBar.waitFor({timeout:7000});
@@ -79,7 +104,14 @@ const {chromium}=require('playwright');
     if(process.env.MFGX_EXPECT_LEGACY_STARTUP==='1'){
       assert.equal(new Set(calls).size,13);
     }else assert.deepEqual(calls,[],'content documents must not request settings from the service worker at startup');
-    console.log(JSON.stringify({documents:served,contentStartupWorkerMessages:calls.length,initialOptOut:true,liveChanges:true,removedValueRestoresDefault:process.env.MFGX_EXPECT_LEGACY_STARTUP!=='1'}));
+    if(cdp){
+      assert.equal(resumeError,undefined);
+      assert.equal(settingsReads,storageStartup==='0'?2:13,'repeat hovers and preference edits need no extra read');
+      await cdp.detach();
+    }
+    console.log(JSON.stringify({documents:served,contentStartupWorkerMessages:calls.length,
+      ...(cdp?{localSettingsReadsAtPageLoad:Number(storageStartup),localSettingsReadsAfterHovers:settingsReads}:{}),
+      initialOptOut:true,liveChanges:true,removedValueRestoresDefault:process.env.MFGX_EXPECT_LEGACY_STARTUP!=='1'}));
   }finally{
     await context?.close();
     if(server){
