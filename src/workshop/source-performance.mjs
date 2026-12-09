@@ -64,22 +64,29 @@ function queue(stack,child,trigger,direct=null,writeOnly=false) {
 function markDirectSelfTimers(node,marked) {
   // Deliberately narrow: named functions with a plain direct statement.
   // No aliases, call graph, nested closures, inferred frequency or rewrite.
-  if((node.type!=='FunctionDeclaration'&&node.type!=='FunctionExpression')||
-     node.id?.type!=='Identifier'||node.body?.type!=='BlockStatement'||node.body.body.length>128)return;
-  const name=node.id.name, guarded=new Set([name,'setTimeout','window','globalThis']);
-  if(node.params.some(param=>param.type!=='Identifier'||guarded.has(param.name)))return;
-  for(const statement of node.body.body){
-    if(statement.type==='VariableDeclaration'&&statement.declarations.some(row=>row.id.type!=='Identifier'||guarded.has(row.id.name)))return;
-    if((statement.type==='FunctionDeclaration'||statement.type==='ClassDeclaration')&&guarded.has(statement.id?.name))return;
-  }
-  for(const statement of node.body.body){
+  const body=node.body?.type==='BlockStatement'?node.body.body:null;
+  if(node.id?.type!=='Identifier'||!body?.length||body.length>128)return marked;
+  const name=node.id.name;
+  let direct=null;
+  for(const statement of body){
     const call=statement.type==='ExpressionStatement'?statement.expression:
       statement.type==='ReturnStatement'?statement.argument:null;
     if(call?.type!=='CallExpression'||!globalCall(call.callee,'setTimeout')||
        !ident(call.arguments[0],name))continue;
     const delay=call.arguments[1];
-    if(delay?.type==='Literal'&&typeof delay.value==='number'&&delay.value>=0&&delay.value<=1000)marked.add(call);
+    if(delay?.type==='Literal'&&typeof delay.value==='number'&&delay.value>=0&&delay.value<=1000)
+      (direct??=[]).push(call);
   }
+  if(!direct)return marked;
+  const guarded=new Set([name,'setTimeout','window','globalThis']);
+  if(node.params.some(param=>param.type!=='Identifier'||guarded.has(param.name)))return marked;
+  for(const statement of body){
+    if(statement.type==='VariableDeclaration'&&statement.declarations.some(row=>row.id.type!=='Identifier'||guarded.has(row.id.name)))return marked;
+    if((statement.type==='FunctionDeclaration'||statement.type==='ClassDeclaration')&&guarded.has(statement.id?.name))return marked;
+  }
+  marked??=new WeakSet();
+  for(const call of direct)marked.add(call);
+  return marked;
 }
 
 function shape(node,repeated,memberRead){
@@ -112,14 +119,14 @@ function shape(node,repeated,memberRead){
   return null;
 }
 export function inspectPerformanceShapes(tree) {
-  const stack=[tree], findings=[],selfTimers=new WeakSet();
-  let visited=0, count=0;
+  const stack=[tree], findings=[];
+  let visited=0, count=0,selfTimers=null;
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     const trigger=repeated?entry[2]:null;
     visited++;
-    markDirectSelfTimers(node,selfTimers);
-    const code=selfTimers.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
+    if(node.type==='FunctionDeclaration'||node.type==='FunctionExpression')selfTimers=markDirectSelfTimers(node,selfTimers);
+    const code=selfTimers?.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
       if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1,
