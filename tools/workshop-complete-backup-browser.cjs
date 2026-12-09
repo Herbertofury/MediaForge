@@ -130,6 +130,50 @@ const {chromium}=require('playwright');
       console.log('Workshop manager full count: loaded 120 exact inactive originals each from Violentmonkey and Tampermonkey fixtures; refused a 121-copy backup.');
       console.log('Workshop CLI backup: 120 originals converted without modifying the ZIP and restored with exact digests in the packaged browser.');
     }
+    if(process.env.MFGX_VENDOR_ARCHIVE){
+      const label={scriptcat:'ScriptCat',violentmonkey:'Violentmonkey'}[process.env.MFGX_VENDOR_MANAGER];
+      assert.ok(label,'Supported official archive fixture only');
+      const archive=await fs.readFile(process.env.MFGX_VENDOR_ARCHIVE);
+      const converted=await fs.readFile(process.env.MFGX_VENDOR_CONVERTED);
+      const review=JSON.parse(converted);
+      const count=review.files.length;
+      assert.equal(review.version,2);
+      assert.ok(count>=13&&count<=120);
+      const hashes=review.files.map(f=>[f.sha256,digest(Buffer.from(f.base64,'base64'))]);
+      assert.ok(hashes.every(([recorded,actual])=>recorded===actual));
+      const expected=hashes.map(([hash])=>hash).sort();
+      const clear=()=>page.evaluate(async()=>{
+        const lib=await import('/src/workshop/local-library.mjs');
+        for(const {id} of await lib.listLocalCopies())await lib.removeLocalCopy(id);
+      });
+      await clear();
+      const countInput=page.getByLabel('Expected originals (optional)',{exact:true});
+      for(const [file,buffer,detect] of [
+        ['official.zip',archive,label+' local backup.'],
+        ['converted.json',converted,null],
+      ]){
+        await countInput.fill(String(count-1));
+        await picker.setInputFiles({name:file,mimeType:'application/octet-stream',buffer});
+        await page.getByText(count+' verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+        if(detect)await page.getByText(detect,{exact:false}).waitFor();
+        assert.equal(await restore.isEnabled(),false);
+        await countInput.fill(String(count));
+        assert.equal(await restore.isEnabled(),true);
+        assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
+        await restore.click();
+        await page.getByText(count+' restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+        const restored=await page.evaluate(async()=>{
+          const lib=await import('/src/workshop/local-library.mjs');
+          return await Promise.all((await lib.listLocalCopies()).map(async({id})=>{
+            const hash=await crypto.subtle.digest('SHA-256',await lib.readLocalCopy(id));
+            return [...new Uint8Array(hash)].map(n=>n.toString(16).padStart(2,'0')).join('');
+          }));
+        });
+        assert.deepEqual(restored.sort(),expected);
+        await clear();
+      }
+      console.log('Workshop real '+label+' archive: '+count+' inactive originals matched through direct ZIP and CLI conversion; wrong counts wrote nothing.');
+    }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');
   }finally{

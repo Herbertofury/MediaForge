@@ -134,3 +134,20 @@ those files via `MFGX_TM_ACTUAL_JSON` and `MFGX_TM_EDITOR_ORIGINALS` (a JSON
 array of separately recorded editor strings). Do not include real backups
 or upstream extension files in this repository. The File/ZIP download
 permission path and Firefox dashboard export were not verified.
+
+### Verify a manager export above the old 12-copy limit
+
+With the pinned official manager ZIP and a disposable Chromium test profile,
+pass `--count 13` to the existing live dashboard fixture:
+
+    node tools/workshop-manager-live-export.cjs scriptcat --count 13
+
+The test creates synthetic, non-matching scripts using the real editor,
+downloads the manager's ZIP, and compares the converter's result against
+the exact submitted originals. The packaged browser then verifies both the
+direct archive and the converted Workshop version 2 file. A mismatched count
+must leave the library unchanged; a restore with the right count must match
+every original SHA-256. On Windows ScriptCat 1.5.2 exported 13 originals in Chromium;
+the two restore paths passed in both Chromium and Edge 158.0.4370.61. The separate 120-copy fixture
+does not imply that all 120 were exported from the official manager UI.
+No settings, stored values, active scripts or store installation are tested.
