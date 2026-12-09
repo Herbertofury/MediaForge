@@ -102,6 +102,14 @@ one-active-script UI rule remains unchanged.
 
 ## Reviewed replacement and rollback
 
+Workshop's local compatibility panel shows the full SHA-256 of the checked
+draft. Copy it to **Expected SHA-256 (optional)** before selecting a local file
+in the companion to require an exact match to the checked bytes. A mismatch
+blocks review and registration; changing the expected fingerprint clears any
+prior review. A correct fingerprint verifies file identity only: you still
+review the exact scope, grant browser access if necessary, and choose to
+register. It is not an approval, signature, or script safety verdict.
+
 The isolated Chromium rehearsal can replace the registered script using its browser-native update operation. The user selects and reviews a local file, sees both the new and current SHA-256, then deliberately applies it. A missing grant, stale baseline, changed routes, changed timing or unreadable registration is refused. The browser keeps one registration, reads back the updated bytes, and runs the replacement only on future matching loads. Before an actual replacement, the companion stores a local previous copy bound to the active SHA-256; an unavailable local save stops the update before registration changes. **Review previous version** checks the stored and active copies independently. **Restore reviewed version** is a separate action and keeps the same site, timing and API restrictions. A corrupted or withdrawn copy cannot be restored, and reload never reactivates it. Removing the registration clears the recovery record. Replacements and restores apply only to new matching page loads. No production extension permission is changed. [Chrome userScripts API](https://developer.chrome.com/docs/extensions/reference/api/userScripts).
 
 ## Registration state is read from the browser

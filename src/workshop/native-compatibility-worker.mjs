@@ -15,6 +15,6 @@ self.addEventListener('message',async({data})=>{
     }
     self.postMessage({ok:true,grants:plan.grants,timing:plan.registration.runAt.replace('_','-'),
       matches:plan.registration.matches.length,excluded:plan.registration.excludeMatches.length,
-      fingerprint:plan.digest.slice(0,12)});
+      fingerprint:plan.digest});
   }catch(error){self.postMessage({ok:false,message:String(error?.message||'The scoped companion could not review this draft.').slice(0,180)});}
 },{once:true});

@@ -43,6 +43,7 @@ status('scope-site',origin);
 function state() {
   const locked=safetyLocked();
   ui('source').disabled=busy||paused||locked;
+  ui('expected-fingerprint').disabled=busy||paused||locked;
   ui('stop').disabled=busy;
   ui('exit-safe').hidden=!locked;
   ui('exit-safe').disabled=busy||!ready||registered!==0;
@@ -335,12 +336,22 @@ browserApi.permissions.onRemoved.addListener(event=>{
     siteGranted=false;state();if(!busy) void refresh();
   }
 });
+ui('expected-fingerprint').addEventListener('input',()=>{
+  // A changed expectation is not a new approval for an earlier file.
+  clearReview();ui('source').value='';
+  status('review-status','Fingerprint changed. Choose the local file to review again.');
+});
 ui('source').addEventListener('change',async()=>{
   const file=ui('source').files[0], prior=active;
   clearReview();
   const turn=generation;
   status('outcome','');
   if(!file){status('review-status','No file selected.');return;}
+  const expected=ui('expected-fingerprint').value.trim().toLowerCase();
+  if(expected&&!validDigest(expected)){
+    status('review-status','Enter the complete 64-character SHA-256 or leave it blank. Nothing was registered.');
+    ui('source').value='';return;
+  }
   if(!file.size||file.size>MAX_NATIVE_SCRIPT_BYTES){
     status('review-status','Choose a local userscript up to 256 KiB.');
     return;
@@ -350,7 +361,12 @@ ui('source').addEventListener('change',async()=>{
     const bytes=await file.arrayBuffer();
     const plan=await checkCandidate(bytes,turn);
     if(!plan||turn!==generation)return;
+    if(expected&&expected!==plan.digest){
+      status('review-status','The file does not match the expected SHA-256. Nothing was registered.');
+      ui('source').value='';return;
+    }
     showReview(plan,bytes,prior);
+    if(expected)status('review-status','File matches the expected SHA-256. Review the scope before registering.');
   } catch(error) {
     if(turn===generation) status('review-status',error.message);
   }
@@ -380,6 +396,7 @@ ui('activate').addEventListener('click',async()=>{
       if(approved.pausedRecord)localStorage.removeItem(pauseKey);
     });
     ui('source').value='';
+    ui('expected-fingerprint').value='';
     clearReview();
     status('outcome',approved.pausedRecord?'Script resumed. Only new page loads will run it.':
       approved.rollback?'Previous reviewed version restored. Only new page loads will run it.':

@@ -6,6 +6,9 @@
   <header><p class="eyebrow">MEDIAFORGE / SCOPED COMPANION</p><h1>Script rehearsal</h1>
   <p>This separate companion is limited to <code id="scope-site"></code>. It never fetches scripts or runs anything you only preview.</p></header>
   <section class="card" aria-labelledby="review-title"><h2 id="review-title">1. Review a local file</h2>
+     <label for="expected-fingerprint">Expected SHA-256 (optional)</label>
+     <input id="expected-fingerprint" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-describedby="expected-fingerprint-hint">
+     <p class="quiet" id="expected-fingerprint-hint">Paste a fingerprint from Workshop to require the exact same bytes. This never gives permission to run the script.</p>
      <label for="source">Choose a local userscript</label><input id="source" type="file" accept=".js,.txt,text/javascript,text/plain">
      <dl id="receipt" hidden><dt>Script</dt><dd id="name"></dd><dt>Allowed paths</dt><dd id="matches"></dd>
      <dt>Excluded paths</dt><dd id="excludes"></dd><dt>Script APIs</dt><dd id="grants"></dd><dt>SHA-256</dt><dd id="digest"></dd><dt>Replaces SHA-256</dt><dd id="prior-digest"></dd></dl>
