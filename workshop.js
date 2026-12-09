@@ -1754,9 +1754,9 @@ const historyRows=document.getElementById('catalog-history-rows');
 const historyCancel=document.getElementById('catalog-history-cancel');
 const followAction=document.getElementById('catalog-history-follow-action');
 const followStatus=document.getElementById('catalog-history-follow-status');
-let historyWorker=null,historyTrigger=null,historyChoice=0;
+let historyJob=null,historyTrigger=null,historyChoice=0;
 function stopHistory(){
-  historyWorker?.terminate();historyWorker=null;historyCancel.hidden=true;
+  historyJob?.cancel();historyJob=null;historyCancel.hidden=true;
 }
 function resetHistory(){
   ++historyChoice;
@@ -1782,11 +1782,16 @@ function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
   let worker;
   try {worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});}
   catch {historyStatus.textContent='The history check could not start. Try again.';return;}
-  historyWorker=worker;historyCancel.hidden=false;
-  function finish(reply){
-    if(historyWorker!==worker)return;
+  const job=historyJob=runOneShotWorker(worker,{type:scriptCat?'scriptcat-history':'history',id:listing.id,slug:listing.slug},10000);
+  historyCancel.hidden=false;
+  function finish({state,data:reply}){
+    if(historyJob!==job)return;
     const restoreFocus=document.activeElement===historyCancel;
     stopHistory();if(restoreFocus)trigger.focus();
+    if(state==='deadline'){
+      historyStatus.textContent=provider+' history did not finish. You can retry.';
+      return;
+    }
     if(reply?.ok!==true||!Array.isArray(reply.history?.rows)){
       historyStatus.textContent=reply?.message||'Could not read '+provider+' revision history.';return;
     }
@@ -1813,10 +1818,7 @@ function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
       historyRows.append(item);
     }
   }
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
-  worker.addEventListener('error',()=>finish(null),{once:true});
-  worker.addEventListener('messageerror',()=>finish(null),{once:true});
-  try {worker.postMessage({type:scriptCat?'scriptcat-history':'history',id:listing.id,slug:listing.slug});} catch {finish(null);}
+  void job.result.then(finish);
 }
 
 const followsPanel=document.getElementById('catalog-follows');

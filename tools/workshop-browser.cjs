@@ -1518,7 +1518,36 @@ let emittedBackupFiles=0;
     assert.equal(catalogRequests.length,savedGreasy,'the other provider must not receive the same query');
     if(process.env.MFGX_SCRIPTCAT_LIVE!=='1'){
       assert.equal(catHistoryRequests.length,0,'search never fetches ScriptCat version history');
-      await remote.getByRole('button',{name:'Check ScriptCat versions',exact:true}).first().click();
+      const historyAction=remote.getByRole('button',{name:'Check ScriptCat versions',exact:true}).first();
+      await page.evaluate(()=>{
+        const send=Worker.prototype.postMessage, stop=Worker.prototype.terminate, set=window.setTimeout;
+        const held=new WeakSet();
+        window.workshopHistoryBudget={timers:0,stopped:0,restore(){
+          Worker.prototype.postMessage=send;Worker.prototype.terminate=stop;window.setTimeout=set;
+          delete window.workshopHistoryBudget;
+        }};
+        Worker.prototype.postMessage=function(payload,...args){
+          if(payload?.type==='scriptcat-history'){held.add(this);return;}
+          return send.call(this,payload,...args);
+        };
+        Worker.prototype.terminate=function(){
+          if(held.has(this))window.workshopHistoryBudget.stopped++;
+          return stop.call(this);
+        };
+        window.setTimeout=(fn,ms,...args)=>{
+          if(ms===10000){window.workshopHistoryBudget.timers++;return set(fn,40,...args);}
+          return set(fn,ms,...args);
+        };
+      });
+      await historyAction.click();
+      await remote.getByText('ScriptCat history did not finish. You can retry.',{exact:true}).waitFor();
+      assert.deepEqual(await page.evaluate(()=>{
+        const {timers,stopped}=window.workshopHistoryBudget;
+        window.workshopHistoryBudget.restore();return {timers,stopped};
+      }),{timers:1,stopped:1});
+      assert.equal(catHistoryRequests.length,0);
+      console.log('Workshop history worker: an unresponsive worker stops once and the explicit retry remains available.');
+      await historyAction.click();
       const scHistory=remote.getByRole('region',{name:'ScriptCat fixture \u00b7 revision history'});
       const reviewVersions=scHistory.getByRole('link',{name:'Review version history on ScriptCat',exact:true});
       await reviewVersions.waitFor();
