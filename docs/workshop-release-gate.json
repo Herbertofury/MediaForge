@@ -273,8 +273,14 @@
     {
       "key": "coordination",
       "acceptance": "Maintain ownership, coverage matrix, acceptance history and conflict-free integration.",
-      "status": "candidate",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "515b35de3956e838c6deda1dc3b1e0c2426baf47",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48267729692",
+          "scope": "Hosted CI generated all 20 release rows, their single owning issue per row and related dependencies, current status, and scoped receipt history from the packager policy. Readback confirmed issue #1 and issues #98 through #105 remain in their appropriate active milestones; #219 merged on the existing release branch after exact tested-tree verification. This receipt verifies coordination and traceability only, not product readiness, scope completion, a changed hold, or public packaging."
+        }
+      ]
     },
     {
       "key": "release-acceptance",
