@@ -3,7 +3,8 @@ const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=r
 const {chromium}=require('playwright');
 
 (async()=>{
- const temp=await fs.mkdtemp(path.join(os.tmpdir(),'mfgx-download-receipt-'));
+ const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
+ const temp=await fs.mkdtemp(path.join(parent,'mfgx-download-receipt-'));
  const extension=process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname,'..');
  const exact=Buffer.from('verified media fixture bytes');
  let context,server,held=null,denied=0,missing=0,renewed=0,retryAvailable=false;
@@ -102,7 +103,7 @@ const {chromium}=require('playwright');
   retryAvailable=true;
   await retry.focus();
   await panel.keyboard.press('Enter');
-  await panel.getByText(/single-fail\\.mp4: Saved\\./).waitFor({timeout:12000});
+  await panel.getByText(/single-fail\.mp4: Saved\./).waitFor({timeout:12000});
   const retried=await panel.evaluate(async url=>(await chrome.downloads.search({url,state:'complete'})),failedUrl);
   assert.equal(retried.length,1);
   assert.notEqual(retried[0].id,failed.id);
@@ -124,7 +125,7 @@ const {chromium}=require('playwright');
   assert.equal(completed.state,'complete');
   assert.deepEqual(await fs.readFile(completed.filename),exact);
   await button('single-stale.mp4').click({timeout:12000});
-  await panel.getByText(/single-stale\\.mp4: Download started/).waitFor({timeout:12000});
+  await panel.getByText(/single-stale\.mp4: Download started/).waitFor({timeout:12000});
   const staleUrl=source+'/single-stale.mp4';
   const [stale]=await idsFor(staleUrl);
   await panel.evaluate(id=>chrome.downloads.cancel(id),stale);
