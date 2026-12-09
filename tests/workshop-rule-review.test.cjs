@@ -37,3 +37,11 @@ test('stages only a simple next anchor with its exact clean example address',asy
  assert.equal(Object.hasOwn(data.rows[0],'pageElement'),false);
  assert.equal(Object.hasOwn(data.rows[0],'url'),false);
 });
+
+test('rejects duplicate or deeply nested declarations before staging any row',async()=>{
+ const {inspectRuleCollection}=await modulePromise;
+ const safe=JSON.stringify({...row,example:'https://example.invalid/chapter/one',nextLink:'a.next'});
+ assert.deepEqual(inspectRuleCollection('['+safe+',{"nextLink":"#one","next\\u004cink":"#two"}]'),{status:'duplicate-fields'});
+ assert.deepEqual(inspectRuleCollection('['+safe+',{"nested":{"hook":1,"hook":2}}]'),{status:'duplicate-fields'});
+ assert.deepEqual(inspectRuleCollection('['.repeat(65)+'null'+']'.repeat(65)),{status:'too-deep'});
+});
