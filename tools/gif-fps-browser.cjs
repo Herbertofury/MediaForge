@@ -36,8 +36,8 @@ const {timing}=require('./gif-file-timing.cjs');
   if(variable){
    const setpts=starts.slice(0,-1).reduceRight((tail,ms,i)=>`if(eq(N,${i}),${ms},${tail})`,String(starts.at(-1)));
    const input="nullsrc=s=64x48:r=1000:d=0.013,geq=lum='if(bitand(min(N,11),pow(2,floor(X/8))),210,40)':cb=128:cr=128";
-   execFileSync(ffmpeg,['-v','error','-f','lavfi','-i',input,'-vf',`setpts='${setpts}'`,'-c:v','libx264','-crf','10',
-    '-pix_fmt','yuv420p','-bf','0','-enc_time_base','1/1000','-fps_mode','passthrough','-video_track_timescale','1000','-movflags','+faststart',source],{timeout:12000});
+   execFileSync(ffmpeg,['-v','error','-f','lavfi','-i',input,'-vf',`setpts='${setpts}'`,'-c:v','libaom-av1','-crf','12','-cpu-used','6','-lag-in-frames','0',
+    '-pix_fmt','yuv420p','-enc_time_base','1/1000','-fps_mode','passthrough','-video_track_timescale','1000','-movflags','+faststart',source],{timeout:12000});
    const sourceTiming=JSON.parse(execFileSync(process.env.FFPROBE||'ffprobe',['-v','error','-show_entries',
     'frame=best_effort_timestamp_time,duration_time,pkt_duration_time:format=duration','-of','json',source],{timeout:10000}));
    assert.equal(Number(sourceTiming.format.duration),1);
@@ -101,7 +101,7 @@ const {timing}=require('./gif-file-timing.cjs');
    const result=await page.evaluate(()=>window.mediaForgeProof);
    if(process.env.MFGX_EXPECT_DITHER==='rust')assert.ok(result.rustFrames>0,'GIF export did not actually map frames with Rust');
    if(process.env.MFGX_EXPECT_DITHER==='js')assert.equal(result.rustFrames,0,'expected JS fallback');
-   assert.equal(result.downloads,1);assert.equal(result.complete.ok,true,JSON.stringify(result.complete));
+   assert.equal(result.complete.ok,true,JSON.stringify(result.complete));assert.equal(result.downloads,1);
    const bytes=Buffer.from(result.base64,'base64'), report=timing(bytes);
    assert.equal(report.frames,variable?expectedHolds.length:fps,JSON.stringify(report));
    assert.equal(report.durationMs,1000);
