@@ -1124,7 +1124,7 @@ let emittedBackupFiles=0;
       };
     });
     await syntax.click();
-    await editor.getByText('Checking JavaScript syntax locally.',{exact:true}).waitFor();
+    await editor.locator('#source-editor-syntax-status').getByText(/^Checking JavaScript syntax locally/).waitFor({timeout:3000});
     await editorText.fill(edited+'\n// Edited while the worker was pending');
     await syntaxTimings.first().getByText(/^Canceled/).waitFor();
     assert.equal(await syntaxTimings.first().getByText(/parser worker/).count(),0);
