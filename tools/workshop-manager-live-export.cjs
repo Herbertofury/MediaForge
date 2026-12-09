@@ -69,8 +69,10 @@ async function exportScriptCat(page) {
   return file;
 }
 async function main() {
-  const [name='violentmonkey']=process.argv.slice(2);
+  const [name='violentmonkey', scenario,...extra]=process.argv.slice(2);
   assert.ok(Object.hasOwn(managers,name),'Choose violentmonkey or scriptcat');
+  const sameTitle=scenario==='--same-title'&&name==='scriptcat';
+  assert.ok(!extra.length&&(scenario===undefined||sameTitle),'--same-title is only supported for ScriptCat');
   const manager=managers[name];
   const {MFGX_MANAGER_ZIP, MFGX_TEMP_ROOT, MFGX_EXTENSION_DIR, CHROMIUM} = process.env;
   assert.ok(MFGX_MANAGER_ZIP && MFGX_TEMP_ROOT && MFGX_EXTENSION_DIR,
@@ -103,12 +105,18 @@ async function main() {
     await page.goto(dashboard);
     await manager.prepare(page);
     for(const [index,note] of ['one \u2603','two \u00e9'].entries()){
-      const title='MediaForge Export Fixture '+(index+1);
-      const source=['// ==UserScript==','// @name '+title,'// @namespace workshop-test',
+      const title=sameTitle?'MediaForge Same Title':'MediaForge Export Fixture '+(index+1);
+      const namespace=sameTitle?'workshop-test-'+(index+1):'workshop-test';
+      const source=['// ==UserScript==','// @name '+title,'// @namespace '+namespace,
         '// @version 1.0.0','// @match https://example.invalid/never/*','// @grant none',
         '// ==/UserScript==','// '+note,''].join('\n');
       expected.push(hash(source));
       await manager.add(page,title,source);
+      if(sameTitle&&index===1){
+        const matches=page.getByText(title,{exact:true});
+        await matches.nth(1).waitFor({timeout:8000});
+        assert.equal(await matches.count(),2);
+      }
       if(name==='violentmonkey'){
         await page.close();
         page=await context.newPage();
@@ -122,8 +130,19 @@ async function main() {
     await context.close();
   }
   const converted=path.join(out,'converted.json');
-  execFileSync(python,['-B',path.join(__dirname,'workshop_vm_backup.py'),exported,'--manager',name,
-    '--inactive-backup',converted],{cwd:root,stdio:'inherit'});
+  const converter=['-B',path.join(__dirname,'workshop_vm_backup.py'),exported,'--manager',name,
+    '--expected-count',String(expected.length),'--inactive-backup',converted];
+  if(sameTitle){
+    assert.throws(()=>execFileSync(python,converter,{cwd:root,encoding:'utf8'}),error=>{
+      assert.equal(error.status,2);
+      assert.match(error.stderr,/Expected 2 scripts, found 1/);
+      return true;
+    });
+    await assert.rejects(fs.stat(converted),{code:'ENOENT'});
+    console.log('Workshop live ScriptCat same-title: two installed scripts, one ZIP original, refused conversion without output.');
+    return;
+  }
+  execFileSync(python,converter,{cwd:root,stdio:'inherit'});
   const backup=JSON.parse(await fs.readFile(converted,'utf8'));
   assert.deepEqual(backup.files.map(row=>hash(Buffer.from(row.base64,'base64'))).sort(),expected.sort());
   execFileSync(process.execPath,[path.join(__dirname,'workshop-browser.cjs')],{cwd:root,stdio:'inherit',

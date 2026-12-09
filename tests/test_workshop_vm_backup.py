@@ -95,6 +95,42 @@ class TestBackupDryRun(unittest.TestCase):
                              [code("alpha"), code("beta")])
             self.assertNotIn("fixture-secret", json.dumps(backup))
 
+    def test_expected_source_count_refuses_incomplete_or_overfilled_archives_before_writing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "scriptcat.zip"
+            with zipfile.ZipFile(source, "w") as archive:
+                archive.writestr("scriptcat-config.json", b"{}")
+                for title, ns in (("Example a", "alpha"), ("Example b", "beta")):
+                    archive.writestr(title + ".user.js", code(ns))
+                    archive.writestr(title + ".storage.json", b"{}")
+                    archive.writestr(title + ".options.json", b"{}")
+            before = source.read_bytes()
+            dest = root / "converted.json"
+            base = [sys.executable, "-B", str(Path(__file__).resolve().parents[1]
+                                            / "tools/workshop_vm_backup.py"), str(source)]
+            command = base + ["--manager", "scriptcat", "--inactive-backup", str(dest)]
+            for count in (1, 3):
+                refused = subprocess.run(command + ["--expected-count", str(count)],
+                                         capture_output=True, text=True, timeout=20)
+                self.assertEqual(refused.returncode, 2)
+                self.assertIn(f"Expected {count} scripts, found 2", refused.stderr)
+                self.assertFalse(dest.exists())
+            unbound = subprocess.run(base + ["--expected-count", "2"],
+                                     capture_output=True, text=True, timeout=20)
+            self.assertEqual(unbound.returncode, 2)
+            self.assertIn("requires --inactive-backup", unbound.stderr)
+            subprocess.run(command + ["--expected-count", "2"], check=True,
+                           capture_output=True, timeout=20)
+            self.assertEqual(source.read_bytes(), before)
+            self.assertEqual([b64decode(row["base64"]) for row in json.loads(dest.read_bytes())["files"]],
+                             [code("alpha"), code("beta")])
+            converted = dest.read_bytes()
+            refused_overwrite = subprocess.run(command + ["--expected-count", "2"],
+                                               capture_output=True, timeout=20)
+            self.assertEqual(refused_overwrite.returncode, 2)
+            self.assertEqual(dest.read_bytes(), converted)
+
     def test_scriptcat_refuses_missing_companions_and_mixed_manager_markers(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "scriptcat.zip"

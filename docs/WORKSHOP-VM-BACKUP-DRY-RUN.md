@@ -54,8 +54,10 @@ actual Violentmonkey 2.50.0 ZIP exported with data in a disposable profile.
 ## ScriptCat local backups
 
 ```text
-python -B tools/workshop_vm_backup.py scriptcat-backup.zip --manager scriptcat --inactive-backup NEW-workshop-backup.json
+python -B tools/workshop_vm_backup.py scriptcat-backup.zip --manager scriptcat --expected-count 2 --inactive-backup NEW-workshop-backup.json
 ```
+
+Set `--expected-count` to the number of scripts you intended to export (2 is only an example). If the count differs, nothing is written. This also works for the other supported managers. A matching count is not a substitute for checking script identities when the source manager may have substituted a script. In ScriptCat 1.5.2, an actual local export contained only one copy of two installed scripts with the same title and distinct namespaces. Keep the source installation intact until you can account for every original.
 
 Use **Tools → Local Backup → Export File** in ScriptCat. The converter
 recognizes the 1.5.2 local ZIP layout, requires the package marker and a

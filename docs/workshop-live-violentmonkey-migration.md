@@ -10,3 +10,5 @@ ScriptCat uses **Tools → Local Backup → Export File** and, in a headless bro
 3. Run `node tools/workshop-manager-live-export.cjs violentmonkey` or `node tools/workshop-manager-live-export.cjs scriptcat` in a checkout with Playwright installed. The runner leaves the generated ZIP, converted JSON, and closed test profile in a fresh child directory for audit.
 
 The test requires the converter's decoded outputs to match both original UTF-8 sources, and the packaged Workshop to restore and re-download those same bytes as inactive copies. It does not qualify settings, values, dependencies, permissions, activation, a return migration into Violentmonkey, or other manager versions. It is a manual integration check, not a separate public-release approval.
+
+To reproduce the missing-file case in ScriptCat 1.5.2, run `node tools/workshop-manager-live-export.cjs scriptcat --same-title`. Two distinct installed scripts share a title; the upstream ZIP contains only one. The check must refuse conversion and leave no output.

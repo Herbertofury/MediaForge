@@ -320,17 +320,25 @@ def main():
     parser.add_argument("--manager", choices=("violentmonkey", "scriptcat", "greasemonkey", "tampermonkey-json"), default="violentmonkey")
     parser.add_argument("--inactive-backup", type=Path, metavar="NEW_JSON",
                         help="write a new scripts-only Workshop backup with no settings or values")
+    parser.add_argument("--expected-count", type=int, choices=range(1, WORKSHOP_MAX_COPIES + 1),
+                        metavar="1..12", help="require this many exported scripts before creating any output")
     args = parser.parse_args()
+    if args.expected_count is not None and args.inactive_backup is None:
+        parser.error("--expected-count requires --inactive-backup")
     if args.manager != "violentmonkey" and not args.inactive_backup:
         parser.error("This manager is supported only with --inactive-backup")
     try:
         if args.inactive_backup:
             backup = inactive_backup(args.backup, args.manager)
+            count = len(backup["files"])
+            if args.expected_count is not None and count != args.expected_count:
+                raise ValueError(f"Expected {args.expected_count} scripts, found {count}. "
+                                 "Check the source manager and export again. No output was written")
             output = json.dumps(backup, separators=(",", ":")).encode("ascii")
             with args.inactive_backup.open("xb") as target:
                 target.write(output)
-            print(f"Wrote {len(backup['files'])} inactive originals to {args.inactive_backup}.")
-            if args.manager == "scriptcat":
+            print(f"Wrote {count} inactive originals to {args.inactive_backup}.")
+            if args.manager == "scriptcat" and args.expected_count is None:
                 print("Compare the count with ScriptCat before migrating: some exports omit same-name scripts.")
         else:
             print(json.dumps(dry_run(args.backup), ensure_ascii=True, indent=2))
