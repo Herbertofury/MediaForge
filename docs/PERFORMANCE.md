@@ -67,6 +67,31 @@ no overhead or prove a general speedup. On both, the native fixture still
 reached the same scripted result earlier than the manager, without making
 its DOM work faster.
 
+### Generic page with the panel closed
+
+With `MFGX_EXTENSION_DIR` pointing to an extracted Workshop test package
+and `MFGX_TEMP_ROOT` to a disposable artifact parent, run
+`node tools/workshop-closed-panel-bench.cjs`. Optionally set `CHROMIUM`
+to the browser executable. The test verifies actual isolated-world
+injection, then uses 10 interleaved runs per lane on the same local page.
+It checks exact order through 720 dynamic DOM additions, trusted typing,
+and the same single page request, with no Workshop tab or installed
+userscript. CI enforces equivalent behavior and valid measurement;
+timing is recorded but does not yet enforce a numerical budget.
+
+Windows results from the held `6298beab0e0b` artifacts, renderer
+`TaskDuration` milliseconds, p50 / p95:
+
+| Browser | Quiet, bare | Quiet, MediaForge | DOM updates, bare | DOM updates, MediaForge |
+| --- | ---: | ---: | ---: | ---: |
+| Playwright Chromium 151 | 0.425 / 0.637 | 0.383 / 0.422 | 6.774 / 7.363 | 6.607 / 6.827 |
+| Opera GX 140 | 0.456 / 0.544 | 0.496 / 0.797 | 6.436 / 7.464 | 6.498 / 7.949 |
+
+These short, post-load loopback results differ by browser. They include
+the entire page renderer, not just extension work, and don't measure
+browser-process CPU, navigation overhead, long-session behavior,
+provider-specific behavior, or a web acceleration speedup.
+
 ### On-demand source-tab sample
 
 With Workshop opened from a web page, its performance panel can ask the
