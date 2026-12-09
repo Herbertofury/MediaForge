@@ -71,6 +71,7 @@ MFGX_EXTENSION_DIR="$runtime" node tools/workshop-playback-sample-browser.cjs
 MFGX_FULL_MANAGER=1 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-complete-backup-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-permissions-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
+MFGX_WORKSHOP_PAGE_CPU_RATE=4 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
 MFGX_TEMP_ROOT="$RUNNER_TEMP" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-closed-panel-bench.cjs
 MFGX_WORKSHOP_BENCHMARK=source-diff MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
     ;;
