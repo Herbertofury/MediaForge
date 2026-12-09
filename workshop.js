@@ -656,7 +656,9 @@ async function renderLocalCopies() {
       const recover=element('button','Download copy');
       const remove=element('button','Remove saved copy');
       const compare=element('button','Use as current header');
-      for (const button of [compare,recover,remove]) {
+      const edit=element('button','Edit a copy');
+      edit.addEventListener('click',()=>void editSavedLocalCopy(entry,edit));
+      for (const button of [compare,edit,recover,remove]) {
         button.type='button';
         button.className='button button-quiet';
         button.setAttribute('aria-label',button.textContent+' of '+storedName(entry));
@@ -710,7 +712,7 @@ async function renderLocalCopies() {
       });
       const actions=element('div','');
       actions.className='inspect-actions';
-      actions.append(compare,recover,remove);
+      actions.append(compare,edit,recover,remove);
       row.append(title,context,identity,actions);
       return row;
     }));
@@ -1384,6 +1386,34 @@ const editorStatus=document.getElementById('source-editor-status');
 const editorSave=document.getElementById('source-editor-save');
 const editorDiscard=document.getElementById('source-editor-discard');
 let sourceDraft, editorGeneration=0;
+const editorSummary=document.getElementById('source-editor');
+function showEditorDraft(draft,provenance){
+  clearDraftReview();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+  editorPanel.hidden=false;editorSummary.open=true;
+  const mixed=draft.endings==='mixed'?' Mixed endings require a format choice after editing.':'';
+  editorStatus.textContent=provenance+mixed;
+  editorText.focus();
+}
+async function editSavedLocalCopy(entry,button){
+  if(editorSave.disabled||hasDraftEdits()){
+    editorSummary.open=true;
+    editorStatus.textContent=editorSave.disabled?'Finish saving the current draft first.':'The edited draft is still open. Save or discard it before opening another revision.';
+    return;
+  }
+  const generation=++editorGeneration;
+  button.disabled=true;
+  try {
+    const bytes=await readLocalCopy(entry.id);
+    if(!(bytes instanceof ArrayBuffer))throw Error('The saved revision was removed. Nothing opened.');
+    const fingerprint=await fingerprintLocalBytes(bytes);
+    if(fingerprint.id!==entry.id||fingerprint.size!==entry.size)throw Error('The saved revision did not match its fingerprint. Nothing opened.');
+    const draft=openSourceDraft(bytes);
+    if(generation!==editorGeneration||hasDraftEdits())return;
+    editorFile.value='';
+    showEditorDraft(draft,'Draft opened from your saved revision '+entry.id.slice(0,12)+'. The saved original is unchanged.');
+  } catch(error){if(generation===editorGeneration)sayLocal(error.message);}
+  finally{button.disabled=false;}
+}
 function hasDraftEdits(){
   return sourceDraft&&(editorText.value!==sourceDraft.normalized||editorEndings.value!=='preserve');
 }
@@ -1397,10 +1427,7 @@ editorFile.addEventListener('change',async()=>{
   try {
     const draft=openSourceDraft(await selected.arrayBuffer());
     if(generation!==editorGeneration||hasDraftEdits())return;
-    clearDraftReview();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
-    editorPanel.hidden=false;
-    editorStatus.textContent=draft.endings==='mixed'?'This file uses mixed line endings. An edited export requires a choice; an unchanged export keeps the exact original bytes.':'Draft opened locally. The original is unchanged.';
-    editorText.focus();
+    showEditorDraft(draft,'Draft opened locally. The original is unchanged.');
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
 });
 editorDiscard.addEventListener('click',()=>{
