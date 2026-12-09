@@ -887,7 +887,23 @@ const pageComparison=document.getElementById('page-sample-comparison');
 const pageComparisonRows=document.getElementById('page-sample-comparison-values');
 const savePageComparison=document.getElementById('save-page-comparison');
 const pageComparisonSaveStatus=document.getElementById('page-comparison-save-status');
-let pageSample=null,sampleTarget=null,priorPageSample=null,pageComparisonReport=null,comparisonSaving=false;
+const pinPageSample=document.getElementById('pin-page-sample');
+const pageBaselineStatus=document.getElementById('page-baseline-status');
+let pageSample=null,sampleTarget=null,priorPageSample=null,fixedPageBaseline=null,pageComparisonReport=null,comparisonSaving=false;
+function renderBaselineControl(){
+  pinPageSample.hidden=!priorPageSample;
+  pinPageSample.disabled=Boolean(pageSample);
+  pinPageSample.setAttribute('aria-pressed',String(Boolean(fixedPageBaseline)));
+}
+pinPageSample.addEventListener('click',event=>{
+  if(!event.isTrusted||pageSample||!priorPageSample)return;
+  fixedPageBaseline=fixedPageBaseline?null:priorPageSample;
+  renderBaselineControl();
+  hidePageComparison();
+  pageBaselineStatus.textContent=fixedPageBaseline?
+    'Latest sample kept as the baseline for later samples on this page.':
+    'Baseline released. The next sample will compare with the latest completed sample.';
+});
 // The full target is transient and sent only to this extension's content script.
 const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,
   type==='mfgx:measurePageSample'?{type,token,target:sampleTarget}:{type,token},{frameId:0});
@@ -910,13 +926,18 @@ function hidePageComparison(){
   pageComparisonSaveStatus.textContent='';
 }
 function clearPageComparison(){
-  priorPageSample=null;hidePageComparison();
+  priorPageSample=null;fixedPageBaseline=null;hidePageComparison();
+  pageBaselineStatus.textContent='';
+  renderBaselineControl();
 }
 function comparePageSample(scope,values,playbackKey){
   hidePageComparison();
-  if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){priorPageSample=null;return;}
-  const previous=priorPageSample;
+  if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){clearPageComparison();return;}
+  if(priorPageSample?.scope!==scope)clearPageComparison();
+  if(!Object.keys(values).length)return;
+  const previous=fixedPageBaseline??priorPageSample;
   priorPageSample={scope,values,playbackKey};
+  renderBaselineControl();
   if(previous?.scope!==scope)return;
   const metrics=[
     ['Long tasks','taskCount','count',''],
@@ -959,7 +980,7 @@ function finishPageSample(job,message,stop=false){
   if(pageSample!==job)return;
   pageSample=null;clearTimeout(job.timer);
   const hadFocus=document.activeElement===cancelPageSample;
-  startPageSample.disabled=false;cancelPageSample.hidden=true;
+  startPageSample.disabled=false;cancelPageSample.hidden=true;renderBaselineControl();
   pageSampleStatus.textContent=message;
   if(hadFocus)startPageSample.focus();
   if(stop)void requestSample('mfgx:cancelPageSample',job.token).catch(()=>{});
@@ -968,7 +989,7 @@ startPageSample.addEventListener('click',async event=>{
   if(!event.isTrusted||!sampleTarget||pageSample)return;
   const job=pageSample={token:crypto.randomUUID()};
   hidePageComparison();
-  startPageSample.disabled=true;cancelPageSample.hidden=false;
+  startPageSample.disabled=true;cancelPageSample.hidden=false;renderBaselineControl();
   pageSampleStatus.textContent='Measuring the source tab for three seconds.';
   job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
   try {

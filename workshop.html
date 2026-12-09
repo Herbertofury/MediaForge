@@ -533,9 +533,11 @@
         <div class="inspect-actions">
           <button type="button" class="button button-quiet" id="start-page-sample" aria-describedby="page-sample-target" hidden>Measure the source tab</button>
           <button type="button" class="button button-quiet" id="cancel-page-sample" hidden>Cancel page sample</button>
+          <button type="button" class="button button-quiet" id="pin-page-sample" aria-pressed="false" hidden>Keep a baseline</button>
         </div>
         <p id="page-sample-target" class="hint"></p>
         <p id="page-sample-status" class="hint" role="status"></p>
+        <p id="page-baseline-status" class="hint" role="status"></p>
         <section id="page-sample-comparison" aria-labelledby="page-sample-comparison-heading" hidden>
           <h5 id="page-sample-comparison-heading">Previous and current sample</h5>
           <p class="hint">These are short observations, not a speed score. Repeat the same actions. Video comparison requires uninterrupted samples from the same player, source and playback speed.</p>
