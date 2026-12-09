@@ -41,7 +41,7 @@ test('activation binds approval to source bytes and site permission; deactivatio
    registered++;
    assert.equal(rows[0].id,plan.registration.id);
    activeRows=rows;
- },unregister:async args=>{revoked=args.ids;}};
+ },unregister:async args=>{revoked=args.ids;activeRows=[];}};
  const permissions={contains:async args=>{
    assert.deepEqual(args.origins,[origin+'/*']);
    return false;
@@ -53,7 +53,11 @@ test('activation binds approval to source bytes and site permission; deactivatio
  const id=await activateReviewedNativeScript({...request,permissions:{contains:async()=>true}});
  assert.equal(registered,1);
  await assert.rejects(deactivateReviewedNativeScript(api,'unknown'));
- await deactivateReviewedNativeScript(api,id);
+ await assert.rejects(deactivateReviewedNativeScript({...api,unregister:async()=>{}},id),/did not verify removal/);
+ await deactivateReviewedNativeScript({...api,unregister:async args=>{
+   await api.unregister(args);
+   throw Error('Browser replied after deletion');
+ }},id);
  assert.deepEqual(revoked,[id]);
  const allowed={...request,permissions:{contains:async()=>true}};
  await assert.rejects(activateReviewedNativeScript({...allowed,api:{...api,getWorldConfigurations:undefined}}),/cannot verify/);

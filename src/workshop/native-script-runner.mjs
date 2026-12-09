@@ -96,7 +96,11 @@ export async function deactivateReviewedNativeScript(api, id) {
   if (typeof id !== 'string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id)) {
     throw Error('A reviewed script ID is required');
   }
-  await api.unregister({ids:[id]});
+  // The browser can report an error after removing the slot. Verify absence
+  // separately, and never report success based on the mutation call alone.
+  try {await api.unregister({ids:[id]});}catch {}
+  const remaining=await api.getScripts({ids:[id]});
+  if(!Array.isArray(remaining)||remaining.length)throw Error('Browser did not verify removal');
 }
 
 // Keep the browser registration ID stable across reviewed versions. The ID
