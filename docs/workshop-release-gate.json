@@ -292,12 +292,32 @@
     {
       "key": "upstream-maintenance",
       "acceptance": "Prove upstream version discovery, change review and no needless polling.",
-      "status": "pending",
+      "status": "verified",
       "evidence": [
         {
           "commit": "33c49407cef3bd490927e9c9119c7050a0dc7a21",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48256043127",
           "scope": "Hosted tests verified an explicit exact-tree comparison without downloading bodies; separately checked both live Hoothin default heads and a historical commit with two changed blobs. No polling or changes to user pins. Does not qualify every upstream, an update channel, permission diff or signed-off automatic change."
+        },
+        {
+          "commit": "2064d05d622677d8b7490fd8a6052ba8f9fa77f1",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48268569423",
+          "scope": "Exact opt-in header comparison verifies the reviewed and candidate Git blobs before reporting declaration changes. December 9 live Picviewer CE+ recheck at 14046e47a4aca98eae30bd3d847a2a67e0ace4f3 reported one removed exclusion, two replaced dependency declarations and a changed version. Does not return declared addresses or script bodies, certify permissions, write source files, or execute scripts."
+        },
+        {
+          "commit": "9f8aac3da5ab42dd549deae51e53319138a4daee",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48272203054",
+          "scope": "Verified distinct official development, stable and prerelease channels without falling back to HEAD. Positive published/annotated tag and rejected malformed-tag cases tested. December 9 live Hoothin default heads matched the two reviewed pins; both stable and prerelease requests for each repository correctly returned no GitHub releases in the checked window."
+        },
+        {
+          "commit": "f1a3c60788509b3afec4cddbc88905444bdbca48",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48286911402",
+          "scope": "Hosted packaged Chromium proved Greasy Fork and ScriptCat manual version checks preserve an exact local baseline without polling. ScriptCat chose newer stable despite a higher prerelease; save, open list, remember and unfollow did not issue requests. Separate real public Greasy Fork Picviewer and ScriptCat catalog checks confirmed provider metadata; no automatic updates."
+        },
+        {
+          "commit": "19ac1facc620f22f40ed0ba768f5f0d18f8e7851",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48287836889",
+          "scope": "Hosted packaged Chromium checked public GitHub releases on request with stable/prerelease labels and exact repository links; drafts and assets excluded. A December 9 anonymous live check of official ScriptCat and Violentmonkey lists verified both published channels. These are read-only discovery and change-review receipts, not proof of code safety, universal publisher support, original/hybrid runtime, or signed installation."
         }
       ]
     },
