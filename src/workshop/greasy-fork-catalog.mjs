@@ -1,5 +1,6 @@
 import {codebergOrigin,isCodebergRepositoryPath} from './codeberg-listing.mjs';
 import {manualSavedListing} from './catalog-saved.mjs';
+import {catalogGroups} from './catalog-groups.mjs';
 
 const apiBase='https://api.greasyfork.org';
 const endpoint=apiBase+'/en/scripts.json';
@@ -342,15 +343,22 @@ export async function searchCodebergCatalog(query,fetchFn=fetch){
   return codebergCatalogRows(await requestJson(codebergCatalogUrl(query),'search',fetchFn,'Codeberg'));
 }
 
-export async function searchTwoScriptCatalogs(query,fetchFn=fetch,onGroup=()=>{}){
-  // Validate once before either provider receives the submitted query.
+const catalogSearches=Object.freeze({
+  greasyfork:searchCatalog,scriptcat:searchScriptCat,github:searchGithubCatalog,
+  gitlab:searchGitlabCatalog,codeberg:searchCodebergCatalog,
+});
+
+export async function searchCatalogGroup(mode,query,fetchFn=fetch,onGroup=()=>{}){
+  if(!Object.hasOwn(catalogGroups,mode))throw Error('Unknown catalog group.');
+  // Validate for every destination before the first network request.
+  if(mode==='all'){githubCatalogUrl(query);gitlabCatalogUrl(query);codebergCatalogUrl(query);}
   catalogUrl(query);
-  const providers=[['greasyfork',searchCatalog],['scriptcat',searchScriptCat]];
-  return Promise.all(providers.map(async ([source,search])=>{
+  return Promise.all(catalogGroups[mode].map(async source=>{
     let group;
-    try {group={source,rows:await search(query,fetchFn)};}
+    try {group={source,rows:await catalogSearches[source](query,fetchFn)};}
     catch(error){group={source,error:String(error?.message||'Request failed.').slice(0,150)};}
     onGroup(group);
     return group;
   }));
 }
+export const searchTwoScriptCatalogs=(query,fetchFn,onGroup)=>searchCatalogGroup('both',query,fetchFn,onGroup);

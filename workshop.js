@@ -1,5 +1,6 @@
 import {openSourceDraft,exportSourceDraft,draftDiagnosticOffset,DRAFT_LIMIT} from './src/workshop/source-editor.mjs';
 import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
+import {catalogGroups} from './src/workshop/catalog-groups.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
@@ -1820,7 +1821,7 @@ projectAdd.addEventListener('click',()=>{
 import {SAVED_KEY,readSaved,setSaved,manualSavedListing} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',codeberg:'Codeberg',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat'});
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',codeberg:'Codeberg',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat',all:'all five catalogs'});
 const isRepository=source=>['github','gitlab','codeberg'].includes(source);
 const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
@@ -1964,7 +1965,9 @@ remoteProvider.addEventListener('change',()=>{
   stopRemoteCatalog();resetHistory();remoteRows.replaceChildren();remoteStatus.textContent='';
   document.getElementById('catalog-remote-query-label').textContent=providerName()+' search words';
   document.getElementById('catalog-remote-submit').textContent='Search '+providerName();
-  document.getElementById('catalog-remote-disclosure').textContent=providerName()===catalogProviders.both?
+  document.getElementById('catalog-remote-disclosure').textContent=remoteProvider.value==='all'?
+    'This search sends the submitted words to Greasy Fork, ScriptCat, GitHub, GitLab, and Codeberg. Listings and repositories stay separate. No script is downloaded, installed, or run.':
+    remoteProvider.value==='both'?
     'This search sends the submitted words to both Greasy Fork and ScriptCat. Results keep their listing sources. No script is downloaded, installed, or run.':
     'An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.';
 });
@@ -1983,7 +1986,7 @@ document.getElementById('catalog-remote').addEventListener('toggle',event=>{
 window.addEventListener('pagehide',()=>{stopRemoteCatalog();cancelSavedMetadata();});
 function appendCatalogRows(source,rows){
   const provider=catalogProviders[source];
-  if(!provider||source==='both')return;
+  if(!provider||Object.hasOwn(catalogGroups,source))return;
   for(const row of rows){
       const item=element('li',''), name=element('strong',row.name);
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
@@ -2012,6 +2015,7 @@ function appendCatalogRows(source,rows){
 remoteForm.addEventListener('submit',event=>{
   event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
   const query=remoteQuery.value.trim(),source=remoteProvider.value,provider=providerName();
+  const groupSources=Object.hasOwn(catalogGroups,source)?catalogGroups[source]:null;
   if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
   let worker;
   try {
@@ -2021,11 +2025,13 @@ remoteForm.addEventListener('submit',event=>{
   remoteStatus.textContent='Searching '+provider+'…';
   const progress=new Map();
   function addCatalogGroup(group){
-    if(!['greasyfork','scriptcat'].includes(group?.source)||progress.has(group.source))return;
+    if(!groupSources?.includes(group?.source)||progress.has(group.source))return;
     const label=catalogProviders[group.source];
     if(Array.isArray(group.rows)){
       appendCatalogRows(group.source,group.rows);
-      progress.set(group.source,label+': '+group.rows.length+' public '+(group.rows.length===1?'listing':'listings')+'.');
+      const count=group.rows.length;
+      const noun=isRepository(group.source)?(count===1?'repository':'repositories'):(count===1?'listing':'listings');
+      progress.set(group.source,label+': '+count+' public '+noun+'.');
     }else progress.set(group.source,label+': '+(group.error||'Search unavailable.'));
   }
   function finish(reply){
@@ -2033,15 +2039,15 @@ remoteForm.addEventListener('submit',event=>{
     const wasCancel=document.activeElement===remoteCancel;
     stopRemoteCatalog();
     if(wasCancel)remoteQuery.focus();
-    if(source==='both'&&reply?.ok===true&&Array.isArray(reply.groups)){
+    if(groupSources&&reply?.ok===true&&Array.isArray(reply.groups)){
       for(const group of reply.groups)addCatalogGroup(group);
-      const messages=['greasyfork','scriptcat'].map(key=>progress.get(key)).filter(Boolean);
+      const messages=groupSources.map(key=>progress.get(key)).filter(Boolean);
       remoteStatus.textContent=messages.length?messages.join(' ')+' Review the source before installing.':'No catalog result was available.';
       return;
     }
     if(reply?.ok!==true || !Array.isArray(reply.rows)){
       const interruption=reply?.message || 'The catalog search did not finish.';
-      remoteStatus.textContent=source==='both'&&progress.size?
+      remoteStatus.textContent=groupSources&&progress.size?
         [...progress.values()].join(' ')+' '+interruption+' Results already shown are kept.':
         reply?.message || 'Could not read the '+provider+' catalog.';
       return;
@@ -2053,10 +2059,10 @@ remoteForm.addEventListener('submit',event=>{
   }
   worker.addEventListener('message',event=>{
     if(catalogWorker!==worker)return;
-    if(source==='both'&&event.data?.kind==='catalog-group'){
+    if(groupSources&&event.data?.kind==='catalog-group'){
       addCatalogGroup(event.data.group);
-      const waiting=['greasyfork','scriptcat'].find(key=>!progress.has(key));
-      if(waiting)remoteStatus.textContent=[...progress.values()].join(' ')+' Still waiting for '+catalogProviders[waiting]+'.';
+      const waiting=groupSources.filter(key=>!progress.has(key)).map(key=>catalogProviders[key]);
+      if(waiting.length)remoteStatus.textContent=[...progress.values()].join(' ')+' Still waiting for '+waiting.join(', ')+'.';
     }else finish(event.data);
   });
   worker.addEventListener('error',()=>finish(null),{once:true});

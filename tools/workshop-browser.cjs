@@ -2082,6 +2082,60 @@ let emittedBackupFiles=0;
       console.log('Workshop live paired catalog: both official listing APIs returned results with no extra requests.');
     }
 
+    const federatedRequests=[];
+    let releaseFederated;
+    const heldFederated=new Promise(resolve=>{releaseFederated=resolve;});
+    const sameName='Workshop federation';
+    for(const [endpoint,source,key,value,json] of [
+      ['https://api.greasyfork.org/en/scripts.json','greasy','q','workshop federation',
+        [{id:903,name:sameName,version:'1.0'}]],
+      ['https://scriptcat.org/api/v2/scripts','scriptcat','keyword','workshop federation',
+        {code:0,data:{list:[{id:903,name:sameName,script:{version:'1.0'}}]}}],
+      ['https://api.github.com/search/repositories','github','q','"workshop federation" topic:userscript in:name,description is:public',
+        {items:[{id:903,name:'federation',full_name:'workshop/federation',owner:{login:'workshop'},topics:['userscript'],
+          html_url:'https://github.com/workshop/federation',private:false,visibility:'public'}]}],
+      ['https://gitlab.com/api/v4/projects','gitlab','search','workshop federation',
+        [{id:903,path:'federation',path_with_namespace:'workshop/federation',web_url:'https://gitlab.com/workshop/federation',
+          visibility:'public',namespace:{full_path:'workshop'}}]],
+      ['https://codeberg.org/api/v1/repos/search','codeberg','q','workshop federation',null],
+    ]){
+      await context.route(url=>(url.origin+url.pathname)===endpoint&&url.searchParams.get(key)===value,async route=>{
+        const req=route.request();
+        assert.equal(req.method(),'GET');
+        for(const h of ['cookie','referer','authorization'])assert.equal(req.headers()[h],undefined);
+        federatedRequests.push(source);
+        if(source==='codeberg'){await heldFederated;return route.fulfill({status:429,body:'wait'});}
+        return route.fulfill({json});
+      });
+    }
+    await sourceChoice.selectOption('all');
+    await remote.getByText(/^This search sends the submitted words to Greasy Fork, ScriptCat, GitHub, GitLab, and Codeberg/).waitFor();
+    const allQuery=remote.getByLabel('all five catalogs search words',{exact:true});
+    const allSubmit=remote.getByRole('button',{name:'Search all five catalogs',exact:true});
+    await allQuery.fill('bad:qualifier');
+    await allSubmit.click();
+    await remote.getByText(/enter 2 to 80 plain search characters/).waitFor();
+    assert.deepEqual(federatedRequests,[]);
+    assert.deepEqual(attempts,[]);
+    await allQuery.fill('workshop federation');
+    assert.deepEqual(federatedRequests,[],'typing sends no query');
+    await allSubmit.click();
+    try{
+      await remote.getByText(/Still waiting for Codeberg\.$/).waitFor({timeout:6500});
+      const results=remote.locator('#catalog-remote-rows > li');
+      assert.equal(await results.count(),4);
+      assert.equal(await results.getByText(sameName,{exact:true}).count(),2,'same name, version and numeric ID are not proof of identity');
+      assert.equal(await results.getByRole('link',{name:'Review repository on GitHub',exact:true}).getAttribute('href'),
+        'https://github.com/workshop/federation');
+      assert.equal(await results.getByRole('link',{name:'Review repository on GitLab',exact:true}).getAttribute('href'),
+        'https://gitlab.com/workshop/federation');
+    }finally{releaseFederated();}
+    await remote.getByText(/Codeberg: Codeberg is limiting searches/).waitFor();
+    assert.equal(await remote.locator('#catalog-remote-rows > li').count(),4);
+    assert.deepEqual(federatedRequests.sort(),['codeberg','github','gitlab','greasy','scriptcat']);
+    assert.deepEqual(attempts,[],'federation never opens listings or fetches executable results');
+    console.log('Workshop five-catalog discovery: explicit fan-out; four independently attributed groups survived a delayed provider limit; no search on typing or code fetch.');
+
     const savedLinks=[];
     for(const [value,provider,phrase,requests] of [
       ['github','GitHub','userscripts',githubRequests],['gitlab','GitLab','userscript',gitlabRequests],

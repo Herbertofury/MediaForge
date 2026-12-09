@@ -2,6 +2,42 @@ const test=require('node:test');
 const assert=require('node:assert/strict');
 const core=import('../src/workshop/greasy-fork-catalog.mjs');
 
+test('five-provider search validates before sending and keeps fast results during a provider outage',{timeout:3000},async()=>{
+  const {searchCatalogGroup}=await core;
+  const calls=[],groups=[];
+  const slow=Promise.withResolvers();
+  const fetchFn=async (url,options)=>{
+    calls.push(url.hostname);
+    assert.equal(options.credentials,'omit');
+    assert.equal(options.referrerPolicy,'no-referrer');
+    assert.equal(options.redirect,'error');
+    if(url.hostname==='codeberg.org')return slow.promise;
+    const json={
+      'api.greasyfork.org':[], 'scriptcat.org':{code:0,data:{list:[]}},
+      'api.github.com':{items:[]}, 'gitlab.com':[],
+    }[url.hostname];
+    assert.ok(json);
+    return new Response(JSON.stringify(json),{headers:{'Content-Type':'application/json'}});
+  };
+  await assert.rejects(searchCatalogGroup('all','bad:qualifier',fetchFn),/plain search/);
+  await assert.rejects(searchCatalogGroup('constructor','media tools',fetchFn),/Unknown catalog group/);
+  assert.deepEqual(calls,[]);
+  const settled=Promise.withResolvers();
+  const result=searchCatalogGroup('all','media tools',fetchFn,group=>{
+    groups.push(group);
+    if(groups.length===4)settled.resolve();
+  });
+  try{
+    await settled.promise;
+    assert.deepEqual(groups.map(group=>group.source).sort(),['github','gitlab','greasyfork','scriptcat']);
+    assert.deepEqual(groups.map(group=>group.rows),[[],[],[],[]]);
+    assert.deepEqual(calls,['api.greasyfork.org','scriptcat.org','api.github.com','gitlab.com','codeberg.org']);
+  }finally{slow.resolve(new Response('',{status:429}));}
+  const rows=await result;
+  assert.deepEqual(rows.map(group=>group.source),['greasyfork','scriptcat','github','gitlab','codeberg']);
+  assert.match(rows.at(-1).error,/Codeberg is limiting searches/);
+});
+
 test('Greasy Fork search only encodes one explicit query and constructs safe listing URLs',async()=>{
   const {catalogRows,catalogUrl}=await core;
   const url=catalogUrl('  images + & #2  ');
