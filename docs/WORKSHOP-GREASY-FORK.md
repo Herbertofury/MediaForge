@@ -114,3 +114,16 @@ bookmark never follows revisions, loads code, or requires a provider account;
 reopen the original listing explicitly when ready. Removing a bookmark does
 not remove the script or affect the provider. The shelf is bounded to 48
 listings and is separate from the inactive script library and its backups.
+
+### Paste a listing link
+
+Use **Saved listings > Add a listing link** to bookmark a known page with
+your own label, including a canonical
+[OpenUserJS script page](https://github.com/OpenUserJs/OpenUserJS.org/blob/1c7c6fb7626348fa630240175397289fff678a46/routes.js)
+or [GitHub Gist](https://docs.github.com/en/get-started/writing-on-github/editing-and-sharing-content-with-gists/creating-gists).
+The saved row is marked as user-added, not verified. URL structure is
+checked locally; the page and its visibility are not verified. No
+installer, raw code, credentials, query, fragment, or other host is
+accepted. Existing labels are kept on duplicate URLs. Nothing is fetched,
+followed, installed, exported or synced. This is not search of those two
+providers; open the saved page yourself to review it.

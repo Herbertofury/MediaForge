@@ -111,6 +111,18 @@
           <details id="saved-catalog" class="pane">
             <summary>Saved listings</summary>
             <p class="hint">Keep a listing here for later. Saving a link does not download, install, or follow the script.</p>
+            <details id="saved-link-add">
+              <summary>Add a listing link</summary>
+              <p class="hint">Paste a listing page from OpenUserJS, GitHub Gists, or a catalog Workshop searches. The link stays here and is not checked, opened, or shared.</p>
+              <form id="saved-link-form" class="saved-link-form">
+                <label for="saved-link-name">Listing name</label>
+                <input id="saved-link-name" maxlength="160" autocomplete="off" required>
+                <label for="saved-link-url">HTTPS listing link</label>
+                <input id="saved-link-url" type="url" maxlength="512" autocomplete="off" spellcheck="false" required>
+                <button type="submit" class="button button-quiet">Save pasted link</button>
+              </form>
+              <p id="saved-link-status" class="inspection-state" role="status"></p>
+            </details>
             <p id="saved-catalog-status" class="inspection-state" role="status"></p>
             <ul id="saved-catalog-rows" class="local-library-rows"></ul>
           </details>

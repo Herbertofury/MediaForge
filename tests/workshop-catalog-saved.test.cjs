@@ -52,3 +52,21 @@ test('bounds library size and never overwrites corrupted storage',async()=>{
  assert.throws(()=>setSaved(list,row(2),false),/could not be read/);
  assert.equal(list.value,corrupted);
 });
+
+test('user-provided links extend the shelf without treating URLs as verified search results',async()=>{
+ const {manualSavedListing,setSaved,readSaved}=await core;
+ const store=memory();
+ const ou='https://openuserjs.org/scripts/Example/Media_Helper';
+ const gs='https://gist.github.com/example/0123456789abcdef0123456789abcdef';
+ assert.deepEqual(manualSavedListing(' My link ',ou),{name:'My link',source:'openuserjs',url:ou,manual:true});
+ for(const url of [ou,gs])assert.equal(setSaved(store,manualSavedListing('My label',url),true).changed,true);
+ assert.equal(setSaved(store,manualSavedListing('Different name',ou),true).changed,false);
+ assert.deepEqual(readSaved(store).map(row=>[row.source,row.name,row.manual]),[
+   ['gist','My label',true],['openuserjs','My label',true]]);
+ for(const url of [ou+'/source',ou+'?redirect=https://example.invalid',ou+'#code',ou.replace('/scripts/','/install/'),
+   ou.replace('Example','%2e'),ou.replace('.org/','.org.evil/'),ou.replace('.org/','.org:443/'),
+   ou.replace('.org/','.org@evil.invalid/'),gs+'/raw/file.user.js',gs.replace('https','http'),'javascript:alert(1)'])
+   assert.throws(()=>manualSavedListing('Keep this',url),/canonical listing/);
+ assert.throws(()=>setSaved(store,{source:'openuserjs',name:'Standalone',url:ou},true),/could not be verified/);
+ assert.equal(store.writes,2);
+});

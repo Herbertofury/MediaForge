@@ -1578,6 +1578,43 @@ let emittedBackupFiles=0;
     assert.equal(await page.locator('#saved-catalog-rows > li').count(),1);
     assert.deepEqual([catalogRequests.length,githubRequests.length,gitlabRequests.length,catRequests.length],liveCounts);
     assert.deepEqual(attempts,[],'bookmarks never revisit providers, track downloads, or resolve code');
+    const add=page.locator('#saved-link-add');
+    await add.getByText('Add a listing link',{exact:true}).click();
+    const linkName=add.getByLabel('Listing name',{exact:true});
+    const linkUrl=add.getByLabel('HTTPS listing link',{exact:true});
+    await linkName.fill('OpenUserJS fixture');
+    await linkUrl.fill('https://openuserjs.org/install/Example/Not_A_Listing.user.js');
+    await linkUrl.press('Enter');
+    await add.getByText(/^Use a canonical listing page/).waitFor();
+    assert.equal(await linkName.inputValue(),'OpenUserJS fixture');
+    const manual=[
+      ['OpenUserJS fixture','https://openuserjs.org/scripts/Example/Media_Helper','OpenUserJS'],
+      ['Gist fixture','https://gist.github.com/example/0123456789abcdef0123456789abcdef','GitHub Gists']
+    ];
+    const publicCountBefore=await page.locator('#saved-catalog-rows > li').count();
+    for(const [name,href,provider] of manual){
+      await linkName.fill(name);await linkUrl.fill(href);await linkUrl.press('Enter');
+      await add.getByText('Link saved locally. Nothing was opened.',{exact:true}).waitFor();
+      const live=shelf.getByRole('link',{name,exact:true});
+      await live.waitFor();
+      assert.equal(await live.getAttribute('href'),href);
+      await live.locator('..').getByText(provider+' - added by you; not verified',{exact:true}).waitFor();
+    }
+    await linkName.fill('Not an overwrite');await linkUrl.fill(manual[0][1]);await linkUrl.press('Enter');
+    await add.getByText('This link is already saved. The original name was kept.',{exact:true}).waitFor();
+    assert.equal(await page.locator('#saved-catalog-rows > li').count(),publicCountBefore+2);
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+    await page.reload();
+    await page.getByText('Search public scripts',{exact:true}).click();
+    await page.getByText('Saved listings',{exact:true}).click();
+    for(const [name,href] of manual){
+      const local=page.locator('#saved-catalog').getByRole('link',{name,exact:true});
+      assert.equal(await local.getAttribute('href'),href);
+      assert.equal(await local.getAttribute('rel'),'noopener noreferrer');
+    }
+    assert.deepEqual([catalogRequests.length,githubRequests.length,gitlabRequests.length,catRequests.length],liveCounts);
+    assert.deepEqual(attempts,[],'pasted links are never requested in the background');
+    console.log('Workshop pasted listing links: local OpenUserJS and Gist bookmarks survive reload, invalid installer refused, no network.');
     await secondTab.close();
     console.log('Workshop saved listings: keyboard save, exact cross-provider links, reload and cross-tab removal without network.');
 
