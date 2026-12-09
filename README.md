@@ -283,7 +283,10 @@ with H.264 and in-band AAC. With browser-private disk staging the bound is
 memory-only bound is 64 MiB. Keep the sidebar open until the browser
 confirms the save; cancel before saving to stop the transfer. No media is
 re-encoded, cookies are not forwarded, and the extension does not retry with a
-lower rendition. This path requires consecutive MP4 movie-fragment sequence
+lower rendition. When equivalent resolution, cadence, declared codecs and
+audio groups tie, complete valid average bitrates take precedence over
+short-lived peak bitrate. This is a selection signal, not a guarantee of
+perceptual quality. This path requires consecutive MP4 movie-fragment sequence
 numbers, even across different URLs; a repeated, skipped, or unverified fragment
 stops the save. Protected, live, redirected, and incomplete
 inputs are not interchangeable with this path. For the supported playlist

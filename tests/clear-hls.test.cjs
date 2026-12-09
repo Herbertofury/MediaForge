@@ -532,6 +532,31 @@ test('missing optional frame rate does not erase a uniquely highest-resolution s
   assert.deepEqual(invalid.hits,['/best.m3u8']);
 });
 
+test('selects valid average over peak-only bitrate spikes when comparable settings tie',async()=>{
+  const profile='CODECS="avc1.640014,mp4a.40.2"';
+  const rendition=(file,peak,avg,options={})=>'#EXT-X-STREAM-INF:BANDWIDTH='+peak+
+    (avg===null?'':',AVERAGE-BANDWIDTH='+avg)+',RESOLUTION='+String(options.size||'320x180')+
+    ',FRAME-RATE='+String(options.fps||60)+','+(options.profile||profile)+'\n'+file+'.m3u8';
+  const poor=rendition('spike',8900000,600000);
+  const strong=rendition('steady',6000000,5650000);
+  const largest=rendition('bigger',5000000,4500000,{size:'640x360',fps:30});
+  const faster=rendition('fast',2800000,1200000,{fps:120});
+  for(const [rows,expected] of [
+    [[poor,strong],'steady'],[[strong,poor],'steady'],
+    [[poor,rendition('steady',6000000,null)],'spike'],
+    [[poor,rendition('steady',6000000,6000001)],'spike'],
+    [[poor,rendition('steady',6000000,'oops')],'spike'],
+    [[poor,rendition('steady',6000000,5650000,{profile:'CODECS="avc1.42001e,mp4a.40.2"'})],'spike'],
+    [[poor,largest,strong],'bigger'],[[strong,faster,poor],'fast'],
+  ]){
+    const list=['#EXTM3U','#EXT-X-VERSION:7',...rows].join('\n');
+    const f=fixture({'/best.m3u8':list,['/'+expected+'.m3u8']:media});
+    const result=await hls.assemble(main,root+'/watch',{request:f.request});
+    assert.deepEqual(f.hits,['/best.m3u8','/'+expected+'.m3u8','/init.mp4','/segment.m4s']);
+    assert.deepEqual(Buffer.from(await result.blob.arrayBuffer()),Buffer.concat([init,sample]));
+  }
+});
+
 test('in-band AV1 with no manifest codecs is verified from the clear initialization',async()=>{
   const avc=type=>box(type,Buffer.alloc(78),box(type==='av01'?'av1C':'avcC',Buffer.from([0x81,0,0,0])));
   const audio=type=>box(type,Buffer.alloc(28),box('esds',Buffer.alloc(4)));

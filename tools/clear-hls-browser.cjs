@@ -32,6 +32,8 @@ const {chromium}=require('playwright');
     const codec='CODECS="avc1.64002a,mp4a.40.2"';
     const master=Buffer.from('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=8000000,RESOLUTION=320x180,FRAME-RATE=30,'+codec+
       '\npreview.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,RESOLUTION=1280x720,FRAME-RATE=120,'+codec+'\nselected.m3u8\n');
+    const averageMaster=Buffer.from('#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-STREAM-INF:BANDWIDTH=8900000,AVERAGE-BANDWIDTH=600000,RESOLUTION=1280x720,FRAME-RATE=120,'+codec+
+      '\nspike-preview.m3u8\n#EXT-X-STREAM-INF:BANDWIDTH=6000000,AVERAGE-BANDWIDTH=5650000,RESOLUTION=1280x720,FRAME-RATE=120,'+codec+'\nselected.m3u8\n');
     const large=process.env.MFGX_TEST_LARGE==='1';
     let largeExpected,largeInit,largeList,largeParts;
     if(large){
@@ -111,7 +113,7 @@ const {chromium}=require('playwright');
       ['/whole-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole.mp4'))],
       ['/whole-invalid.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','whole-broken.mp4'))],
       ['/stale-range.m3u8',Buffer.from(rangeRows.join('\n').replaceAll('archive.mp4','changed.mp4'))],
-      ['/good.m3u8',master], ['/selected.m3u8',Buffer.from(selected)], ['/init.mp4',init],...childAssets,
+      ['/good.m3u8',master], ['/average-proof.m3u8',averageMaster], ['/selected.m3u8',Buffer.from(selected)], ['/init.mp4',init],...childAssets,
       ['/locked.m3u8',Buffer.from(selected.replace('#EXTINF:','#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXTINF:'))],
       ['/short.m3u8',Buffer.from(selected.replace('part0.m4s','short.m4s'))],
       ['/offsite.m3u8',Buffer.from(selected.replace('part0.m4s','https://example.invalid/must-not-request.m4s'))],
@@ -306,6 +308,20 @@ const {chromium}=require('playwright');
         assert.ok(result.streams.some(s=>s.codec_type==='audio'&&s.codec_name==='aac'&&+s.nb_read_frames>0));
       }
     }
+    await source.goto(origin+'/page-average-proof');
+    await source.bringToFront();
+    const averageSave=panel.locator('.media-card').filter({hasText:'average-proof.m3u8'})
+      .getByRole('button',{name:'Save stream MP4',exact:true});
+    await averageSave.waitFor({timeout:10000});
+    const beforeAverage=(await worker.evaluate(()=>chrome.downloads.search({}))).map(row=>row.id);
+    hits.length=0;
+    await averageSave.click();
+    await panel.waitForFunction(()=>/Stream MP4 saved.*1280x720 at 120 fps/.test(document.querySelector('#streamStatus').textContent),null,{timeout:15000});
+    const averageRows=(await worker.evaluate(()=>chrome.downloads.search({}))).filter(row=>!beforeAverage.includes(row.id));
+    assert.equal(averageRows.length,1);assert.equal(averageRows[0].state,'complete');
+    assert.deepEqual(await fs.readFile(averageRows[0].filename),original);
+    assert.deepEqual(hits.map(row=>row[0]),['/average-proof.m3u8','/selected.m3u8','/init.mp4','/part0.m4s','/part1.m4s']);
+    console.log('Clear HLS bitrate tie: higher average wins over the peak-spike variant; exact 120 fps originals saved without alternate requests.');
     for(const [key,message,resource,want] of [
       ['ranged',/Stream MP4 saved/, '/archive.mp4',requestedRanges],
       ['master-no-fps',/1280x720 \(frame rate not reported\)/, '/archive.mp4',requestedRanges],
