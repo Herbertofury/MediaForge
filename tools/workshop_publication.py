@@ -16,11 +16,24 @@ WORKFLOW = '.github/workflows/zip-export.yml'
 ARTIFACT = 'MediaForge-GX-installable-candidate'
 MAX_ARTIFACT_BYTES = 100 * 1024 * 1024
 RECEIPT = 'WORKSHOP-PACKAGED-RECEIPT.json'
-REQUIRED_STEPS = frozenset({
-    'Build and verify installable candidate ZIPs',
-    'Verify adaptive media and short loops from the packaged Chromium extension',
-    'Seal the exact tested candidate archives',
-})
+REQUIRED_JOBS = {
+    'windows-checkout': {'Verify a Windows checkout preserves vendored digests'},
+    'edge-native-consent': {'Verify native Edge consent using a disposable fixture'},
+    'candidate-package': {
+        'Check Workshop evidence and public-release hold',
+        'Build and verify installable candidate ZIPs',
+        'Identify exact browser test input',
+    },
+    **{f'packaged-{lane}': {
+        'Check exact package from this workflow attempt',
+        'Verify packaged Chromium browser lane',
+    } for lane in ('streams', 'workshop', 'providers')},
+    'zip-export': {
+        'Require every package and browser job',
+        'Check exact package from this workflow attempt',
+        'Seal the exact tested candidate archives',
+    },
+}
 
 
 def positive(value):
@@ -61,16 +74,17 @@ def hosted_identity(commit, run_id, attempt, run, jobs):
             run.get('event') != 'push' or run.get('repository', {}).get('full_name') != REPO or
             run.get('status') != 'completed' or run.get('conclusion') != 'success'):
         raise ValueError('Hosted workflow did not succeed on this exact release revision and attempt')
-    matching = [job for job in jobs if job.get('name') == 'zip-export']
-    if len(matching) != 1:
-        raise ValueError('The exact packaged browser job was not found')
-    job = matching[0]
-    successful = {step.get('name') for step in job.get('steps', [])
-                  if step.get('status') == 'completed' and step.get('conclusion') == 'success'}
-    if (job.get('head_sha') != commit or job.get('run_id') != run_id or
-            job.get('run_attempt') != attempt or job.get('status') != 'completed' or
-            job.get('conclusion') != 'success' or not REQUIRED_STEPS <= successful):
-        raise ValueError('Required packaged browser steps did not all pass for this candidate')
+    for name, required_steps in REQUIRED_JOBS.items():
+        matching = [job for job in jobs if job.get('name') == name]
+        if len(matching) != 1:
+            raise ValueError(f'Required packaged browser or release job was missing or ambiguous: {name}')
+        job = matching[0]
+        successful = {step.get('name') for step in job.get('steps', [])
+                      if step.get('status') == 'completed' and step.get('conclusion') == 'success'}
+        if (job.get('head_sha') != commit or job.get('run_id') != run_id or
+                job.get('run_attempt') != attempt or job.get('status') != 'completed' or
+                job.get('conclusion') != 'success' or not required_steps <= successful):
+            raise ValueError(f'Required packaged browser or release evidence did not pass: {name}')
 
 
 def verify_receipt(directory, commit, version, tag, run_id, attempt, run, jobs, sealed):

@@ -2,6 +2,21 @@
 
 MediaForge's performance rule is simple: **find everything, but never make “find everything” synonymous with “block the browser.”**
 
+### Parallel packaged release checks
+
+The candidate build creates one immutable same-attempt input artifact.
+Streams, Workshop, and provider lanes each check the checkout and the
+manifest digest before inspecting the same package. Windows checkout
+and native Edge consent still run separately. The final `zip-export`
+job depends on all lanes and rechecks the package before sealing it.
+Publication requires success for every named job on the exact same
+source, workflow run and attempt, rather than accepting an overall
+status alone.
+
+If an attempt fails, rerun **all jobs**. A later partial attempt cannot
+reuse a prior attempt's browser results or package for publication.
+Intermediate artifacts are unsealed test inputs, not downloads for users.
+
 ## Workshop page responsiveness baseline (development)
 
 `MFGX_EXTENSION_DIR=/path/to/extracted-candidate node tools/workshop-page-performance-browser.cjs`
