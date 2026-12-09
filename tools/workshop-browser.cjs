@@ -531,6 +531,30 @@ async function main() {
     await directRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
+    const fmSource='// ==UserScript==\r\n// @name FireMonkey source fixture\r\n// @namespace local-test\r\n'+
+      '// @match https://example.invalid/unused/*\r\n// ==/UserScript==\r\nwindow.fireMonkeyImportRan=true;\r\n';
+    const fmOriginal=Buffer.from(fmSource);
+    const fmPrefs={counter:true,sync:false,autoUpdateInterval:0,globalExclude:'',cspExclude:'',
+      template:{css:'',js:'ignored-private-template'},'_FireMonkey source fixture':{
+        name:'FireMonkey source fixture',js:fmSource,css:'',enabled:true,storage:{secret:'do-not-restore'}},
+      '_Userstyle fixture':{name:'Userstyle fixture',css:'body{color:red}',enabled:true}};
+    await expectedCount.fill('');
+    await uploadBackup(fmPrefs);
+    await page.getByText('FireMonkey Settings export. Settings, values and permissions will not be restored. 1 userstyle was skipped.',{exact:true}).waitFor();
+    assert.equal(await libraryRows.count(),1,'preview cannot write a draft');
+    await expectedCount.fill('2');
+    assert.equal(await backupRestore.isEnabled(),false,'omitted styles cannot count as script originals');
+    await expectedCount.fill('1');
+    await backupRestore.click();
+    await page.getByText('1 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+    const fmRow=libraryRows.filter({hasText:digest(fmOriginal)});
+    const [fmSave]=await Promise.all([page.waitForEvent('download'),fmRow.getByRole('button',{name:/^Download copy of /}).click()]);
+    assert.deepEqual(await fs.readFile(await fmSave.path()),fmOriginal);
+    assert.equal(await page.evaluate(()=>window.fireMonkeyImportRan),undefined);
+    await fmRow.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await fmRow.waitFor({state:'detached'});
+    assert.equal(attempts.length,networkBeforeBackup);
+    console.log('Workshop FireMonkey source-shaped settings fixture: exact inactive script; style disclosed and excluded; no settings, execution or network.');
     if(process.env.MFGX_TM_ACTUAL_JSON){
       const expected=JSON.parse(await fs.readFile(process.env.MFGX_TM_EDITOR_ORIGINALS,'utf8')).map(x=>Buffer.from(x,'utf8'));
       assert.equal(expected.length,2);
