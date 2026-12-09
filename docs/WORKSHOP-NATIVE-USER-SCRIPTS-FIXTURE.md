@@ -19,6 +19,22 @@ switch both stop fresh injection. A successful run qualifies the browser
 mechanism only. It does not qualify a MediaForge execution engine, storage,
 third-party scripts or a complete userscript API in any browser.
 
+## Microsoft Edge test
+
+On Windows, set `CHROMIUM` to the installed `msedge.exe` and
+`MFGX_EDGE_UI=1`, then run the same fixture with a disposable
+`MFGX_TEMP_ROOT`. The workflow also runs this fixture as an independent
+Windows job. It clicks the fixture's visible Details control, checks the
+extension ID, refreshes the Details page before each consent transition,
+and verifies the actual Edge switch changes. It does not edit browser
+preferences, set policy, or grant a host permission through DevTools.
+
+Locally, Edge 158.0.4370.61 verified default-off, isolated registration,
+pause with the browser permission withdrawn, explicit resume, rollback,
+and emergency removal. The optional loopback request remained pending
+and did not register anything. This is a disposable native companion
+test, not a production installation or full Edge/userscript API parity.
+
 The fixture now uses Workshop's small registration component, verifies that
 changed bytes cannot reuse a prior approval digest, and exercises a declared
 exclusion through the real browser. The component supports one exact HTTPS
