@@ -107,14 +107,16 @@ async function verify() {
     new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
     JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
   await acceptText('Backup saved. No approvals or settings included.',()=>doc.getElementById('backup-download').click());
+  let selectiveManagerRestore=false;
   if (MANAGER_ZIP) {
     const binary=Uint8Array.from(atob(MANAGER_ZIP.archive),c=>c.charCodeAt(0));
-    await acceptText('2 verified inactive copies.',()=>{
+    const loadArchive=()=>acceptText('2 verified inactive copies.',()=>{
       const transfer=new DataTransfer();
       transfer.items.add(new File([binary],'greasemonkey-4-fixture.zip',{type:'application/zip'}));
       backupInput.files=transfer.files;
       backupInput.dispatchEvent(new Event('change',{bubbles:true}));
     });
+    await loadArchive();
     if(!backupStatus.textContent.includes('Greasemonkey 4 local backup') || (await library.listLocalCopies()).length!==1)
       throw Error('Greasemonkey preview wrote library state or did not identify the export');
     await acceptText('2 restored inactive; 0 already saved.',()=>doc.getElementById('backup-form').requestSubmit());
@@ -125,6 +127,35 @@ async function verify() {
       await library.removeLocalCopy(row.sha256);
     }
     if((await library.listLocalCopies()).length!==1)throw Error('Unexpected Greasemonkey companion or missing existing draft');
+    const choiceGroup=doc.getElementById('backup-restore-choices');
+    if(choiceGroup){
+      await loadArchive();
+      const [included,excluded]=MANAGER_ZIP.expected;
+      const toggle=choiceGroup.querySelector('input[data-restore-copy="'+excluded.sha256+'"]');
+      const selectAll=doc.getElementById('backup-restore-all');
+      if(!toggle?.checked||!selectAll.checked)throw Error('Verified archive choices were not selected by default');
+      toggle.click();
+      if(!selectAll.indeterminate||backupRestore.disabled)throw Error('Firefox did not reflect one selected copy');
+      const expectedCount=doc.getElementById('backup-expected-count');
+      const setCount=value=>{
+        expectedCount.value=value;
+        expectedCount.dispatchEvent(new frame.contentWindow.Event('input',{bubbles:true}));
+      };
+      setCount('1');
+      if(!backupRestore.disabled||!(await library.readLocalCopy(id))||(await library.listLocalCopies()).length!==1)
+        throw Error('Selected count replaced the whole archive count or changed the draft');
+      setCount('2');
+      if(backupRestore.disabled)throw Error('Verified archive count could not authorize subset');
+      await acceptText('1 restored inactive; 0 already saved.',()=>doc.getElementById('backup-form').requestSubmit());
+      const chosen=await library.readLocalCopy(included.sha256);
+      if(!chosen||btoa(String.fromCharCode(...new Uint8Array(chosen)))!==included.base64||
+        await library.readLocalCopy(excluded.sha256)||(await library.listLocalCopies()).length!==2||
+        frame.contentWindow.workshopBackupExecuted) throw Error('Selective archive restore changed bytes, selection, or execution state');
+      await library.removeLocalCopy(included.sha256);
+      if((await library.listLocalCopies()).length!==1||!(await library.readLocalCopy(id)))
+        throw Error('Selective archive restore did not preserve the earlier draft');
+      selectiveManagerRestore=true;
+    }
   }
   const start=RECEIPT+'/fixture-start', next=RECEIPT+'/fixture-next';
   const statusNext=doc.getElementById('chapter-next-status');
@@ -208,6 +239,7 @@ async function verify() {
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
   return {verified:true,settings:true,catalog:7,presetRows:3,textReflow:[320,1120],reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored',
+    ...(selectiveManagerRestore?{selectiveManagerRestore:true}:{}),
     ...(chapterProject?{chapterProject:true}:{}),...(offlineEpub?{offlineEpub:true}:{}),...(customNext?{customNext:true}:{}),...(savedListings?{savedListings}:{})};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));

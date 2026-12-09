@@ -76,3 +76,11 @@ Firefox fixture saves the actual JSON file and reviews and adds a local
 project on both the initial package and the real same-ID temporary update.
 Existing drafts are not changed until explicit confirmation, and the saved
 file retains the reviewed text and the source host.
+If selective restore is present, `--verify-greasemonkey` also reopens the
+synthetic ZIP after the full-archive check and unchecks one original using
+the Workshop form. Firefox must still validate the count of the entire ZIP,
+save exactly the selected original bytes, and preserve the earlier draft.
+This passed on Firefox 162.0 on both a temporary install and same-ID update
+of the held candidate derived from `b5670d6`. It does not qualify a current
+Greasemonkey export UI, native userscript execution, or a signed Firefox
+package.

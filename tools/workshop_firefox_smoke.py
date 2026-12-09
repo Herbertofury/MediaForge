@@ -207,6 +207,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,
                     'offlineReader':True,'managerZip':args.verify_greasemonkey,'textReflow':[320,1120]}
                 with ZipFile(candidate) as packaged:
+                    if args.verify_greasemonkey and b'id="backup-restore-choices"' in packaged.read('workshop.html'):
+                        expected['selectiveManagerRestore']=True
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
                     if 'src/workshop/chapter-project.mjs' in packaged.namelist():
@@ -217,6 +219,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                         expected['offlineEpub']=True
                 assert expected in rows,rows
                 print('Firefox Workshop: 200% text reflow at 320 and 1120 pixels verified during '+reason+'.')
+                if 'selectiveManagerRestore' in expected:
+                    print('Firefox selective restore: exact chosen original, whole archive count, and retained earlier draft during '+reason+'.')
                 if 'savedListings' in expected:
                     print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
