@@ -1453,7 +1453,7 @@ let emittedBackupFiles=0;
     await denyEdit.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await editDownload.click();
     await editor.getByText(/^Script draft save not confirmed.*draft remains/).waitFor();
-    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'default'});
+    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:path.join(owner,'playwright-downloads'),eventsEnabled:true});
     const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
     await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
     assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(compatSource.replace('GM_log','GM_setValue')));
