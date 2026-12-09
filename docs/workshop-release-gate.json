@@ -7,8 +7,14 @@
     {
       "key": "upstream",
       "acceptance": "Research and license all named upstream foundations; pin source and limits.",
-      "status": "candidate",
-      "evidence": []
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "7a256dd4a51046189eb56d4494d7c7a8a278db7e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48255865874",
+          "scope": "Reviewed all five named manager foundations and both Hoothin repositories: exact versions, six license-file receipts, 35 inventoried userscripts, 12 byte-verified core or companion headers, and three explicit exclusions. Official trees and pinned blobs were rechecked separately; hosted CI validated the offline ledger and catalog links. The review documents permissible boundaries and blocks unlicensed reuse; it does not confer redistribution rights, execute upstream code, or establish parity."
+        }
+      ]
     },
     {
       "key": "parity",
