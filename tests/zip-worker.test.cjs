@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const {MessageChannel} = require('node:worker_threads');
 const Z = require('../src/zip-core.js');
 const MediaForgeClassifier = require('../src/media-classifier.js');
 
@@ -16,7 +17,7 @@ async function runWorker(records, fetcher, downloadState = 'complete') {
     chrome:{storage:{session:{get:async()=>({'zipJob:fixture':{records,filename:'fixture.zip'}})}},runtime:{sendMessage:m=>{messages.push(m);if(m.type==='mfgx:zipComplete')complete();return Promise.resolve();}},downloads:{download:async options=>{downloads.push(options);return 17;},onChanged:{addListener:fn=>listeners.add(fn),removeListener:fn=>listeners.delete(fn)},search:async()=>{if(typeof downloadState==='function')return downloadState({messages,listeners,elements,revoked});return [{id:17,state:downloadState,error:downloadState==='interrupted'?'USER_CANCELED':undefined}];}} ,tabs:{}},
     MediaForgeZipCore:Z, MediaForgeClassifier, Uint8Array, fetch:fetcher,
     URL:{createObjectURL:blob=>{blobs.push(blob);return 'blob:fixture';},revokeObjectURL:url=>revoked.push(url)},
-    requestAnimationFrame:fn=>fn(),setTimeout:()=>0
+    MessageChannel,requestAnimationFrame:()=>{throw new Error('ZIP must not wait for paint');},setTimeout:()=>0
   };
   vm.runInNewContext(fs.readFileSync(require.resolve('../zipper.js'),'utf8'),context);
   await done;
