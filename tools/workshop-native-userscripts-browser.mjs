@@ -7,9 +7,12 @@ import http from 'node:http';
 import path from 'node:path';
 import {chromium} from 'playwright';
 
-const parent=process.env.MFGX_TEMP_ROOT;
-if(!parent)throw new Error('Set MFGX_TEMP_ROOT to a dedicated test-artifacts directory.');
+const artifactRoot=process.env.MFGX_TEMP_ROOT;
+if(!artifactRoot)throw new Error('Set MFGX_TEMP_ROOT to a dedicated test-artifacts directory.');
+const parent=await fs.realpath(artifactRoot);
 const fixture=await fs.mkdtemp(path.join(parent,'userscripts-native-'));
+let context,server;
+try{
 const extension=path.join(fixture,'extension');
 await fs.mkdir(extension);
 await fs.writeFile(path.join(extension,'companion-site.mjs'),"export const site='http://127.0.0.1'; export const target='chromium';\n");
@@ -36,7 +39,7 @@ for(const [source,target] of [
  await fs.mkdir(path.dirname(dest),{recursive:true});
  await fs.copyFile(new URL(source,import.meta.url),dest);
 }
-const server=http.createServer((req,res)=>{
+server=http.createServer((req,res)=>{
  const url=new URL(req.url,'http://127.0.0.1');
  const lifecycle=url.pathname==='/lifecycle';
  const child=url.searchParams.has('frame');
@@ -49,7 +52,6 @@ const server=http.createServer((req,res)=>{
  res.writeHead(200,headers).end(lifecycle?'<!doctype html>'+html:html);
 });
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
-let context;
 // Opera GX exposes its real browser consent control as a switch; Chromium
 // exposes the same explicit action as a button.
 const edgeUI=process.env.MFGX_EDGE_UI==='1';
@@ -80,7 +82,6 @@ async function toggleConsent(page,toggle){
  }
  throw new Error('Edge consent did not change from '+before);
 }
-try{
  context=await chromium.launchPersistentContext(path.join(fixture,'profile'),{
    headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
    args:['--disable-extensions-except='+extension,'--load-extension='+extension]
@@ -674,5 +675,11 @@ const packer=fileURLToPath(new URL('./package_workshop_companion.py',import.meta
  console.log('Native browser userscript fixture: default-off, explicit browser enable, exact host/path, unregister, and browser revocation verified.');
 } finally{
  await context?.close();
- await new Promise(resolve=>server.close(resolve));
+ if(server?.listening)await new Promise(resolve=>server.close(resolve));
+ // Delete only this invocation's directory, after browsers and the server stop.
+ // Older directories in the artifact root are not ours to clean up.
+ const ownFixture=await fs.realpath(fixture);
+ assert.equal(path.dirname(ownFixture),parent);
+ assert.match(path.basename(ownFixture),/^userscripts-native-[a-z0-9]+$/iu);
+ await fs.rm(ownFixture,{recursive:true,force:false,maxRetries:3});
 }
