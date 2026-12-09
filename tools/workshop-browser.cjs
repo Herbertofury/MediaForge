@@ -712,6 +712,20 @@ let emittedBackupFiles=0;
       return Promise.all([a,b].map(async id=>new TextDecoder().decode(await lib.readLocalCopy(id))));
     },receipt);
     assert.deepEqual(retainedSourceBytes,[savedA,savedB],'comparison must not modify saved bytes');
+
+    await page.evaluate(id=>new Promise((resolve,reject)=>{
+      const request=indexedDB.open('mediaforge-workshop-inactive-v1',1);
+      request.onerror=()=>reject(request.error);
+      request.onsuccess=()=>{
+        const db=request.result,tx=db.transaction('originals','readwrite');
+        tx.oncomplete=()=>{db.close();resolve();};
+        tx.onerror=()=>{db.close();reject(tx.error);};
+        tx.objectStore('originals').put(new TextEncoder().encode('changed fixture bytes').buffer,id);
+      };
+    }),receipt.b);
+    await compareSource.click();
+    await diff.getByText('A saved revision no longer matches its fingerprint.',{exact:true}).waitFor();
+    assert.equal(await diff.locator('li').count(),0);
     await page.evaluate(async id=>(await import('./src/workshop/local-library.mjs')).removeLocalCopy(id),receipt.b);
     await compareSource.click();
     await diff.getByText(/^A saved revision was removed/).waitFor();
