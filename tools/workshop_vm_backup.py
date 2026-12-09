@@ -3,15 +3,18 @@ import argparse
 from base64 import b64decode, b64encode
 from collections import Counter
 from contextlib import contextmanager
+import errno
 from hashlib import sha256
 import io
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 import re
 import stat
 import subprocess
 import sys
+import tempfile
 import unicodedata
 import zipfile
 
@@ -380,6 +383,43 @@ def expected_inventory(path):
     return hashes
 
 
+def write_new_backup(path, contents):
+    """Publish complete bytes without replacing an existing destination."""
+    if os.path.lexists(path):
+        raise FileExistsError(errno.EEXIST, "Backup already exists", path)
+    staged = None
+    published = False
+    try:
+        # Same directory keeps the commit on one filesystem. Do not open
+        # the requested output until an independently staged file is complete.
+        with tempfile.NamedTemporaryFile(mode="wb", dir=path.parent,
+                                         prefix=".mediaforge-", suffix=".part", delete=False) as target:
+            staged = Path(target.name)
+            if target.write(contents) != len(contents):
+                raise OSError("Incomplete staged backup write")
+            target.flush()
+            os.fsync(target.fileno())
+        if os.name == "nt":
+            # On Windows os.rename fails if the destination already exists.
+            os.rename(staged, path)
+        else:
+            # POSIX rename overwrites; a new hard link does not.
+            try:
+                os.link(staged, path)
+            except OSError as error:
+                if error.errno in (errno.EOPNOTSUPP, errno.ENOSYS, errno.EXDEV):
+                    raise OSError("Choose a local output folder that supports atomic backup saves") from error
+                raise
+        published = True
+    finally:
+        if staged is not None:
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError:
+                state = "Backup saved" if published else "Backup not saved"
+                print(f"{state}; could not remove temporary file {staged}.", file=sys.stderr)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("backup", type=Path)
@@ -413,8 +453,7 @@ def main():
                     raise ValueError(f"Originals do not match the inventory: {missing} missing, "
                                      f"{unexpected} unexpected. No output was written")
             output = json.dumps(backup, separators=(",", ":")).encode("ascii")
-            with args.inactive_backup.open("xb") as target:
-                target.write(output)
+            write_new_backup(args.inactive_backup, output)
             print(f"Wrote {count} inactive originals to {args.inactive_backup}.")
             for notice in notices:
                 print(notice)

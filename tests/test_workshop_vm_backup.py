@@ -1,13 +1,15 @@
 from base64 import b64decode, b64encode
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 import zipfile
-from tools.workshop_vm_backup import dry_run, inactive_backup
+from tools.workshop_vm_backup import dry_run, inactive_backup, write_new_backup
 
 SCRIPTS = {
     "Localized A": ("alpha", 0, 1),
@@ -20,6 +22,39 @@ VALUES = {"alpha-0aShared-20Title-0a": {"raw": 'o{"hidden":"fixture-secret"}'},
 def code(namespace):
     return (f"// ==UserScript==\r\n// @name Shared Title\r\n// @namespace {namespace}\r\n"
             "// ==/UserScript==\r\nthrow Error('script must never be executed');\r\n").encode()
+
+
+class TestBackupPublication(unittest.TestCase):
+    def test_storage_flush_failure_never_exposes_partial_destination(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "restored.json"
+            with patch("tools.workshop_vm_backup.os.fsync", side_effect=OSError("fixture disk full")):
+                with self.assertRaisesRegex(OSError, "fixture disk full"):
+                    write_new_backup(output, b"complete source")
+            self.assertEqual(list(root.iterdir()), [])
+            write_new_backup(output, b"complete source")
+            self.assertEqual(output.read_bytes(), b"complete source")
+            self.assertEqual(list(root.iterdir()), [output])
+
+    def test_concurrent_destination_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output = root / "restored.json"
+            commit = "rename" if os.name == "nt" else "link"
+            original = getattr(os, commit)
+
+            def compete(staging, dest):
+                self.assertEqual(staging.read_bytes(), b"candidate")
+                self.assertFalse(dest.exists())
+                dest.write_bytes(b"independent data")
+                return original(staging, dest)
+
+            with patch(f"tools.workshop_vm_backup.os.{commit}", side_effect=compete):
+                with self.assertRaises(FileExistsError):
+                    write_new_backup(output, b"candidate")
+            self.assertEqual(output.read_bytes(), b"independent data")
+            self.assertEqual(list(root.iterdir()), [output])
 
 
 class TestBackupDryRun(unittest.TestCase):
