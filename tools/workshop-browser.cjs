@@ -646,7 +646,7 @@ let emittedBackupFiles=0;
       assert.ok(await remote.locator('ol li').count()>0);
       console.log('Workshop live Greasy Fork catalog returned public listings for image viewer through its official API.');
     }
-const historyRequests=[];
+const historyRequests=[]; let madeNewRevision=false;
     const slug='24204-picviewer-ce';
     await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{
       const req=route.request();
