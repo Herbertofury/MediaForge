@@ -207,3 +207,30 @@ test('ScriptCat version metadata preserves stable and prerelease revisions witho
   assert.throws(()=>scriptCatHistoryRows({code:0,data:{total:0,list:[common]}},3045),/bounded/);
   assert.throws(()=>scriptCatHistoryUrl('3045/versions/evil'),/verified/);
 });
+
+
+test('GitHub published releases keep the exact repository and only canonical public review links',async()=>{
+  const {githubReleasesUrl,githubReleaseRows,checkGithubReleases}=await core;
+  const name='Owner/tool',root='https://api.github.com/repos/'+name+'/releases';
+  const base={id:42,draft:false,prerelease:false,tag_name:'build/a+1',published_at:'2026-01-01T01:23:45Z',
+    url:root+'/42',html_url:'https://github.com/'+name+'/releases/tag/build%2Fa+1',
+    assets:[{url:'https://no-assets.invalid'}],body:'Ignored content'};
+  assert.equal(githubReleasesUrl(name).href,root+'?per_page=10');
+  assert.throws(()=>githubReleasesUrl('Owner/..'),/No verified/);
+  assert.throws(()=>githubReleasesUrl('Owner/repo?private'),/No verified/);
+  assert.throws(()=>githubReleaseRows(Array(11).fill(base),name),/bounded/);
+  assert.deepEqual(githubReleaseRows([],name).rows,[]);
+  assert.throws(()=>githubReleaseRows([{...base,html_url:base.html_url+'?token=A'}],name),/verifiable/);
+  const result=await checkGithubReleases(name,async(url,options)=>{
+    assert.equal(String(url),root+'?per_page=10');
+    assert.equal(options.credentials,'omit');assert.equal(options.referrerPolicy,'no-referrer');
+    assert.equal(options.redirect,'error');
+    return new Response(JSON.stringify([base,{...base,id:43,url:root+'/43',draft:true},
+      {...base,id:44,url:root+'/44',prerelease:true,tag_name:'wrong'},
+      {...base,id:45,url:'https://api.github.com/repos/Other/tool/releases/45'},
+      {...base,id:46,url:root+'/46',html_url:'https://github.com/Other/tool/releases/tag/build%2Fa+1'}]),
+      {headers:{'content-type':'application/json'}});
+  });
+  assert.deepEqual(result,{rows:[{revision:'42',label:'build/a+1',date:base.published_at,channel:'Stable',url:base.html_url}],total:1});
+  assert.doesNotMatch(JSON.stringify(result),/no-assets|Ignored/);
+});

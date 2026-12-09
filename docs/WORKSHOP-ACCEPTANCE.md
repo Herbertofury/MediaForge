@@ -277,3 +277,12 @@ hits or as proof of zero network traffic. The browser's
 may conceal cross-origin sizes. This is neither complete traffic accounting
 nor a single-script diagnosis. Workshop starts no resource requests, keeps
 no observations outside the panel, and sends no resource URLs.
+
+GitHub search results offer **Check GitHub releases**. One explicit request
+reads the first page of up to ten published releases from the exact,
+previously listed public repository. The panel labels stable and prerelease
+entries and links only to their corresponding GitHub release pages. Drafts,
+assets and notes are not displayed or opened by Workshop. A bare Git tag
+is not a [published release](https://docs.github.com/en/rest/releases/releases#list-releases).
+No follow, install, background feed or asset download is started by this
+action.
