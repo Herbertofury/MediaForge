@@ -32,3 +32,49 @@ test('Greasy Fork reads bounded JSON without cookies, referrals, redirects or au
   await assert.rejects(searchCatalog('test',call(json('{"fake":1}'))),/listing array/);
   await assert.rejects(searchCatalog('test',call(json('[{"id":"test","name":"Fake"}]'))),/usable listing/);
 });
+
+test('Greasy Fork history verifies script and revision identity, not the display label',async()=>{
+  const {catalogRows,revisionHistoryUrl,revisionRows}=await core;
+  const listing={id:24204,name:'Picviewer CE+',url:'https://greasyfork.org/scripts/24204-picviewer-ce'};
+  const slug=catalogRows([listing])[0].slug;
+  assert.equal(slug,'24204-picviewer-ce');
+  assert.equal(catalogRows([{...listing,url:'https://greasyfork.org/scripts/123-someone-else'}])[0].slug,undefined);
+  assert.equal(catalogRows([{...listing,url:'https://evil.invalid/scripts/'+slug}])[0].slug,undefined);
+  assert.throws(()=>revisionHistoryUrl(123,slug),/verified/);
+  assert.throws(()=>revisionHistoryUrl(24204,slug+'/../bad'),/verified/);
+  const metadata=(revision,time)=>({version:'2026.1.31.1',created_at:'2026-01-31T'+time+'Z',
+    url:'https://api.greasyfork.org/en/scripts/'+slug+'?version='+revision,code_url:'https://evil.invalid/not-fetched.user.js'});
+  const a=metadata('1745758','09:37:26'),b=metadata('1745794','10:58:50.000');
+  const forged={...b,url:b.url.replace('24204','24205')};
+  const extraQuery={...b,url:b.url+'&untrusted=2'};
+  const got=revisionRows([a,b,a,forged,extraQuery],24204,slug);
+  assert.deepEqual(got.rows.map(row=>[row.revision,row.reusedLabel]),[['1745794',true],['1745758',true]]);
+  assert.equal(got.rows[0].url,'https://greasyfork.org/en/scripts/'+slug+'?version=1745794');
+  assert.equal(got.total,2);
+  assert.throws(()=>revisionRows([forged,extraQuery],24204,slug),/usable revision/);
+});
+
+test('Greasy Fork history uses one exact anonymous bounded metadata request',async()=>{
+  const {checkRevisionHistory}=await core;
+  const call=async (url,options)=>{
+    assert.equal(url.href,'https://api.greasyfork.org/en/scripts/24204-picviewer-ce/versions.json');
+    assert.equal(options.method,'GET');assert.equal(options.credentials,'omit');
+    assert.equal(options.redirect,'error');assert.equal(options.referrerPolicy,'no-referrer');
+    return new Response('[]',{headers:{'content-type':'application/json'}});
+  };
+  assert.deepEqual(await checkRevisionHistory(24204,'24204-picviewer-ce',call),{total:0,rows:[]});
+  await assert.rejects(checkRevisionHistory(24204,'24204-picviewer-ce',
+    () => new Response('[]',{status:429})),/limiting history/);
+});
+
+test('a followed revision compares identity without trusting its version label',async()=>{
+  const {compareFollow}=await import('../src/workshop/catalog-follows.mjs');
+  const old={revision:'1745758',label:'2026.1.31.1',date:'2026-01-31T09:37:26.000Z'};
+  const latest={revision:'1745794',label:old.label,date:'2026-01-31T10:58:50.000Z'};
+  assert.equal(compareFollow(old,null),'unknown');
+  assert.equal(compareFollow(old,{...old,label:'renamed'}),'unchanged');
+  assert.equal(compareFollow(old,latest),'same-label');
+  assert.equal(compareFollow(old,{...latest,label:'2026.2.1.1'}),'new-revision');
+  assert.equal(compareFollow(latest,old),'different');
+  assert.equal(compareFollow(latest,{...old,date:latest.date}),'different');
+});

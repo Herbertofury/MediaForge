@@ -1,3 +1,4 @@
+import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {MAX_BACKUP_BYTES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
@@ -1060,7 +1061,15 @@ remoteForm.addEventListener('submit',event=>{
       const byline=element('p','Greasy Fork'+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
       const review=element('a','Review listing on Greasy Fork');
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
-      item.append(name,byline,element('p',row.description),review);remoteRows.append(item);
+      item.append(name,byline,element('p',row.description),review);
+      if(row.slug){
+        const history=element('button','Check revision history');
+        history.type='button';history.className='button button-quiet';
+        history.setAttribute('aria-controls','catalog-history');
+        history.addEventListener('click',()=>checkFromSearch(row,history));
+        item.append(history);
+      }
+      remoteRows.append(item);
     }
     remoteStatus.textContent=reply.rows.length ? reply.rows.length+(reply.rows.length===1?' public listing for “':' public listings for “')+query+'”. Review before installing any script.' : 'No public listings matched “'+query+'”.';
   }
@@ -1117,3 +1126,141 @@ nextOpen.addEventListener('click',async()=>{
   } catch {nextStatus.textContent='Could not confirm navigation. Check the source tab.';}
   finally {nextFind.disabled=false;nextFind.focus();}
 });
+
+const historyPanel=document.getElementById('catalog-history');
+const historyTitle=document.getElementById('catalog-history-title');
+const historyStatus=document.getElementById('catalog-history-status');
+const historyRows=document.getElementById('catalog-history-rows');
+const historyCancel=document.getElementById('catalog-history-cancel');
+const followAction=document.getElementById('catalog-history-follow-action');
+const followStatus=document.getElementById('catalog-history-follow-status');
+let historyWorker=null,historyTrigger=null,historyChoice=0;
+function stopHistory(){
+  historyWorker?.terminate();historyWorker=null;historyCancel.hidden=true;
+}
+function resetHistory(){
+  ++historyChoice;
+  stopHistory();historyPanel.hidden=true;historyRows.replaceChildren();historyTrigger=null;
+  followAction.replaceChildren();followStatus.textContent='';
+}
+historyCancel.addEventListener('click',()=>{
+  stopHistory();historyStatus.textContent='Stopped waiting. A request already sent cannot be recalled.';historyTrigger?.focus();
+});
+remoteQuery.addEventListener('input',resetHistory);
+remoteForm.addEventListener('submit',resetHistory);
+document.getElementById('catalog-remote').addEventListener('toggle',event=>{
+  if(!event.currentTarget.open)resetHistory();
+});
+window.addEventListener('pagehide',stopHistory);
+
+function checkListingHistory(listing,trigger,follow=null){
+  resetHistory();historyTrigger=trigger;historyPanel.hidden=false;
+  historyTitle.textContent=listing.name+' · revision history';historyTitle.focus();
+  historyStatus.textContent='Checking Greasy Fork for published revisions…';
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});}
+  catch {historyStatus.textContent='The history check could not start. Try again.';return;}
+  historyWorker=worker;historyCancel.hidden=false;
+  function finish(reply){
+    if(historyWorker!==worker)return;
+    const restoreFocus=document.activeElement===historyCancel;
+    stopHistory();if(restoreFocus)trigger.focus();
+    if(reply?.ok!==true||!Array.isArray(reply.history?.rows)){
+      historyStatus.textContent=reply?.message||'Could not read Greasy Fork revision history.';return;
+    }
+    const {rows,total}=reply.history;
+    historyStatus.textContent=rows.length?
+      (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from Greasy Fork. No script files downloaded.':
+      'Greasy Fork returned no published revisions.';
+    addFollowAction(listing,rows[0],follow);
+    for(const row of rows){
+      const item=element('li','');
+      const link=element('a','View revision '+row.revision+' on Greasy Fork');
+      link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
+      item.append(element('strong',row.label),element('p',row.date.slice(0,10)+(row.reusedLabel?' · Version label reused':'')),link);
+      historyRows.append(item);
+    }
+  }
+  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('error',()=>finish(null),{once:true});
+  worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  try {worker.postMessage({type:'history',id:listing.id,slug:listing.slug});} catch {finish(null);}
+}
+
+const followsPanel=document.getElementById('catalog-follows');
+const followsStatus=document.getElementById('catalog-follows-status');
+const followsRows=document.getElementById('catalog-follows-rows');
+let followsRead=0;
+async function renderFollows(focusId,notice){
+  const request=++followsRead;
+  let followed;
+  try {followed=await listFollows();}
+  catch {if(request===followsRead)followsStatus.textContent='Could not read local follows. Reopen to retry.';return;}
+  if(request!==followsRead||!followsPanel.open)return;
+  followsRows.replaceChildren();
+  followsStatus.textContent=notice||(followed.length?'Choose a script to check its history.':'No follows yet. Open a listing’s revision history to follow it.');
+  for(const item of followed){
+    const row=element('li','');
+    const check=element('button','Check '+item.name+' for updates');
+    const remove=element('button','Unfollow '+item.name);
+    check.type='button';remove.type='button';check.className='button button-quiet';remove.className='button button-quiet';
+    check.addEventListener('click',()=>checkListingHistory(item,check,item));
+    remove.addEventListener('click',async()=>{
+      remove.disabled=true;
+      try {
+        await removeFollow(item.id,item.revision);
+        if(historyTrigger===check)resetHistory();
+        await renderFollows(null,'Removed '+item.name+' from this browser’s follows.');
+        followsPanel.querySelector('summary').focus();
+      } catch(error) {
+        remove.disabled=false;
+        followsStatus.textContent=error?.message||'Could not unfollow this script.';
+      }
+    });
+    row.append(element('strong',item.name),element('p','Remembered revision '+item.revision+' · '+item.label),check,remove);
+    followsRows.append(row);
+    if(item.id===focusId)check.focus();
+  }
+}
+followsPanel.addEventListener('toggle',()=>{
+  if(followsPanel.open)void renderFollows();
+  else {++followsRead;followsRows.replaceChildren();}
+});
+
+async function checkFromSearch(listing,trigger){
+  let follow=null;
+  const choice=++historyChoice;
+  try {follow=(await listFollows()).find(row=>row.id===listing.id)||null;} catch {}
+  if(trigger.isConnected&&document.getElementById('catalog-remote').open&&historyChoice===choice)
+    checkListingHistory(listing,trigger,follow);
+}
+
+function addFollowAction(listing,latest,follow){
+  if(!latest)return;
+  const state=follow?compareFollow(follow,latest):null;
+  const notices={
+    unchanged:'The latest published revision matches the one you remembered.',
+    'same-label':'A newer published revision has the same version label.',
+    'new-revision':'A newer published revision is available.',
+    different:'The latest listed revision is older than the one you remembered. Your baseline is unchanged.'
+  };
+  if(state)historyStatus.textContent=notices[state]+' '+historyStatus.textContent;
+  if(state==='unchanged'||state==='different')return;
+  const remember=element('button',follow?'Remember newer revision':'Follow from revision '+latest.revision);
+  remember.type='button';remember.className='button button-quiet';
+  remember.addEventListener('click',async()=>{
+    remember.disabled=true;
+    try {
+      const saved=await rememberRevision(listing,latest,follow?.revision??null);
+      if(remember.isConnected){
+        remember.remove();
+        followStatus.textContent='Remembered revision '+saved.revision+' on this browser.';
+        if(followsPanel.open)await renderFollows(saved.id);
+        else {followsPanel.open=true;followsPanel.querySelector('summary').focus();}
+      }
+    } catch(error) {
+      if(remember.isConnected){remember.disabled=false;followStatus.textContent=error?.message||'Could not save this follow.';}
+    }
+  });
+  followAction.append(remember);
+}
