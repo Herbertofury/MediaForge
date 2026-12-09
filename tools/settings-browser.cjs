@@ -74,9 +74,15 @@ async function check() {
       origin = `chrome-extension://${new URL(worker.url()).hostname}`;
     }
     const external = [], errors = [];
+    const startupTabs = new Set(context.pages());
     await context.route(/^https?:\/\//, req => {
       if(new URL(req.request().url()).origin===origin)return req.continue();
-      external.push(req.request().url());return req.abort();
+      let fromStartupTab=false;
+      try {fromStartupTab=startupTabs.has(req.request().frame().page());} catch {}
+      // Opera GX can open its own start page in an isolated profile. Block
+      // it too, without reporting its requests as Workshop/Settings traffic.
+      if(!fromStartupTab)external.push(req.request().url());
+      return req.abort();
     });
     const page = await context.newPage();
     page.on('pageerror', error => errors.push(error.message));
