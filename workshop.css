@@ -36,7 +36,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; strok
 .mark { width: 35px; height: 35px; display: grid; place-items: center; color: var(--accent); background: #26140f; border: 1px solid #60392e; border-radius: 10px; }
 .mark svg { width: 23px; }
 .brand-context { color: #c0afaa; font-weight: 450; }
-.top nav { display: flex; gap: clamp(13px, 2.5vw, 28px); }
+.top nav { display: flex; flex-wrap: wrap; row-gap: 0; gap: clamp(13px, 2.5vw, 28px); }
 .top nav a { display: grid; align-content: center; min-height: 44px; color: var(--muted); font-size: .875rem; text-decoration: none; }
 .top nav a:hover { color: var(--ink); }
 .top-state { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #57382b; padding: 6px 11px; border-radius: 100px; color: #ffb7a0; font: 600 .7rem var(--mono); white-space: nowrap; }
@@ -93,6 +93,8 @@ h3 { font-size: 1.26rem; }
 .search-field input { min-width: 0; inline-size: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: .88rem; }
 .search-field input::placeholder { color: #ad9b96; }
 .search-field kbd { border: 1px solid #634a42; border-radius: 4px; padding: 2px 6px; color: #e4c0b5; font: .74rem var(--mono); }
+.shortcut-option { display: flex; align-items: center; gap: 6px; width: fit-content; margin-top: 6px; padding-block: 3px; color: var(--muted); font-size: .76rem; cursor: pointer; }
+.shortcut-option input { accent-color: var(--accent); }
 .result-count { min-height: 1.1em; margin: 10px 0; color: var(--muted); font: .72rem var(--mono); }
 .listing { overflow: hidden; min-width: 0; border: 1px solid #50352d; border-radius: 13px; background: #130d0c; }
 .listing-art { min-height: 125px; display: grid; place-items: center; color: #ffb89f; background: radial-gradient(ellipse at 62% 31%, #773f32, #4b2720 51%, #2a1614 88%); border-bottom: 1px solid #56382f; }

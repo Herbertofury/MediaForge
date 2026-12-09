@@ -137,7 +137,35 @@ document.getElementById('reset-search').addEventListener('click', () => {
   renderCatalog();
   search.focus();
 });
+const shortcutOption = document.getElementById('catalog-shortcut-enabled');
+const shortcutKey = document.getElementById('catalog-shortcut-key');
+const shortcutStorageKey = 'mediaforge.workshop.catalog-shortcut.v1';
+function setCatalogShortcut(enabled) {
+  shortcutOption.checked = enabled;
+  shortcutKey.hidden = !enabled;
+  if (enabled) search.setAttribute('aria-keyshortcuts', '/');
+  else search.removeAttribute('aria-keyshortcuts');
+}
+try { setCatalogShortcut(localStorage.getItem(shortcutStorageKey) !== 'off'); }
+catch { setCatalogShortcut(true); }
+shortcutOption.addEventListener('change', () => {
+  setCatalogShortcut(shortcutOption.checked);
+  try { localStorage.setItem(shortcutStorageKey, shortcutOption.checked ? 'on' : 'off'); } catch { /* applies until reload */ }
+});
+for (const link of document.querySelectorAll('nav [data-jump-panel]')) {
+  link.addEventListener('click', event => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    const pane = document.getElementById(link.hash.slice(1));
+    if (!(pane instanceof HTMLDetailsElement)) return;
+    event.preventDefault();
+    pane.open = true;
+    if (location.hash !== link.hash) history.pushState(null, '', link.hash);
+    pane.querySelector(':scope > summary')?.focus({preventScroll: true});
+    pane.scrollIntoView({block: 'start'});
+  });
+}
 document.addEventListener('keydown', event => {
+  if (!shortcutOption.checked) return;
   if (event.defaultPrevented || event.repeat || event.isComposing || event.key !== '/' || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
   if (event.target instanceof Element && (event.target.closest('input,textarea,select') || event.target.isContentEditable)) return;
   event.preventDefault();
