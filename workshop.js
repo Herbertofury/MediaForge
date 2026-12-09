@@ -1594,11 +1594,11 @@ function appendCatalogRows(source,rows){
         item.append(element('p',row.license?provider+' reports repository license: '+row.license:'Repository license not reported.'));
         if(row.archived)item.append(element('p','Repository archived on '+provider+'.'));
       }
-      if(row.slug||source==='scriptcat'){
-        const history=element('button',source==='scriptcat'?'Check ScriptCat versions':'Check revision history');
+      if(row.slug||source==='scriptcat'||source==='github'){
+        const history=element('button',source==='scriptcat'?'Check ScriptCat versions':source==='github'?'Check GitHub releases':'Check revision history');
         history.type='button';history.className='button button-quiet';
         history.setAttribute('aria-controls','catalog-history');
-        history.addEventListener('click',()=>checkFromSearch(row,history,source));
+        history.addEventListener('click',()=>source==='github'?checkListingHistory(row,history,null,source):checkFromSearch(row,history,source));
         item.append(history);
       }
       remoteRows.append(item);
@@ -1818,14 +1818,15 @@ window.addEventListener('pagehide',stopHistory);
 
 function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
   const scriptCat=source==='scriptcat';
-  const provider=scriptCat?'ScriptCat':'Greasy Fork';
+  const github=source==='github';
+  const provider=github?'GitHub':scriptCat?'ScriptCat':'Greasy Fork';
   resetHistory();historyTrigger=trigger;historyPanel.hidden=false;
-  historyTitle.textContent=listing.name+' · revision history';historyTitle.focus();
-  historyStatus.textContent='Checking '+provider+' for published revisions.';
+  historyTitle.textContent=listing.name+(github?' · published releases':' · revision history');historyTitle.focus();
+  historyStatus.textContent=github?'Checking one page of published GitHub releases.':'Checking '+provider+' for published revisions.';
   let worker;
   try {worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});}
   catch {historyStatus.textContent='The history check could not start. Try again.';return;}
-  const job=historyJob=runOneShotWorker(worker,{type:scriptCat?'scriptcat-history':'history',id:listing.id,slug:listing.slug},10000);
+  const job=historyJob=runOneShotWorker(worker,{type:github?'github-releases':scriptCat?'scriptcat-history':'history',id:listing.id,slug:listing.slug,repository:github?listing.name:undefined},10000);
   historyCancel.hidden=false;
   function finish({state,data:reply}){
     if(historyJob!==job)return;
@@ -1842,7 +1843,10 @@ function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
     historyStatus.textContent=rows.length?
       (total>rows.length?'Showing '+rows.length+' of '+total:rows.length+(rows.length===1?' revision':' revisions'))+' from '+provider+'. No script files downloaded.':
       provider+' returned no published revisions.';
-    if(!scriptCat)addFollowAction(listing,rows[0],follow,source);
+    if(github)historyStatus.textContent=rows.length?
+      'Showing '+rows.length+' published releases returned on this page. No release assets or source files downloaded.':
+      'GitHub returned no published releases on this page. Tags without a release are not included.';
+    else if(!scriptCat)addFollowAction(listing,rows[0],follow,source);
     else if(historyUrl==='https://scriptcat.org/en/script-show-page/'+listing.id+'/version'){
       const stable=rows.find(row=>row.channel==='Stable');
       if(stable)addFollowAction(listing,stable,follow,source);
@@ -1854,7 +1858,11 @@ function checkListingHistory(listing,trigger,follow=null,source='greasyfork'){
     for(const row of rows){
       const item=element('li','');
       item.append(element('strong',row.label),element('p',row.date.slice(0,10)+(row.reusedLabel?' — Version label reused':'')));
-      if(scriptCat){
+      if(github){
+        item.append(element('p',row.channel));
+        const link=element('a','Review '+row.label+' on GitHub');
+        link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';item.append(link);
+      }else if(scriptCat){
         item.append(element('p',row.channel+' · Revision '+row.revision));
       }else{
         const link=element('a','View revision '+row.revision+' on Greasy Fork');

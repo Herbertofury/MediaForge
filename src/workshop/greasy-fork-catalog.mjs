@@ -212,6 +212,45 @@ export async function searchGithubCatalog(query,fetchFn=fetch){
   return githubCatalogRows(await requestJson(githubCatalogUrl(query),'search',fetchFn,'GitHub'));
 }
 
+const githubReleaseLimit=10;
+const githubApiOrigin='https://api.github.com';
+const githubWebOrigin='https://github.com';
+const githubName=/^[A-Za-z0-9][A-Za-z0-9-]{0,38}\/[A-Za-z0-9_.-]{1,100}$/u;
+export function githubReleasesUrl(name){
+  if(typeof name!=='string'||!githubName.test(name)||/\/\.{1,2}$/u.test(name))
+    throw Error('No verified GitHub release route for this repository.');
+  const url=new URL('/repos/'+name+'/releases',githubApiOrigin);
+  url.searchParams.set('per_page',String(githubReleaseLimit));
+  return url;
+}
+
+export function githubReleaseRows(data,name){
+  const releases=githubReleasesUrl(name);
+  if(!Array.isArray(data)||data.length>githubReleaseLimit)
+    throw Error('GitHub did not return a bounded release list.');
+  const githubPath='/'+name+'/releases/tag/';
+  const seen=new Set(),rows=[];
+  for(const row of data){
+    if(!idOk(row?.id)||row.draft!==false||typeof row.prerelease!=='boolean'||seen.has(row.id))continue;
+    if(row.url!==releases.origin+releases.pathname+'/'+row.id||typeof row.html_url!=='string'||row.html_url.length>480)continue;
+    const href=parseUrl(row.html_url);
+    if(!href||href.origin!==githubWebOrigin||href.username||href.password||href.search||href.hash||
+       !href.pathname.startsWith(githubPath))continue;
+    const tag=row.tag_name,label=safeText(tag,96),date=row.published_at;
+    if(!label||label!==tag||tag.split('/').some(part=>!part||part==='.'||part==='..')||
+       typeof date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u.test(date)||!Number.isFinite(Date.parse(date)))continue;
+    try {if(decodeURIComponent(href.pathname.slice(githubPath.length))!==tag)continue;}catch {continue;}
+    seen.add(row.id);
+    rows.push({revision:String(row.id),label,date,channel:row.prerelease?'Prerelease':'Stable',url:href.href});
+  }
+  if(data.some(row=>row?.draft!==true)&&!rows.length)
+    throw Error('GitHub did not return a verifiable release listing.');
+  return {rows,total:rows.length};
+}
+export async function checkGithubReleases(name,fetchFn=fetch){
+  return githubReleaseRows(await requestJson(githubReleasesUrl(name),'history',fetchFn,'GitHub'),name);
+}
+
 const gitlabOrigin='https://gitlab.com';
 export function gitlabCatalogUrl(query){
   if(typeof query!=='string'||query.trim().length<2||query.length>MAX_QUERY||

@@ -1654,6 +1654,37 @@ let emittedBackupFiles=0;
     assert.equal(catalogRequests.length,savedGreasy);
     assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
     console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
+    if(process.env.MFGX_GITHUB_CATALOG_LIVE!=='1'){
+      let releaseRequests=0;
+      await context.route('https://api.github.com/repos/hoothin/UserScripts/releases?*',async route=>{
+        releaseRequests++;
+        const req=route.request(),url=new URL(req.url());
+        assert.equal(req.method(),'GET');assert.equal(url.search,'?per_page=10');
+        for(const h of ['cookie','referer','authorization'])assert.equal(req.headers()[h],undefined);
+        const row={id:62,draft:false,prerelease:false,tag_name:'v1.0',published_at:'2026-01-01T01:23:45Z',
+          url:'https://api.github.com/repos/hoothin/UserScripts/releases/62',
+          html_url:'https://github.com/hoothin/UserScripts/releases/tag/v1.0',
+          assets:[{browser_download_url:'https://never-load.invalid/asset.zip'}],body:'Do not display release-note contents.'};
+        await route.fulfill({json:[row,{...row,id:63,prerelease:true,tag_name:'preview/v1.1',
+          url:row.url.replace('/62','/63'),html_url:row.html_url.replace('v1.0','preview%2Fv1.1')},
+          {...row,id:64,url:row.url.replace('/62','/64'),draft:true},
+          {...row,id:65,url:row.url.replace('/62','/65'),html_url:'https://github.com/different/project/releases/tag/v1.0'}]});
+      });
+      assert.equal(releaseRequests,0,'Searching does not fetch release history');
+      await remote.getByRole('button',{name:'Check GitHub releases',exact:true}).click();
+      const releases=remote.getByRole('region',{name:'hoothin/UserScripts \u00b7 published releases',exact:true});
+      await releases.getByText('Stable',{exact:true}).waitFor();
+      await releases.getByText('Prerelease',{exact:true}).waitFor();
+      assert.equal(await releases.getByRole('link',{name:'Review v1.0 on GitHub',exact:true}).getAttribute('href'),
+        'https://github.com/hoothin/UserScripts/releases/tag/v1.0');
+      assert.equal(await releases.getByRole('link',{name:'Review preview/v1.1 on GitHub',exact:true}).getAttribute('href'),
+        'https://github.com/hoothin/UserScripts/releases/tag/preview%2Fv1.1');
+      assert.equal(await releases.getByRole('link').count(),2);
+      assert.doesNotMatch(await releases.textContent(),/asset.zip|not display release-note/);
+      assert.equal(releaseRequests,1);
+      assert.deepEqual(attempts,[]);
+      console.log('Workshop GitHub releases: one anonymous metadata request, stable and prerelease links verified, no drafts or asset downloads.');
+    }
     const gitlabRequests=[];
     await context.route('https://gitlab.com/api/v4/projects?*',async route=>{
       const req=route.request(),url=new URL(req.url());
