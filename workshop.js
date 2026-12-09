@@ -2,11 +2,48 @@ import {openSourceDraft,exportSourceDraft,DRAFT_LIMIT} from './src/workshop/sour
 import {listFollows,rememberRevision,removeFollow,compareFollow} from './src/workshop/catalog-follows.mjs';
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
+import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
 import {MAX_BACKUP_BYTES, MAX_BACKUP_COPIES, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
+const appearance=document.getElementById('workshop-accent-form');
+const accentValue=document.getElementById('workshop-accent-value');
+const accentStatus=document.getElementById('workshop-accent-status');
+function paintAccent(color){
+  if(color===DEFAULT_ACCENT)document.documentElement.style.removeProperty('--user-accent');
+  else document.documentElement.style.setProperty('--user-accent',color);
+}
+try { const saved=localStorage.getItem(ACCENT_KEY);if(saved!==null)paintAccent(checkedAccent(saved)); }
+catch { /* Retain the readable default for invalid or inaccessible storage. */ }
+function syncAccentField(){
+  accentValue.value=document.documentElement.style.getPropertyValue('--user-accent')||DEFAULT_ACCENT;
+}
+syncAccentField();
+function saveAccent(value){
+  let color;
+  try {color=checkedAccent(value);}catch(error){accentStatus.textContent=error.message;return;}
+  try {
+    if(color===DEFAULT_ACCENT)localStorage.removeItem(ACCENT_KEY);
+    else localStorage.setItem(ACCENT_KEY,color);
+  }catch {
+    accentStatus.textContent='Accent could not be saved. The previous color stayed in place.';
+    return;
+  }
+  paintAccent(color);syncAccentField();
+  accentStatus.textContent=color===DEFAULT_ACCENT?'Default accent restored.':'Accent saved on this device.';
+}
+appearance.addEventListener('submit',event=>{event.preventDefault();saveAccent(accentValue.value.trim());});
+appearance.addEventListener('input',()=>{accentStatus.textContent='';});
+document.getElementById('workshop-accent-reset').addEventListener('click',()=>saveAccent(DEFAULT_ACCENT));
+window.addEventListener('storage',event=>{
+  if(event.key!==ACCENT_KEY)return;
+  try {
+    paintAccent(event.newValue===null?DEFAULT_ACCENT:checkedAccent(event.newValue));
+    if(accentValue!==document.activeElement)syncAccentField();
+  }catch {}
+});
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
 import { entries, findEntries } from './src/workshop/source-catalog.mjs';
