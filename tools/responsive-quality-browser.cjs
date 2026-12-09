@@ -5,6 +5,7 @@ const fs = require('node:fs/promises');
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const { chromium } = require('playwright');
 
 const structured = [
@@ -46,18 +47,30 @@ const body = '<title>Responsive source fixture</title><base href="/files/">' +
   '<source sizes="80px" srcset="ambiguous-shared.svg 160w, ambiguous-first.svg 1800w">' +
   '<source sizes="80px" srcset="ambiguous-shared.svg 160w, inactive-linked-crop.svg 3500w">' +
   '<img src="ambiguous-fallback.svg" width="80" alt="Ambiguous crop"></picture></a>' +
-  '<img src="plain.svg" srcset="javascript:bad 9000w, ignored.svg 900x bad, plain.svg 1x" width="80" alt="Plain">';
+  '<img src="plain.svg" srcset="javascript:bad 9000w, ignored.svg 900x bad, plain.svg 1x" width="80" alt="Plain">' +
+  '<main><video preload="none" src="fixture-video.webm">' +
+  '<track kind="captions" src="english.vtt?revision=1" srclang="en-US" label="English (CC)">' +
+  '<track kind="subtitles" src="french.vtt" srclang="fr" label="Français">' +
+  '<track kind="chapters" src="chapters.vtt"><track kind="invalid" src="ignored.vtt">' +
+  '</video></main><track src="orphan.vtt" srclang="es">';
 const bytes = pathname => Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><title>' +
   pathname + '</title><rect width="160" height="90" fill="steelblue"/></svg>');
 
 // 25 ms of locally generated 8 kHz mono silence, encoded as FLAC.
 const silence = Buffer.from('ZkxhQwAAACIAyADIAAAMAAAMAfQA8AAAAMinXX1CL9AL8xIIsBPnTYOUhAAALAwAAABMYXZmNjMuMS4xMDABAAAAFAAAAGVuY29kZXI9TGF2ZjYzLjEuMTAw//hkCADHuAAAAJdR', 'base64');
 
+const caption=Buffer.from('\uFEFFWEBVTT\r\n\r\nintro\r\n00:00:00.000 --> 00:00:01.250\r\nCafé fixture.\r\n','utf8');
+
 (async () => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'mfgx-responsive-'));
   const extension = process.env.MFGX_EXTENSION_DIR || path.resolve(__dirname, '..');
   let playlistRequests = 0;
+  const captionRequests=[];
   const server = http.createServer((req, res) => {
+    if(/\.vtt(?:$|\?)/.test(req.url)){
+      captionRequests.push([req.method,req.url]);
+      return res.writeHead(200,{'Content-Type':'text/vtt; charset=utf-8','Content-Length':caption.length}).end(caption);
+    }
     if (req.url === '/files/opaque-lossless') {
       res.writeHead(200, { 'Content-Type': 'audio/flac' }).end(silence);
       return;
@@ -70,7 +83,7 @@ const silence = Buffer.from('ZkxhQwAAACIAyADIAAAMAAAMAfQA8AAAAMinXX1CL9AL8xIIsBP
     if (req.url.startsWith('/files/')) {
       res.writeHead(200, { 'Content-Type': 'image/svg+xml', 'Cache-Control': 'no-store' }).end(bytes(req.url));
     } else {
-      res.writeHead(200, { 'Content-Type': 'text/html' }).end(body);
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' }).end(body);
     }
   });
   let context;
@@ -100,6 +113,20 @@ const silence = Buffer.from('ZkxhQwAAACIAyADIAAAMAAAMAfQA8AAAAMinXX1CL9AL8xIIsBP
         return chrome.tabs.sendMessage(tab.id, { type: 'mfgx:getPageState', force: true }, { frameId: 0 });
       }, url);
       assert.equal(snapshot.ok, true, snapshot.error);
+      const fast=await worker.evaluate(async url=>{
+        const [tab]=await chrome.tabs.query({url});
+        return chrome.tabs.sendMessage(tab.id,{type:'mfgx:getFastPageState'},{frameId:0});
+      },url);
+      for(const state of [fast,snapshot]){
+        assert.deepEqual(state.records.filter(row=>row.type==='subtitle').map(row=>[
+          new URL(row.url).pathname,row.title,row.mime,row.ext
+        ]).sort(),[
+          ['/files/english.vtt','Captions · English (CC) · en-US','text/vtt','vtt'],
+          ['/files/french.vtt','Subtitles · Français · fr','text/vtt','vtt']
+        ]);
+        assert.equal(state.records.some(row=>/orphan\.vtt|chapters\.vtt|ignored\.vtt/.test(row.url)),false);
+      }
+      assert.deepEqual(captionRequests,[]);
       const metadata=new Set(snapshot.records.filter(row=>row.source==='metadata').map(row=>new URL(row.url).pathname));
       assert.deepEqual([...metadata].sort(),
         ['/files/card-video.mp4','/files/card.svg','/files/og-alternate.svg','/files/og-cover.svg','/files/og-video.mp4'].sort(),
@@ -187,6 +214,50 @@ const silence = Buffer.from('ZkxhQwAAACIAyADIAAAMAAAMAfQA8AAAAMinXX1CL9AL8xIIsBP
     assert.equal(await checkbox.isChecked(),false);
     await preview.locator('label.card-check').click();
     assert.equal(await checkbox.isChecked(),true,'All still permits selecting a linked rendition');
+    await panel.locator('[data-quick=smart]').click();
+    await panel.getByLabel('Type',{exact:true}).selectOption('subtitle');
+    const cap=panel.locator('.media-card').filter({hasText:'English (CC)'});
+    await panel.waitForFunction(()=>document.querySelectorAll('.media-card').length===2);
+    await cap.waitFor();
+    assert.equal(await panel.locator('.media-card').count(),2);
+    assert.equal(await cap.locator('input[data-select]').isChecked(),false);
+    assert.equal(await cap.getByRole('button',{name:'View',exact:true}).count(),0);
+    assert.deepEqual(captionRequests,[],'opening the gallery and choosing captions must not request them');
+    await cap.getByRole('button',{name:'Download',exact:true}).click();
+    const captionUrl=origin+'/files/english.vtt?revision=1';
+    let savedCaption;
+    for(let i=0;i<150&&!savedCaption;i++){
+      [savedCaption]=await panel.evaluate(url=>chrome.downloads.search({url,state:'complete'}),captionUrl);
+      if(!savedCaption)await new Promise(resolve=>setTimeout(resolve,40));
+    }
+    assert.ok(savedCaption,'explicit caption save must finish');
+    assert.equal(path.dirname(savedCaption.filename),path.join(temp,'downloads'));
+    assert.deepEqual(await fs.readFile(savedCaption.filename),caption);
+    assert.deepEqual(captionRequests,[['GET','/files/english.vtt?revision=1']]);
+    await panel.locator('#clearSelection').click();
+    await cap.locator('label.card-check').click();
+    const beforeZip=await panel.evaluate(async()=>(await chrome.downloads.search({})).map(row=>row.id));
+    await panel.locator('#zipSelected').click();
+    let savedZip;
+    for(let i=0;i<150&&!savedZip;i++){
+      savedZip=await panel.evaluate(async ids=>(await chrome.downloads.search({state:'complete'}))
+        .find(row=>!ids.includes(row.id)&&row.url.startsWith('blob:')),beforeZip);
+      if(!savedZip)await new Promise(resolve=>setTimeout(resolve,40));
+    }
+    assert.ok(savedZip,'selected captions must also be exportable without a media conversion');
+    assert.equal(path.dirname(savedZip.filename),path.join(temp,'downloads'));
+    const zip=await fs.readFile(savedZip.filename);
+    const end=zip.lastIndexOf(Buffer.from([0x50,0x4b,0x05,0x06]));
+    assert.ok(end>=0&&zip.readUInt16LE(end+10)===1);
+    const central=zip.readUInt32LE(end+16), local=zip.readUInt32LE(central+42);
+    const nameLength=zip.readUInt16LE(local+26), method=zip.readUInt16LE(central+10);
+    assert.match(zip.subarray(local+30,local+30+nameLength).toString(),/english\.vtt$/i);
+    const start=local+30+nameLength+zip.readUInt16LE(local+28);
+    const entry=zip.subarray(start,start+zip.readUInt32LE(central+20));
+    assert.ok(method===0||method===8);
+    assert.deepEqual(method===0?entry:zlib.inflateRawSync(entry),caption);
+    assert.deepEqual(captionRequests,[['GET','/files/english.vtt?revision=1'],['GET','/files/english.vtt?revision=1']]);
+    console.log('Caption sidecars: exact WebVTT bytes, language labels, no preselection, no fetch during discovery, only the explicit track saved.');
     console.log(JSON.stringify({ desktopPixels: 1800, mobilePixels: 3500, activeCropOnly: true, sameBytes: true, explicitOriginalBeatsPreview: true, linkedPreviewDoesNotDowngrade: true, separateFullLinkStillWorks: true, previewNotDefaultSelected: true, manualPreviewChoiceWorks: true, sharedThumbnailDoesNotPromoteAlternateCrop: true, typedStructuredUrlsOnly:true, opaqueFlacByteIdentical:true, opaqueHlsNotDirectFile:true }));
   } finally {
     await context?.close();
