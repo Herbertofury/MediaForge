@@ -30,7 +30,7 @@ for the bounded reader, select a passage instead.
 ## Review the next page without prefetching
 
 In the chapter panel, open **Review the site's next-page link**. Workshop
-reads the page's declared rel=next links only. If all declarations identify
+reads the page's declared rel=next links by default. If all declarations identify
 one different page on the same origin, Workshop shows that exact URL.
 Press **Open reviewed next page** to ask the source tab to navigate.
 The source frame rechecks its current URL and the declaration immediately
@@ -66,12 +66,15 @@ Pagetual's script are not part of this route.
 
 From the source tab, open Workshop, choose **Review a Pagetual rule
 collection**, and pick the local JSON file. For a simple next link with a
-complete example address, **Use example selector** fills in the one anchor
+complete example address, **Use example selector** fills in the anchor
 ID or class. **Find the next-page link** checks only if the open source tab
 matches that exact address. Review the same-origin destination separately
 before opening it. The file's URL expression, article selector, and hooks
 are never evaluated, and changing the collection clears the staged review.
-Manual selector entry is still available for other documents. This is a
+Manual selector entry is still available for other documents. Repeated
+visible matching links, such as the same Next link above and below a
+chapter, are accepted only when all lead to exactly the same reviewed
+address. A conflicting link stops the review. This is a
 single-page handoff, not a rule engine or an automatic paginator.
 
 ## Read reviewed chapters offline

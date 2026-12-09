@@ -557,17 +557,24 @@ async function main() {
     await chapters.getByText('The page or next link changed. Check it again before opening.',{exact:true}).waitFor();
     assert.deepEqual(manualPages,['/manual/start']);
     await source.getByText('Next manual chapter',{exact:true}).evaluate(node=>{
-      const duplicate=node.cloneNode();duplicate.id='duplicate';node.after(duplicate);
+      const duplicate=node.cloneNode(true);duplicate.id='duplicate';duplicate.href=node.href;
+      duplicate.textContent='Next manual chapter again';node.after(duplicate);
     });
     await findNext.click();
-    await chapters.getByText('More than one visible link matches this selector. Nothing was opened.',{exact:true}).waitFor();
+    await chapters.getByText(origin+'/manual/three',{exact:true}).waitFor();
+    assert.deepEqual(manualPages,['/manual/start'],'equivalent repeated links can be reviewed without a fetch');
+    await source.locator('#duplicate').evaluate(node=>node.setAttribute('href','/manual/two'));
+    await openNext.click();
+    await chapters.getByText('The page or next link changed. Check it again before opening.',{exact:true}).waitFor();
+    await findNext.click();
+    await chapters.getByText('Visible links match this selector but lead to different addresses. Nothing was opened.',{exact:true}).waitFor();
     assert.deepEqual(manualPages,['/manual/start']);
-    await source.locator('#duplicate').evaluate(node=>node.remove());
+    await source.locator('#duplicate').evaluate(node=>node.setAttribute('href','/manual/three'));
     await findNext.click();
     await chapters.getByText(origin+'/manual/three',{exact:true}).waitFor();
     await Promise.all([source.waitForURL(origin+'/manual/three'),openNext.click()]);
     assert.deepEqual(manualPages,['/manual/start','/manual/three']);
-    console.log('Workshop custom next link: one visible anchor reviewed, unsupported or ambiguous selectors refused, and changed links never opened.');
+    console.log('Workshop custom next link: repeated visible anchors with the same destination navigate once; divergent, changed, and unsupported links never open.');
     await workshop.getByText('Review a Pagetual rule collection',{exact:true}).click();
     const ruleInput=workshop.getByLabel('Rule collection JSON',{exact:true});
     const example=origin+'/manual/start';

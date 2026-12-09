@@ -1940,8 +1940,8 @@
     return {ok:true,text,hostname:location.hostname,title:document.title.slice(0,160)};
   }
 
-  // No downloaded or executable rules. An optional user-supplied selector can
-  // only identify one visible anchor by a single ASCII ID or class.
+  // No downloaded or executable rules. An optional simple ASCII ID/class can
+  // identify multiple visible anchors, but only one exact destination.
   function reviewedNextPage(selector='') {
     if(typeof selector!=='string'||(selector&&!/^(?:a)?[.#][A-Za-z_][A-Za-z0-9_-]{0,63}$/u.test(selector)))
       return {ok:false,reason:'invalid-selector'};
@@ -1957,7 +1957,6 @@
         if(node.closest('[hidden],[inert],[aria-hidden="true"]')||!node.getClientRects().length||
            getComputedStyle(node).visibility!=='visible')continue;
         if(node.checkVisibility&&!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))continue;
-        if(target!==null)return {ok:false,reason:'ambiguous-selector'};
       }else if(!node.matches('link[rel~="next" i][href],a[rel~="next" i][href]'))continue;
       const raw=node.getAttribute('href');
       if(!raw?.trim() || raw.length>2048)return {ok:false,reason:'unsupported'};
@@ -1968,7 +1967,7 @@
         return {ok:false,reason:'unsupported'};
       if(next.pathname===page.pathname && next.search===page.search)
         return {ok:false,reason:'same-page'};
-      if(target!==null && target!==next.href)return {ok:false,reason:'ambiguous'};
+      if(target!==null && target!==next.href)return {ok:false,reason:selector?'ambiguous-selector':'ambiguous'};
       target=next.href;
     }
     return target ? {ok:true,source:page.href,target} : {ok:false,reason:selector?'selector-not-found':'no-next'};
