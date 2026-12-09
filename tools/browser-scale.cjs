@@ -24,6 +24,8 @@ const tenth=n=>Math.round(n*10)/10;
  const server=http.createServer((req,res)=>{
   if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(fixture);
   if(req.url==='/frame')return res.writeHead(200,{'Content-Type':'text/html'}).end(sub);
+  if(req.url==='/extensionless-art')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail);
+  if(/^\/noise\.json\?n=\d+$/.test(req.url))return res.writeHead(200,{'Content-Type':'application/json'}).end('{}');
   if(req.url==='/feature.svg')return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail.replace('</svg>','<desc>'+'Full-size fixture media '.repeat(500)+'</desc></svg>'));
   if(/\.svg(?:$|\?)/.test(req.url))return res.writeHead(200,{'Content-Type':'image/svg+xml'}).end(thumbnail);
   res.writeHead(404).end();
@@ -40,7 +42,18 @@ const tenth=n=>Math.round(n*10)/10;
   const worker=context.serviceWorkers().find(matches)||await context.waitForEvent('serviceworker',{predicate:matches,timeout:18000});
   const source=await context.newPage();
   await source.goto(origin);
-  await source.evaluate(()=>fetch('/network-only.svg').then(r=>r.text()));
+  await source.evaluate(async()=>{
+   await Promise.all([
+    fetch('/network-only.svg').then(r=>r.text()),
+    ...Array.from({length:32},(_,i)=>fetch('/noise.json?n='+i).then(r=>r.json())),
+    new Promise((resolve,reject)=>{const image=new Image();image.onload=()=>resolve();image.onerror=reject;image.src='/extensionless-art';})
+   ]);
+   assertRuns();
+   function assertRuns(){
+    if(performance.getEntriesByType('resource').filter(r=>r.name.includes('/noise.json?')).length!==32)
+      throw Error('Noise timing observations must really have occurred');
+   }
+  });
   await worker.evaluate(()=>chrome.storage.local.set({autoProbeSizes:false}));
   const id=await worker.evaluate(async url=>(await chrome.tabs.query({url}))[0]?.id,origin+'/');
   assert.ok(id);
@@ -103,6 +116,9 @@ const tenth=n=>Math.round(n*10)/10;
   for(const file of ['feature.svg','frame.svg','style.svg','shadow.svg','network-only.svg'])
    assert.equal(discovered.records.filter(rec=>rec.url===origin+'/'+file).length,1,'one merged row for '+file);
   assert.match(discovered.records.find(rec=>rec.url===origin+'/network-only.svg').source,/network/);
+  assert.equal(discovered.records.filter(rec=>rec.url===origin+'/extensionless-art').length,1);
+  assert.equal(discovered.records.some(rec=>rec.url.includes('/noise.json?')),false);
+  console.log('Media resource filtering: actual generic fetch noise omitted; detached extensionless image and fetched-only SVG retained.');
   assert.ok(discovered.visible.includes(origin+'/feature.svg'),'Best Content retains visible feature');
   assert.ok(!discovered.visible.includes(origin+'/brand-logo.svg'),'Best Content hides fixture chrome');
   assert.ok(!discovered.selected.includes(origin+'/feature.svg'),'explicit deselection survives deep merge');
