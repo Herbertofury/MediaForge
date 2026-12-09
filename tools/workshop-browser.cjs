@@ -2297,11 +2297,21 @@ let emittedBackupFiles=0;
     const backupShelf=page.locator('#saved-catalog-backup');
     await backupShelf.getByText('Back up or restore saved listings',{exact:true}).click();
     await page.getByRole('searchbox',{name:'Filter saved listings',exact:true}).fill('OpenUserJS');
+    await page.evaluate(()=>{
+      const api=chrome.downloads,download=api.download;
+      api.download=options=>{
+        api.download=download;
+        globalThis.fixtureSavedListFilename=options.filename;
+        return download.call(api,options);
+      };
+    });
     const [shelfBackup]=await Promise.all([
       page.waitForEvent('download'),backupShelf.getByRole('button',{name:'Download saved-listings backup',exact:true}).click(),
     ]);
     await backupShelf.getByText('Saved-listings backup saved. All saved links are included.',{exact:true}).waitFor();
-    assert.equal(shelfBackup.suggestedFilename(),'mediaforge-saved-listings.json');
+    // Playwright's disposable download behavior may report the blob UUID as the
+    // suggested name. Check the requested filename at the real browser API.
+    assert.equal(await page.evaluate(()=>globalThis.fixtureSavedListFilename),'mediaforge-saved-listings.json');
     const savedBytes=JSON.parse(await fs.readFile(await shelfBackup.path(),'utf8'));
     const exactShelf=await page.evaluate(()=>JSON.parse(localStorage.getItem('mediaforge.workshop.saved-listings.v1')));
     assert.deepEqual(savedBytes,{format:'mediaforge-saved-listings',version:1,listings:exactShelf});

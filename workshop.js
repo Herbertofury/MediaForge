@@ -1847,6 +1847,7 @@ const savedSearch=document.getElementById('saved-catalog-search');
 const savedStatus=document.getElementById('saved-catalog-status');
 const savedActionStatus=document.getElementById('catalog-save-status');
 const savedBackupDownload=document.getElementById('saved-catalog-export');
+const savedBackupDownloadStatus=document.getElementById('saved-catalog-export-status');
 const savedBackupFile=document.getElementById('saved-catalog-import');
 const savedBackupStatus=document.getElementById('saved-catalog-backup-status');
 const savedBackupRestore=document.getElementById('saved-catalog-restore');
@@ -1997,12 +1998,12 @@ savedBackupDownload.addEventListener('click',async event=>{
   savedBackupDownload.disabled=true;
   try{
     const output=buildSavedBackup(localStorage);
-    savedBackupStatus.textContent='Waiting for the browser to confirm the backup.';
+    savedBackupDownloadStatus.textContent='Waiting for the browser to confirm the backup.';
     await saveLocalBlob(new Blob([output],{type:'application/json;charset=utf-8'}),
       'mediaforge-saved-listings.json','Saved-listings backup');
-    savedBackupStatus.textContent='Saved-listings backup saved. All saved links are included.';
+    savedBackupDownloadStatus.textContent='Saved-listings backup saved. All saved links are included.';
   }catch(error){
-    savedBackupStatus.textContent='Backup not confirmed. '+String(error?.message||error).slice(0,150);
+    savedBackupDownloadStatus.textContent='Backup not confirmed. '+String(error?.message||error).slice(0,150);
   }finally{
     savedBackupWriting=false;
     savedBackupDownload.disabled=savedReadFailed||!savedCache.length;
