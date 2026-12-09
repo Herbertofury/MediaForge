@@ -132,12 +132,40 @@ const tenth=n=>Math.round(n*10)/10;
    assert.deepEqual(got,wanted,'bounded discovery keeps every fetched-only source beyond a timing-buffer-sized burst');
    await source.bringToFront();
    const turn=source.getByRole('textbox',{name:'Resource test input'});
-   const live=worker.evaluate(id=>chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0}),id);
+   const live=worker.evaluate(async id=>{
+    const opts={target:{tabId:id,frameIds:[0]}};
+    const trace=await chrome.scripting.executeScript({...opts,func:()=>{
+      const scheduler=globalThis.scheduler;
+      if(typeof scheduler?.yield!=='function')return false;
+      const original=Object.getOwnPropertyDescriptor(scheduler,'yield');
+      const run=scheduler.yield;
+      globalThis.__fixtureYieldCount=0;
+      Object.defineProperty(scheduler,'yield',{configurable:true,value:()=>{globalThis.__fixtureYieldCount++;return run.call(scheduler);}});
+      globalThis.__stopYieldFixture=()=>{
+        if(original)Object.defineProperty(scheduler,'yield',original);
+        else delete scheduler.yield;
+        const count=globalThis.__fixtureYieldCount;
+        delete globalThis.__fixtureYieldCount;delete globalThis.__stopYieldFixture;
+        return count;
+      };
+      return true;
+    }});
+    let yieldCount=null,result;
+    try {result=await chrome.tabs.sendMessage(id,{type:'mfgx:getPageState',force:true},{frameId:0});}
+    finally {
+      if(trace[0]?.result===true){
+        const stopped=await chrome.scripting.executeScript({...opts,func:()=>globalThis.__stopYieldFixture()});
+        yieldCount=stopped[0]?.result;
+      }
+    }
+    return {records:result.records,yieldCount};
+   },id);
    await turn.press('a');
    const checked=await live;
    assert.equal(await turn.inputValue(),'a');
    assert.deepEqual(checked.records.map(rec=>rec.url).filter(url=>url.startsWith(origin+'/timed-burst.svg?')).sort(),wanted);
    console.log('Media resource slices: both deep passes retained 360 exact fetched-only sources and accepted real browser input.');
+   console.log(JSON.stringify({explicitDeepScanSchedulerYields:checked.yieldCount}));
   }
   assert.ok(discovered.visible.includes(origin+'/feature.svg'),'Best Content retains visible feature');
   assert.ok(!discovered.visible.includes(origin+'/brand-logo.svg'),'Best Content hides fixture chrome');
