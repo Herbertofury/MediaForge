@@ -1962,7 +1962,7 @@
 
   // Explicit, bounded page-level observation. No monitoring when idle and no
   // entry attribution, URL or resource names shared with Workshop.
-  const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,pageShiftLimit=128,longTaskFloorMs=50;
+  const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,pageShiftLimit=128,pageFrameLimit=128,longTaskFloorMs=50;
   let activePageSample=null,lastSampleRoute='',sampleRouteVersion=0;
   function isWorkshopSender(sender){
     return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
@@ -2040,8 +2040,9 @@
     const start=performance.now(),url=location.href;
     if(lastSampleRoute!==url){lastSampleRoute=url;sampleRouteVersion++;}
     const comparisonScope=documentKey+'-'+sampleRouteVersion.toString(36);
-    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,shiftObserver,timer;
+    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,shiftObserver,frameObserver,timer;
     let shiftCount=0,shiftCapped=false;
+    let frameCount=0,frameMax=0,frameCapped=false;
     let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
     let playbackFinish;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
@@ -2087,6 +2088,18 @@
         shiftCount++;
       }
     }
+    function receiveFrames(entries){
+      for(const entry of entries){
+        if(frameCapped)break;
+        // Keep completed rendering frames only. A LoAF entry can also
+        // represent a task that never rendered. Never inspect script attribution.
+        if(!within(entry)||entry.duration<longTaskFloorMs||entry.startTime+entry.duration>start+pageSampleMs||
+           !Number.isFinite(entry.renderStart)||entry.renderStart<=0)continue;
+        if(frameCount===pageFrameLimit){frameCapped=true;break;}
+        frameCount++;
+        frameMax=Math.max(frameMax,entry.duration);
+      }
+    }
     function observe(type,receive,options={}){
       if(!supported.includes(type))return null;
       let observer;
@@ -2107,13 +2120,15 @@
         if(inputObserver)receiveInput(inputObserver.takeRecords());
         if(resourceObserver)receiveResources(resourceObserver.takeRecords());
         if(shiftObserver)receiveShifts(shiftObserver.takeRecords());
+        if(frameObserver)receiveFrames(frameObserver.takeRecords());
       }
-      taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();shiftObserver?.disconnect();
+      taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();shiftObserver?.disconnect();frameObserver?.disconnect();
       const playback=playbackFinish?.(Boolean(reason))??null;
       sendResponse(reason?{ok:false,reason}:{ok:true,comparisonScope,playback,
         tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
         inputMs:inputObserver?Math.round(inputMax):null,
         layoutShifts:shiftObserver?{count:shiftCount,truncated:shiftCapped}:null,
+        renderingFrames:frameObserver?{count:frameCount,maxMs:Math.round(frameMax),truncated:frameCapped}:null,
         resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped}:null});
     };
     const leave=()=>finish('changed');
@@ -2122,7 +2137,8 @@
     inputObserver=observe('event',receiveInput,{durationThreshold:16});
     resourceObserver=observe('resource',receiveResources);
     shiftObserver=observe('layout-shift',receiveShifts);
-    if(!taskObserver&&!inputObserver&&!resourceObserver&&!shiftObserver){
+    frameObserver=observe('long-animation-frame',receiveFrames);
+    if(!taskObserver&&!inputObserver&&!resourceObserver&&!shiftObserver&&!frameObserver){
       sendResponse({ok:false,reason:'unsupported'});return false;
     }
     playbackFinish=beginPlaybackObservation(start,start+pageSampleMs);
