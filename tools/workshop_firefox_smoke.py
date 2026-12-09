@@ -113,7 +113,7 @@ def qualify(args):
                 self.send_response(200)
                 self.send_header('Content-Type','text/html; charset=utf-8')
                 self.end_headers()
-                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next"><article><h1>Firefox reader fixture</h1><p>Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.</p></article>' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title><main><h1>Reviewed next page</h1><p>Exact text from the new document.</p></main>'
+                body = b'<!doctype html><title>Navigation test</title><link rel="next" href="fixture-next"><article><h1>Firefox reader fixture</h1><p>Keep &amp; preserve &lt;img src=https://never-load.invalid/.&gt; as text.</p></article><a class="fixture-next" href="fixture-next">Next fixture page</a>' if self.path.endswith('/fixture-start') else b'<!doctype html><title>Reviewed landing</title><main><h1>Reviewed next page</h1><p>Exact text from the new document.</p></main>'
                 self.wfile.write(body)
                 return
             if self.path != token+'/original.png':
@@ -209,6 +209,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 with ZipFile(candidate) as packaged:
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
+                    if b'id="chapter-next-selector"' in packaged.read('workshop.html'):
+                        expected['customNext']=True
                     if 'src/workshop/chapters-epub.mjs' in packaged.namelist():
                         expected['offlineEpub']=True
                 assert expected in rows,rows
@@ -217,6 +219,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                     print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
+                if 'customNext' in expected:
+                    print('Firefox Workshop: manually selected same-origin link previewed only after confirmation during '+reason+'.')
                 return 'offlineEpub' in expected
             supports_epub=install(xpi,initial_version,'install',None)
             if upgrade:
