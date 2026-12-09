@@ -39,6 +39,15 @@ or timestamp-addressed segment files). Unsupported,
 access-restricted, and incomplete streams do not
 silently save a preview or a partial file.
 
+## Direct-download recovery in the held Workshop candidate
+
+If you cancel a direct file download, **Retry download** in the sidebar
+tries the same original again. It is available only while the original
+source document and media are still current. Reloading or leaving the page
+clears the shortcut. MediaForge does not automatically retry, renew a
+restricted link, or offer the shortcut for access denials, expired media,
+or saves with an uncertain outcome.
+
 ## 0.5.3 release candidate
 
 On X use **GIF** on the post or the individual video. The control uses the post’s latest observed media, even if the playable file arrives after the post renders. If an already observed file is stale or incomplete, it can use another direct rendition of the same attachment. The source tab reports saved or explains why the file could not be read. Protected players, page URLs with no playable rendition, and unsupported codecs are not turned into partial GIFs.

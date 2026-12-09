@@ -191,6 +191,7 @@ const {chromium}=require('playwright');
    server.closeAllConnections();
    await new Promise(r=>server.close(r));
   }
+  assert.equal(path.dirname(await fs.realpath(temp)),parent,'only clean the owned receipt fixture');
   await fs.rm(temp,{recursive:true,force:true});
  }
 })().catch(e=>{console.error(e);process.exitCode=1;});
