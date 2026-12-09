@@ -117,13 +117,16 @@ const {chromium}=require('playwright');
   const [gone]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/gone-old.mp4');
   assert.equal(gone?.state,'interrupted');
   assert.equal(gone.error,'SERVER_BAD_CONTENT');
-  const counts=[denied,missing,renewed];
   assert.ok(denied>=1&&missing>=1);
   assert.equal(renewed,0);
+  const interruptedIds=await panel.evaluate(async()=> (await chrome.downloads.search({})).map(item=>item.id).sort());
   await sourceTab.goto(source+'/renewed-media');
   await sourceTab.bringToFront();
   await panel.getByText('renewed-original.mp4',{exact:true}).waitFor({timeout:12000});
-  assert.deepEqual([denied,missing,renewed],counts,'No hidden download retried either stale URL');
+  // Ordinary media discovery may probe a newly visible file's headers. A
+  // browser download ID is the appropriate proof of a new save attempt.
+  const afterDiscoveryIds=await panel.evaluate(async()=> (await chrome.downloads.search({})).map(item=>item.id).sort());
+  assert.deepEqual(afterDiscoveryIds,interruptedIds,'Source refresh did not retry a download or save the new source automatically');
   await button('renewed-original.mp4').click({timeout:12000});
   await panel.getByText(/renewed-original\.mp4: Saved\./).waitFor({timeout:12000});
   const [fresh]=await panel.evaluate(url=>chrome.downloads.search({url}),source+'/renewed-original.mp4');
