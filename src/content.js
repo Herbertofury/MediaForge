@@ -1767,15 +1767,71 @@
     return target ? {ok:true,source:page.href,target} : {ok:false,reason:'no-next'};
   }
 
+  // Explicit, bounded page-level observation. No monitoring when idle and no
+  // entry attribution, URL or resource names shared with Workshop.
+  const pageSampleMs=3000,pageTaskLimit=128;
+  let activePageSample=null;
+  function isWorkshopSender(sender){
+    return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
+      sender.url.split(/[?#]/u,1)[0]===chrome.runtime.getURL('workshop.html') &&
+      window===window.top && /^https?:$/.test(location.protocol);
+  }
+  function measurePageSample(token,sendResponse){
+    if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
+    if(!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')){
+      sendResponse({ok:false,reason:'unsupported'});return false;
+    }
+    const start=performance.now(),url=location.href;
+    let count=0,max=0,truncated=false,observer,timer;
+    function receive(entries){
+      for(const entry of entries){
+        if(truncated)break;
+        if(entry.startTime<start||entry.startTime>=start+pageSampleMs||
+           !Number.isFinite(entry.duration)||entry.duration<50)continue;
+        if(count===pageTaskLimit){truncated=true;break;}
+        count++;max=Math.max(max,entry.duration);
+      }
+    }
+    const finish=reason=>{
+      if(activePageSample?.token!==token)return;
+      activePageSample=null;clearTimeout(timer);
+      window.removeEventListener('pagehide',leave);
+      if(!reason&&url!==location.href)reason='changed';
+      if(!reason)receive(observer.takeRecords());
+      observer.disconnect();
+      sendResponse(reason?{ok:false,reason}:{ok:true,count,truncated,maxMs:Math.round(max)});
+    };
+    const leave=()=>finish('changed');
+    try {
+      observer=new PerformanceObserver(list=>receive(list.getEntries()));
+      observer.observe({type:'longtask'});
+    } catch {
+      observer?.disconnect();
+      sendResponse({ok:false,reason:'unsupported'});
+      return false;
+    }
+    activePageSample={token,finish};
+    window.addEventListener('pagehide',leave,{once:true});
+    timer=setTimeout(finish,pageSampleMs);
+    return true;
+  }
+
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
+    if(message.type==='mfgx:measurePageSample'||message.type==='mfgx:cancelPageSample'){
+      if(!isWorkshopSender(_sender)||typeof message.token!=='string'||!/^[-a-f0-9]{36}$/.test(message.token)){
+        sendResponse({ok:false,reason:'unavailable'});return false;
+      }
+      if(message.type==='mfgx:measurePageSample')return measurePageSample(message.token,sendResponse);
+      if(activePageSample?.token===message.token)activePageSample.finish('canceled');
+      sendResponse({ok:true});return false;
+    }
     if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection' || message.type==='mfgx:reviewedReadableArticle' || message.type==='mfgx:reviewedNextPage' || message.type==='mfgx:openReviewedNextPage') {
       const chapter=message.type==='mfgx:reviewedChapterSelection';
       const limit=chapter ? 32768 : 240;
       const nodes=chapter ? 1024 : 192;
-      if (_sender.id !== chrome.runtime.id || typeof _sender.url!=='string' ||
-          _sender.url.split(/[?#]/u,1)[0]!==chrome.runtime.getURL('workshop.html') || window !== window.top || !/^https?:$/.test(location.protocol)) {
+      if (!isWorkshopSender(_sender)) {
         sendResponse({ok:false,reason:'unavailable'});
         return false;
       }

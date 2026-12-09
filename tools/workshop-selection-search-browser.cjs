@@ -69,6 +69,37 @@ async function main() {
     const [workshop]=await Promise.all([context.waitForEvent('page'),panel.getByRole('link',{name:/Script Workshop/}).click()]);
     await workshop.waitForURL(url=>url.protocol==='chrome-extension:' && url.pathname==='/workshop.html',{timeout:6000});
     assert.ok(new URL(workshop.url()).searchParams.has('sourceTab'),'sidebar must bind the source tab');
+    await workshop.getByText('Workshop performance',{exact:true}).click();
+    const sampler=workshop.locator('#performance');
+    const sample=sampler.getByRole('button',{name:'Measure the source tab',exact:true});
+    const cancelSample=sampler.getByRole('button',{name:'Cancel page sample',exact:true});
+    const sampleState=sampler.locator('#page-sample-status');
+    // Establish that a wrong extension page is explicitly refused.
+    const unauthorized=await panel.evaluate(async url=>{
+      const [tab]=await chrome.tabs.query({url});
+      return chrome.tabs.sendMessage(tab.id,{type:'mfgx:measurePageSample',token:crypto.randomUUID()},{frameId:0});
+    },origin+'/');
+    assert.deepEqual(unauthorized,{ok:false,reason:'unavailable'});
+    await sample.click();
+    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    const runLongTask=async()=>source.evaluate(async ()=>{
+      await new Promise(resolve=>setTimeout(()=>{
+        const stop=performance.now()+110;
+        while(performance.now()<stop){}
+        resolve();
+      },220));
+    });
+    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*Page-level only/).waitFor({timeout:6500})]);
+    await sample.click();
+    await cancelSample.focus();
+    await workshop.keyboard.press('Enter');
+    await sampleState.getByText('Page sample canceled. Nothing was recorded.',{exact:true}).waitFor();
+    assert.equal(await sample.evaluate(node=>node===document.activeElement),true);
+    await sample.click();
+    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed/).waitFor({timeout:6500})]);
+    await workshop.getByText('Workshop performance',{exact:true}).click();
+    console.log('Workshop page sample: detected a real page-level long task, refused other extension pages, canceled and retried without script attribution.');
+
     await workshop.locator('#searchjumper-card').getByRole('link',{name:'Search selected text'}).click();
     const input=workshop.getByRole('textbox',{name:'Search words'});
     assert.equal(await input.inputValue(),'');
