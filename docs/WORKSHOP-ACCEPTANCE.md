@@ -34,6 +34,27 @@ The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c91
 
 Chinese language conversion, Select All Checkboxes, and mouse gestures are outside dedicated native parity. Generic compatibility is a separate future test, not a promise that these run today.
 
+The [pinned upstream ledger](workshop-upstream-ledger.json) inventories all
+35 userscript files across the two reviewed Hoothin trees. Twelve core and
+companion files were checked against their Git blob identities, with SHA-256,
+exact version and license declarations, and dependency/resource counts.
+The other entries are inventory only; the three requested exclusions are
+explicitly marked. No upstream script body or dependency ships in this
+ledger. A missing license declaration blocks reuse unless separately cleared;
+it is not proof that the author has never published a license elsewhere.
+This matters for Picviewer CE+, its distribution and PDF companion, the
+DownloadAllContent ZIP add-on, and the Easy Offline PikPak companion: unlike
+some adjacent files, their reviewed headers do not declare a license.
+
+The same ledger pins official license-file bytes for the named manager
+foundations. Greasemonkey's reviewed source contains an MIT notice even though
+the repository-level API reports no aggregate classification. The historical
+Tampermonkey source notice is kept separate from the behavior of currently
+distributed binaries. No production dependency or reuse approval is inferred.
+Run `python3 -B tools/workshop_upstream_audit.py` for the offline CI check or
+add `--verify-upstream` to compare the exact pins to the official GitHub
+trees and raw blobs on demand. There are no automatic upstream requests.
+
 ## Foundation comparison
 
 - [Violentmonkey v2.50.0](https://github.com/violentmonkey/violentmonkey/tree/f3f4e7f50e92f84e83076046171e042ecce6c4ff), MIT: first candidate for selective re-use. Its [metadata reference](https://github.com/violentmonkey/violentmonkey/blob/6244c05d8e7699ff0eb23f761cf3011cfeebe37f/src/common/userscript-meta.js) is useful for comparisons, not a scope authorization boundary.

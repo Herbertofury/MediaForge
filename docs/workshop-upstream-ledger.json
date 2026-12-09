@@ -1,0 +1,473 @@
+{
+  "schema": 1,
+  "repositories": {
+    "hoothin/UserScripts": {
+      "commit": "e12c9192996c81451c88a85d47950e38104f9b1d",
+      "license_file": null,
+      "source_boundary": "No repository-level license established; inspect individual files."
+    },
+    "hoothin/SearchJumper": {
+      "commit": "1d58de1ccd563c54f9fa72a7d38515af65aac34b",
+      "license_file": {
+        "path": "LICENSE",
+        "git_blob": "e62ec04cdeece724caeeeeaeb6ae1f6af1bb6b9a",
+        "sha256": "605e9047a563c5c8396ffb18232aa4304ec56586aee537c45064c6fb425e44ad",
+        "size": 35129
+      },
+      "source_boundary": "Repository GPL-3.0 notice; script declares MPL-2.0 separately. Treat them as distinct."
+    },
+    "violentmonkey/violentmonkey": {
+      "commit": "f3f4e7f50e92f84e83076046171e042ecce6c4ff",
+      "license_file": {
+        "path": "LICENSE",
+        "git_blob": "29c348af75ac3b29b8195fea1e55af20806489c7",
+        "sha256": "f996dce5391963ed6badd93ad9e2ce2f957b2ad4e587112ea63b1f26317dfb57",
+        "size": 1063
+      },
+      "source_boundary": "MIT notice at the v2.50.0 source pin; review vendored dependencies separately."
+    },
+    "scriptscat/scriptcat": {
+      "commit": "45ab315afe43e9e4042b762829763cc4c6cb703e",
+      "license_file": {
+        "path": "LICENSE",
+        "git_blob": "f288702d2fa16d3cdf0035b15a9fcbc552cd88e7",
+        "sha256": "3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986",
+        "size": 35149
+      },
+      "source_boundary": "GPL-3.0 notice at the v1.5.2 source pin; comparisons only."
+    },
+    "greasemonkey/greasemonkey": {
+      "commit": "6080f9161d8f87780a1fc652e8418f9fd4627974",
+      "license_file": {
+        "path": "LICENSE.mit",
+        "git_blob": "0bff3a0275fae3d7009e683fc69f50bf14a47823",
+        "sha256": "6f74c80499d6fa88169e224c6c810976abeaebfe5bb6b77c42f9578ec065a0d8",
+        "size": 1276
+      },
+      "source_boundary": "Pinned 4.14 source has an MIT license file; GitHub's aggregate classification is NOASSERTION."
+    },
+    "erosman/firemonkey": {
+      "commit": "107a3d09ccbf4dfc59e84e6b7ea51821aa603685",
+      "license_file": {
+        "path": "LICENSE",
+        "git_blob": "a612ad9813b006ce81d1ee438dd784da99a54007",
+        "sha256": "1f256ecad192880510e84ad60474eab7589218784b9a50bc7ceee34c2b91f1d5",
+        "size": 16725
+      },
+      "source_boundary": "MPL-2.0 notice at the v3.12 source pin; comparisons only."
+    },
+    "Tampermonkey/tampermonkey": {
+      "commit": "cdfc253c07267104de29d8cebb88fcd621ae5167",
+      "license_file": {
+        "path": "COPYING",
+        "git_blob": "20d40b6bceca3a6c0237d7455ebf1820aeff3680",
+        "sha256": "c53a65c2fd561c87eaabf1072ef5dcab8653042bc15308465f52413585eb6271",
+        "size": 35146
+      },
+      "source_boundary": "GPL-3.0 notice applies to the historical public tree, not the current store package."
+    }
+  },
+  "scripts": [
+    {
+      "repository": "hoothin/SearchJumper",
+      "path": "searchJumper.user.js",
+      "git_blob": "7497e27bf78bd2dd6006546d78feb21f79ac3ac7",
+      "size": 1015788,
+      "scope": "core",
+      "sha256": "740c4b724895e751ebb521f250fc85a3a87683f7988732b639d7d5405c9acc1a",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MPL-2.0"
+        ],
+        "versions": [
+          "1.9.33"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 1,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "A Real Me/ARealMe.user.js",
+      "git_blob": "3655abe22699d60486ed975ac81bf6cac3b9e92f",
+      "size": 713,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Anti-anti-pic-stealing-link/Anti-anti-pic-stealing-link.user.js",
+      "git_blob": "b06e85b3f939577d10b720e86cd4ad05c73217f8",
+      "size": 2059,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Appinn Comment/AppinnComment.user.js",
+      "git_blob": "46076e191bcb107d374ea17ee6adcb67c49d2547",
+      "size": 2202,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Bilibili Bangumi Cover/Bilibili Bangumi Cover.user.js",
+      "git_blob": "a58766b8c712b904344d3c177995a069bc72695e",
+      "size": 1981,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "BingBgForBaidu/BingBgForBaidu.user.js",
+      "git_blob": "ba0fa83239641a0264061c17bb92c9d2db2a05b7",
+      "size": 28123,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "BingBgForBaidu/BingBgForGoogle.user.js",
+      "git_blob": "dba6149ffdbac93dbe2fad278921a5242c75d0b6",
+      "size": 11411,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Disable AD of ThisAV/Disable AD of ThisAV.user.js",
+      "git_blob": "5a9a04457a02ae9ab6fe4da9b29f3494df8508e4",
+      "size": 2346,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "DownloadAllContent/DownloadAllContent.user.js",
+      "git_blob": "de600e6dc11789723b33905183e3233789957239",
+      "size": 112062,
+      "scope": "core",
+      "sha256": "abd331236625140601a76c2285ab8e6f876ae4c8d2103cb1ef3d1ed7f6c1095f",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MIT License"
+        ],
+        "versions": [
+          "2.8.3.19"
+        ],
+        "match_declarations": 3,
+        "include_declarations": 0,
+        "dependency_declarations": 0,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "DownloadAllContent/DownloadAllContentSavaAsZIP.user.js",
+      "git_blob": "73c8e6a5ad67fca069b191c80a8c8b675b777d11",
+      "size": 8076,
+      "scope": "companion",
+      "sha256": "e0286583ef0f53a504210b07d95f02a3c942065c7f0a6aa3c05c98b5b1681c05",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "0.6.1"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 1,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Easy offline/Easy offline pikpak.user.js",
+      "git_blob": "8550d395dc093391331b4e04dab3efd560ce15af",
+      "size": 11788,
+      "scope": "companion",
+      "sha256": "34de36634671fd64c594afae7cf9c53e7a48ab5fa3e332d2b954e1f46d71b885",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "2024-08-16"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 1,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Easy offline/Easy offline.user.js",
+      "git_blob": "a95eadbffb303b03d0457a6208648d6aa0d47762",
+      "size": 89592,
+      "scope": "core",
+      "sha256": "068d323280d9a0a6d42d5896a23b3979b201ed5dbecf84bbcd65bf85efd78256",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MIT License"
+        ],
+        "versions": [
+          "1.9.41"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 2,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "FlashViewer-HTML5 Video/flashViewer.user.js",
+      "git_blob": "e3f508f5e90a1ccfff3e34433e5494cc34b52575",
+      "size": 193865,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Greasyfork Search with Sleazyfork Results include/Greasyfork Search with Sleazyfork Results include.user.js",
+      "git_blob": "2bc62d8dc76a44b4e1c95b122d987df99e585f53",
+      "size": 27859,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "HacgGodTurn/HacgGodTurn.user.js",
+      "git_blob": "1573d17cc0852ecb8ca7a6f17eec762d21cc5c34",
+      "size": 113253,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Highlight Every Code/Highlight Every Code.user.js",
+      "git_blob": "0889dcbe642de8912d32c37b056c0e0aff3c8dc2",
+      "size": 12178,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Invite Code Tool/Invite Code Tool.user.js",
+      "git_blob": "d71fdb7412fc798f332d8cce6805de3b877daf8f",
+      "size": 5417,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "JiandanHero/JiandanHero.user.js",
+      "git_blob": "07c65e4583cc4b8851d1ce895692c972dc165f6a",
+      "size": 17091,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Kill Baidu AD/Kill Baidu AD.user.js",
+      "git_blob": "565821eb870326beb4bab3144a35b9a06746f43e",
+      "size": 25248,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Kill TieBa AD/Kill TieBa AD.user.js",
+      "git_blob": "0f50fddde70fa95adf9fd821aa09e474944a1639",
+      "size": 5251,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Messi/messi.user.js",
+      "git_blob": "0a1df6ef6e5a4ad03a1330ff22a743c3ea44e451",
+      "size": 489,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "MoreSteamRatings/MoreSteamRatings.user.js",
+      "git_blob": "4d2648921e6b69b596d00a5ea0144bb569a7d800",
+      "size": 5386,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Mouse Gestures/Mouse Gestures.user.js",
+      "git_blob": "c8ad161e1b2a0dc1a521dc4cad7bfdae2cdfe3aa",
+      "size": 16064,
+      "scope": "excluded"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Pagetual/pagetual.user.js",
+      "git_blob": "062c12809c799c36823afd09446f988537795ef3",
+      "size": 785238,
+      "scope": "core",
+      "sha256": "84e7ae6e4fbf099f1fb947aebdfb46e4f17a656e099e66a1d576c838491644d5",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MPL-2.0"
+        ],
+        "versions": [
+          "1.9.37.134"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 0,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Picviewer CE+/Picviewer CE+.user.js",
+      "git_blob": "bd3b22eed48d731fe9b292d55cebc1f84933c7b2",
+      "size": 1235653,
+      "scope": "core",
+      "sha256": "c2b31b7a53c6ee1fec2699091d1a7b8b503682028a07efcf7a6c0d2040090e65",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "2026.9.29.1"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 3,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Picviewer CE+/dist.user.js",
+      "git_blob": "603fb4525e8bdfd878e6aca03830265fe971319c",
+      "size": 1235694,
+      "scope": "companion",
+      "sha256": "8aa8a50dc9c8dfad31942bb261c40d82ce868a5c701c321f20228d1c6acb2dcf",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "2026.9.29.1"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 3,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Picviewer CE+/pvcep_pdf_addon.user.js",
+      "git_blob": "f6147345eb8736f84c12634ffcd1c5f15b883f2c",
+      "size": 4231,
+      "scope": "companion",
+      "sha256": "c70d8c613f67544a7700ca54d530fbf832556d5bf9bc4a42d0c4d6004014f066",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "2024-06-29"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 1,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "RandomSexyPic/randomSexyPic.user.js",
+      "git_blob": "dd3d3ecce237d021e9fe628fc3383ab5ac02ca65",
+      "size": 34806,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "SearchJumper/HideSaladict.user.js",
+      "git_blob": "82c6a5274902af514199cc4efa61b51bbb01dcff",
+      "size": 766,
+      "scope": "companion",
+      "sha256": "0646457d870b50ef873d195cf96d4159cabda3b41a6a3d528e580e9bc37404f9",
+      "header": {
+        "complete": true,
+        "licenses": [],
+        "versions": [
+          "2024-07-19"
+        ],
+        "match_declarations": 1,
+        "include_declarations": 0,
+        "dependency_declarations": 0,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Select All Checkboxes/Select All Checkboxes.user.js",
+      "git_blob": "c1f21be5ac6936a8aa5ee9dcf7971ede1f2a2ea5",
+      "size": 3869,
+      "scope": "excluded"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Switch Traditional Chinese and Simplified Chinese/Switch Traditional Chinese and Simplified Chinese.user.js",
+      "git_blob": "38bafb561f11eac4ef63d01d55e6b1495c4d8cf7",
+      "size": 105497,
+      "scope": "excluded"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "T66y tool/T66y tool.user.js",
+      "git_blob": "ccffc060607b8bfb14537460c098ac80efd443f5",
+      "size": 23561,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "True URL downloads/True URL downloads.user.js",
+      "git_blob": "72ba19d8f27f01aebd4fb09fddc6e4f535f1e96a",
+      "size": 93550,
+      "scope": "core",
+      "sha256": "bf391149d6b5ab40e4b459937e6ff098ff6463a668984a7961905cfa67cddbd6",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MIT License"
+        ],
+        "versions": [
+          "1.22.16.1"
+        ],
+        "match_declarations": 0,
+        "include_declarations": 2,
+        "dependency_declarations": 2,
+        "resource_declarations": 0
+      }
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "Valentine's Day/Valentine's Day.user.js",
+      "git_blob": "c29d1ff718079f6c50d75e935df13424da642c67",
+      "size": 5422,
+      "scope": "inventory-only"
+    },
+    {
+      "repository": "hoothin/UserScripts",
+      "path": "X-Downloader/X-Downloader.user.js",
+      "git_blob": "72531dfbd906327e3d2c6d708d71562e8d19ea46",
+      "size": 8138,
+      "scope": "core",
+      "sha256": "272b8bd2f8356fa17978e36a71a58ac72786ed3e266d44220b869418221ae487",
+      "header": {
+        "complete": true,
+        "licenses": [
+          "MIT"
+        ],
+        "versions": [
+          "2025-08-18"
+        ],
+        "match_declarations": 2,
+        "include_declarations": 0,
+        "dependency_declarations": 0,
+        "resource_declarations": 0
+      }
+    }
+  ]
+}
