@@ -1579,6 +1579,7 @@ const articleRead=document.getElementById('article-read');
 const chapterForm=document.getElementById('chapter-form');
 const chapterTitle=document.getElementById('chapter-title');
 const chapterText=document.getElementById('chapter-text');
+const chapterDiscard=document.getElementById('chapter-discard');
 const chapterStatus=document.getElementById('chapter-status');
 const chapterRows=document.getElementById('chapter-rows');
 const chapterDownload=document.getElementById('chapter-download');
@@ -1642,10 +1643,12 @@ function showChapterReview(r,article){
   return true;
 }
 async function readChapter(article) {
-  if(selectionTab===null)return;
-  chapterPending=null;
-  chapterForm.hidden=true;
-  chapterText.value='';
+  if(selectionTab===null||articleRead.disabled)return;
+  if(chapterPending){
+    chapterStatus.textContent='Add or discard this chapter preview before reading another passage.';
+    chapterStatus.focus();
+    return;
+  }
   articleRead.disabled=chapterRead.disabled=true;
   chapterStatus.textContent=article?'Reading this page’s article only.':'Reading the selected text only.';
   try {
@@ -1656,6 +1659,17 @@ async function readChapter(article) {
 }
 chapterRead.addEventListener('click',()=>void readChapter(false));
 articleRead.addEventListener('click',()=>void readChapter(true));
+function clearChapterPreview(){
+  chapterPending=null;
+  chapterForm.hidden=true;
+  chapterTitle.value=chapterText.value='';
+}
+chapterDiscard.addEventListener('click',()=>{
+  if(!chapterPending)return;
+  clearChapterPreview();
+  chapterStatus.textContent='Preview discarded. Your draft is unchanged.';
+  chapterStatus.focus();
+});
 chapterForm.addEventListener('submit',event=>{
   event.preventDefault();
   if(!chapterPending)return;
@@ -1664,9 +1678,7 @@ chapterForm.addEventListener('submit',event=>{
     chapterStatus.textContent='This exact passage is already in the draft.';return;
   }
   chapterDraft.push({...chapterPending,name:cleanChapterTitle(chapterTitle.value)||'Untitled chapter'});
-  chapterPending=null;
-  chapterForm.hidden=true;
-  chapterText.value='';
+  clearChapterPreview();
   renderChapters();
   chapterStatus.textContent='Added to this tab’s draft. Nothing downloaded yet.';
   chapterStatus.focus();

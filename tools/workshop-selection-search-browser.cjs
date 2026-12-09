@@ -341,6 +341,7 @@ async function main() {
     await workshop.locator('#downloadallcontent-card').getByRole('link',{name:'Save selected chapters'}).click();
     const readChapter=chapters.getByRole('button',{name:'Read a chapter selection'});
     const addChapter=chapters.getByRole('button',{name:'Add chapter to draft'});
+    const discardChapter=chapters.getByRole('button',{name:'Discard chapter preview',exact:true});
     const downloadChapters=chapters.getByRole('button',{name:'Download chapters as text'});
     const title=chapters.getByRole('textbox',{name:'Chapter title'});
     const text=chapters.getByRole('textbox',{name:'Reviewed chapter text'});
@@ -354,6 +355,12 @@ async function main() {
     assert.equal(await text.inputValue(),'Opening line & moon.\n\nSecond paragraph.');
     assert.equal(await downloadChapters.isEnabled(),false);
     await title.fill('First chapter');
+    await source.evaluate(()=>getSelection().removeAllRanges());
+    await readChapter.press('Enter');
+    await chapters.getByText('Add or discard this chapter preview before reading another passage.',{exact:true}).waitFor({timeout:5000});
+    assert.equal(await title.inputValue(),'First chapter');
+    assert.equal(await text.inputValue(),'Opening line & moon.\n\nSecond paragraph.');
+    assert.equal(await chapters.locator('#chapter-rows > li').count(),0);
     await addChapter.click();
     await chapters.getByText('First chapter',{exact:true}).waitFor();
     await source.locator('#editable').focus();
@@ -374,6 +381,10 @@ async function main() {
     await readChapter.click();
     await addChapter.click();
     await chapters.getByText('This exact passage is already in the draft.',{exact:true}).waitFor();
+    await discardChapter.press('Enter');
+    await chapters.getByText('Preview discarded. Your draft is unchanged.',{exact:true}).waitFor();
+    assert.equal(await text.isVisible(),false);
+    assert.equal(await chapters.locator('#chapter-rows > li').count(),2);
     await chapters.getByRole('button',{name:'Move up chapter 2',exact:true}).click();
     await downloadSession.send('Browser.setDownloadBehavior',{behavior:'deny'});
     await downloadChapters.click();
@@ -500,9 +511,14 @@ async function main() {
     assert.equal(await chapters.locator('ol li').count(),2,'reading does not silently add a chapter');
     await source.goto(origin+'/landmark/ambiguous');
     await article.click();
+    await chapters.getByText('Add or discard this chapter preview before reading another passage.',{exact:true}).waitFor();
+    assert.equal(await text.inputValue(),'Documentation body\n\nKeep the manual.');
+    await discardChapter.press('Enter');
+    await article.click();
     await chapters.getByText('More than one main reading area is visible. Select the passage you want instead.',{exact:true}).waitFor();
     assert.equal(await text.isVisible(),false);
     console.log('Workshop semantic docs reader: sole main landmark read; hidden, editor and navigation text excluded; multiple main areas refused.');
+    console.log('Workshop chapter review: pending title and text survive a second read; keyboard discard leaves the ordered draft unchanged.');
     await chapters.getByText('Review the site’s next-page link',{exact:true}).click();
     const findNext=chapters.getByRole('button',{name:'Find the next-page link',exact:true});
     const openNext=chapters.getByRole('button',{name:'Open reviewed next page',exact:true});

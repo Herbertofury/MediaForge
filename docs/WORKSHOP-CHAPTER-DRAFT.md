@@ -6,6 +6,11 @@ source page, read and review it in Workshop, optionally edit its title,
 and add it to the draft. Repeat on another page of the same source tab.
 Move or remove entries, then explicitly download one UTF-8 text file.
 
+Add or discard the current preview before reading another passage.
+Requesting a second read never replaces the preview, even after the source
+page changes. **Discard chapter preview** clears only the unadded text and
+its title, leaving the ordered draft intact.
+
 No automatic fetching, sessions, links, checkout data, scripts or
 dependencies are imported. A user-initiated read uses the top document’s
 active selection only and refuses text in editors, empty or oversized
