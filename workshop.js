@@ -2483,24 +2483,29 @@ companionCheck.addEventListener('click',async()=>{
     const url=new URL(origin);
     if(url.origin!==origin||url.protocol!=='https:'||url.port||url.username||url.password||origin.includes('*'))throw Error();
   }catch{companionStatus.textContent='Enter an exact HTTPS origin without a path, port, or wildcard.';return;}
+  const reviewedText=editorText.value;
   let bytes;
-  try{bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);}
+  try{bytes=exportSourceDraft(sourceDraft,reviewedText,editorEndings.value);}
   catch(error){companionStatus.textContent=error.message;return;}
   let worker;
   try{worker=new Worker(new URL('./src/workshop/native-compatibility-worker.mjs',import.meta.url),{type:'module'});}
-  catch{companionStatus.textContent='Could not start the local declaration check.';return;}
+  catch{companionStatus.textContent='Could not start the local compatibility check.';return;}
   const job=companionJob=runOneShotWorker(worker,{bytes,origin},5000);
-  companionCheck.disabled=true;companionStatus.textContent='Checking the reviewed declarations locally.';
+  companionCheck.disabled=true;companionStatus.textContent='Checking declarations and classic JavaScript syntax locally.';
   const result=await job.result;
   if(companionJob!==job)return;
   companionJob=null;companionCheck.disabled=false;
   if(result.state!=='message'||result.data?.ok!==true){
-    companionStatus.textContent=result.state==='deadline'?'Declaration check timed out. No verdict was made.':
+    companionStatus.textContent=result.state==='deadline'?'Compatibility check timed out. No verdict was made.':
       result.data?.message||'The draft could not be checked. Nothing was installed.';
+    if(Number.isInteger(result.data?.line)&&Number.isInteger(result.data?.column)){
+      const jump=draftLocationButton(reviewedText,result.data,'Go to syntax error at ');
+      if(jump){const row=element('li');row.append(jump);companionRows.append(row);}
+    }
     return;
   }
   const {grants,timing,matches,excluded,fingerprint}=result.data;
-  companionStatus.textContent='This draft passes the companion declaration check. Browser access, runtime behavior, and script safety are not verified.';
+  companionStatus.textContent='This draft passes local declaration and classic syntax checks. Browser access, runtime behavior, and script safety are not verified.';
   companionRows.append(element('li','Matching paths: '+matches+'; exclusions: '+excluded),
     element('li','Timing: '+timing),element('li','Declared grants: '+grants.join(', ')),
     element('li','Draft fingerprint: '+fingerprint));
