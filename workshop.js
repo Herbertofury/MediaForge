@@ -575,6 +575,15 @@ compareForm.addEventListener('submit', event => {
     compareResult.append(evidence);
   }
   if (report.identityChanged) compareResult.append(element('p','The name or namespace changed. Check that this is the intended script.'));
+  const shared=Object.entries(report.sharedDeclarations??{}).filter(([,count])=>count>0);
+  if(shared.length){
+    const note=element('div','');
+    note.className='compare-file-evidence';
+    note.append(element('strong','Different scripts share exact declarations'));
+    note.append(element('p',shared.map(([key,count])=>count+' shared @'+key).join(' · ')+'.'));
+    note.append(element('p','Matching text is a review clue, not a conflict or duplicate request. Exclusions, timing and actual behavior are not evaluated.'));
+    compareResult.append(note);
+  }
   if (report.unknown.length) compareResult.append(element('p','Unrecognized declarations: '+report.unknown.map(key=>'@'+key).join(', ')+'. Review these even if unchanged.'));
   showDeclarationChanges(compareResult,report);
   compareStatus.focus();

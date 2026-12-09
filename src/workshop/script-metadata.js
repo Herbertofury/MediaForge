@@ -224,5 +224,13 @@ export function compareUserscriptMetadata(current, proposed) {
     changes.push({key,before,after,review:reviewFirst.has(key)||unknown.includes(key)});
   }
   changes.sort((a,b)=>Number(b.review)-Number(a.review));
-  return {status:'compared',changes,unknown,identityChanged:changes.some(change=>change.key==='namespace'||change.key==='name')};
+  const identityChanged=changes.some(change=>change.key==='namespace'||change.key==='name');
+  // Counts of distinct, exact declarations, not glob intersection, URL
+  // equivalence, permission, compatibility, or duplicate runtime requests.
+  const sharedDeclarations=identityChanged?Object.fromEntries(['match','include','require'].map(key=>{
+    const proposedValues=new Set(next.fields[key]??[]);
+    const count=[...new Set(old.fields[key]??[])].filter(value=>value&&proposedValues.has(value)).length;
+    return [key,count];
+  })):null;
+  return {status:'compared',changes,unknown,identityChanged,sharedDeclarations};
 }
