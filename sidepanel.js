@@ -835,6 +835,7 @@ async function mapLimit(items,limit,fn) {
 }
 
 async function probeAllMetadata(source,gen) {
+  if(gen!==probeGeneration)return;
   const candidates=source.filter(r=>!r.nonDownloadable&&r.url&&!/^blob:/i.test(r.url)&&(!Number(r.sizeBytes)||needsImageDimensions(r)));
   // Preserve complete probing, but put likely user-content first so meaningful
   // media reaches accurate size/resolution state before page chrome and junk.
@@ -1039,7 +1040,31 @@ retrySettingsLoad?.addEventListener('click',()=>{
   loadSettings();
 });
 async function savePreferencePatch(patch){const r=await sendRuntime({type:'mfgx:setSettings',settings:patch});if(r?.ok)settings=r.settings||settings;return r;}
-async function saveSettings(){if(settingsFields.disabled)return;const patch={};for(const id of settingIds){const el=$(`#${id}`);if(!el)continue;let value=el.type==='checkbox'?el.checked:el.value;if(id==='gifFps'||id==='gifMaxWidth')value=Number(value)||0;patch[id]=value;}const wasAuto=settings.autoProbeSizes;const r=await savePreferencePatch(patch);if(r?.ok&&activeTabId)sendTab(activeTabId,{type:'mfgx:rescan'});if(!wasAuto&&settings.autoProbeSizes){const pg=++probeGeneration;probeAllMetadata(records,pg).catch(()=>{});}}
+async function saveSettings() {
+  if(settingsFields.disabled)return;
+  const patch={};
+  for(const id of settingIds){
+    const el=$('#'+id);
+    if(!el)continue;
+    let value=el.type==='checkbox'?el.checked:el.value;
+    if(id==='gifFps'||id==='gifMaxWidth')value=Number(value)||0;
+    patch[id]=value;
+  }
+  const wasAuto=settings.autoProbeSizes!==false;
+  const result=await savePreferencePatch(patch);
+  if(!result?.ok)return;
+  const isAuto=settings.autoProbeSizes!==false;
+  if(wasAuto&&!isAuto){
+    probeGeneration++;
+    if(!metadataProgress.hidden){
+      metadataProgress.hidden=true;
+      setPill(visibleRecords.length+'/'+records.length);
+    }
+  } else if(!wasAuto&&isAuto) {
+    const active=++probeGeneration;
+    probeAllMetadata(records,active).catch(()=>{});
+  }
+}
 for(const id of settingIds){const el=$(`#${id}`);el?.addEventListener(id==='folder'?'change':'input',()=>{clearTimeout(refreshTimer);refreshTimer=setTimeout(saveSettings,140);});}
 
 function invalidatePage(){

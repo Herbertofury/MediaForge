@@ -182,8 +182,17 @@ download bytes are unchanged.
 In six interleaved Windows Chromium pairs, the previous build issued
 12 to 24 initial held preview requests; the candidate issued 6 every time.
 All 24 previews could still load, and filtering did not start retired
-queued previews. The
-same gallery regression verified preserved keyboard focus and exact file
+queued previews. The same gallery regression verified preserved keyboard focus and exact file
 bytes. Reproduce with tools/gallery-thumbnail-queue-browser.cjs and a
 packaged extension. This measures extension-gallery pressure, not website
 transfer speed or a network benchmark across all providers.
+
+## Settings do not rescan the page
+
+Saving export quality, download options or other ordinary settings does
+not trigger full media discovery. Content code reacts only where a
+setting actually changes a page UI control. Changing the X toolbar toggle
+updates the mounted posts' controls without a separate full media scan.
+Turning off automatic metadata probing stops sending more batches and
+discards outstanding results; already-issued browser requests may finish.
+An explicit deep rescan remains available.
