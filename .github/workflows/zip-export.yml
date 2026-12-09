@@ -53,7 +53,7 @@ jobs:
             test "$GITHUB_REF_NAME" = "v$version"
             test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           else
-            python3 -B tools/workshop_release_gate.py
+            python3 -B tools/workshop_release_gate.py --matrix
           fi
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - name: Use the official Ubuntu archive on EC2 runners

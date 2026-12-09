@@ -83,6 +83,20 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid commit, run or scope"):
             gate.evaluate(self.policy, "0.5.71")
 
+    def test_matrix_routes_each_requirement_without_altering_acceptance(self):
+        before = copy.deepcopy(self.policy)
+        rows = {key: (state, owner, dependencies, receipts)
+                for key, state, owner, dependencies, receipts in gate.coverage_rows(self.policy)}
+        self.assertEqual(len(rows), 20)
+        self.assertEqual({owner for _, owner, _, _ in rows.values()}, {1, 98, *range(99, 106)})
+        self.assertEqual(rows['media'][1:3], (1, []))
+        self.assertEqual(rows['release-acceptance'][1:3], (98, [1, 105]))
+        for row in before['requirements']:
+            state, owner, dependencies, receipts = rows[row['key']]
+            self.assertEqual((state, receipts), (row['status'], len(row['evidence'])))
+            self.assertNotIn(owner, dependencies)
+        self.assertEqual(self.policy, before)
+
     def test_ready_cannot_ignore_candidate_only_rows(self):
         self.policy["state"] = "ready"
         self.policy["requirements"][-1]["status"] = "candidate"

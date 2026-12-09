@@ -83,7 +83,12 @@ An unshipped first-party scheduling primitive preserves complete results and yie
 
 ## Next release contract
 
-The machine-readable [release rows](workshop-release-gate.json) track the full 20-section acceptance. A validated candidate may have local or CI proof but remains unverified until scope and receipt are reviewed. A fully verified row needs exact commit, hosted run, and a human-readable tested scope. Automated syntax checks cannot independently prove those external claims. Run `python3 -B tools/workshop_release_gate.py --report` to list open rows with scoped partial receipts. A partial receipt can show useful progress without satisfying the row. The public package command supports an explicit preflight:
+The machine-readable [release rows](workshop-release-gate.json) track the full 20-section acceptance. A validated candidate may have local or CI proof but remains unverified until scope and receipt are reviewed. A fully verified row needs exact commit, hosted run, and a human-readable tested scope. Automated syntax checks cannot independently prove those external claims. Run `python3 -B tools/workshop_release_gate.py --report` to list open rows with scoped partial receipts. A partial receipt can show useful progress without satisfying the row.
+Run `python3 -B tools/workshop_release_gate.py --matrix` to see all 20
+rows, their owning GitHub issue, related acceptance tracks, current state
+and scoped receipt counts. Use the owning issue for follow-up instead of
+creating duplicate gates. The matrix is generated from the same data as
+the public packager, so it cannot report a separate release verdict. The public package command supports an explicit preflight:
 
 ```sh
 python3 -B tools/workshop_release_gate.py --public
