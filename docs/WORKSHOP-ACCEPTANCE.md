@@ -35,6 +35,15 @@ declaration positions rather than adding URLs or pins to the diagnostic.
 No dependency is fetched; a difference is a reason to review, not proof
 of a duplicate request, incompatible code or failed integrity.
 
+For [documented Tampermonkey checksum fragments](https://www.tampermonkey.net/documentation.php?ext=iikm&q=sri),
+a single SHA-256 declaration in hex or canonical padded Base64 can be
+compared as bytes for the same exact dependency address. This distinguishes
+equal checksums written differently, distinct checksums, and a counterpart
+with no fragment. Multiple fragments, malformed strings, other algorithms
+and manager-specific enforcement are not evaluated. The evidence list shows
+only declaration positions and the relationship, never the addresses or
+the checksum values. It does not verify or acquire the dependency bytes.
+
 ## Verified source inventory, not a feature-completion verdict
 
 The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.

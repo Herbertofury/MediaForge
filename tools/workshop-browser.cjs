@@ -969,6 +969,24 @@ let emittedBackupFiles=0;
     assert.doesNotMatch(await deps.textContent(),/https:|sha256=/);
     assert.deepEqual(attempts,[],'dependency comparison never fetches declarations');
     console.log('Workshop shared dependency review: exact address with differing fragments flagged without fetching or echoing the address.');
+    const depUrl='https://dependencies.example.invalid/private-pin.js?token=fixture';
+    const beforePin=Buffer.alloc(32,171),afterPin=Buffer.alloc(32,197);
+    const dependency=(url,pin='')=>'@require '+url+(pin?'#'+pin:'');
+    const dependencyEarlier=[dependency(depUrl,'sha256='+beforePin.toString('hex')),
+      dependency(depUrl+'&item=2','sha256='+beforePin.toString('hex')),dependency(depUrl+'&item=3','sha256='+beforePin.toString('hex'))];
+    const dependencyLater=[dependency(depUrl,'sha256-'+beforePin.toString('base64')),
+      dependency(depUrl+'&item=2','sha256-'+afterPin.toString('base64')),dependency(depUrl+'&item=3')];
+    await current.fill(makeScope('Current pin fixture',dependencyEarlier));
+    await proposed.fill(makeScope('Proposed pin fixture',dependencyLater));
+    await compareScope.click();
+    const pairRows=deps.locator('li');
+    await pairRows.nth(0).getByText('Same declared SHA-256 checksum, written differently.',{exact:true}).waitFor();
+    await pairRows.nth(1).getByText('Different declared SHA-256 checksums. One file cannot match both.',{exact:true}).waitFor();
+    await pairRows.nth(2).getByText('Proposed declaration has no integrity fragment.',{exact:true}).waitFor();
+    assert.equal(await pairRows.count(),3);
+    assert.doesNotMatch(await deps.textContent(),/private-pin|token=|sha256[=-]|ababab/);
+    assert.deepEqual(attempts,[],'a checksum declaration comparison must not fetch or execute the dependency');
+    console.log('Workshop checksum comparison: exact hex and Base64 equivalence, distinct pins and a missing fragment shown without fetching or echoing details.');
     await page.getByRole('button',{name:'Clear comparison',exact:true}).click();
     assert.equal(await current.inputValue(),'');
     assert.equal(await proposed.inputValue(),'');
