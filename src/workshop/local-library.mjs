@@ -15,19 +15,24 @@ export async function fingerprintLocalBytes(bytes) {
   return {id:[...new Uint8Array(sha)].map(n=>n.toString(16).padStart(2,'0')).join(''),size};
 }
 
-export async function previewLibraryFile(file) {
-  if (!file || !file.size || file.size > MAX_LIBRARY_BYTES) throw Error('Choose between 1 byte and 256 KiB.');
-  const bytes = await file.arrayBuffer();
-  if (bytes.byteLength !== file.size) throw Error('Could not read the complete selected file.');
+function inspectLibrarySource(bytes) {
   let text;
-  try { text = new TextDecoder('utf-8',{fatal:true}).decode(bytes); }
-  catch { throw Error('Choose a UTF-8 userscript file.'); }
-  const report = inspectUserscriptMetadata(text);
-  if (report.status !== 'ok' || report.fields.name?.length !== 1) throw Error('Choose a complete userscript with one declared name.');
-  const safeText = value => value.slice(0,160).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,'\ufffd');
-  const fingerprint = await fingerprintLocalBytes(bytes);
-  return {bytes, entry:{...fingerprint,name:safeText(report.fields.name[0]),version:safeText(report.fields.version?.[0] || ''),
-    addedAt:Date.now()}};
+  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);}
+  catch {throw Error('Choose a UTF-8 userscript file.');}
+  const report=inspectUserscriptMetadata(text);
+  if(report.status!=='ok'||report.fields.name?.length!==1) throw Error('Choose a complete userscript with one declared name.');
+  return report.fields;
+}
+async function librarySnapshot(bytes,fields=inspectLibrarySource(bytes)) {
+  const safeText=value=>value.slice(0,160).replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,'\ufffd');
+  const fingerprint=await fingerprintLocalBytes(bytes);
+  return {bytes,entry:{...fingerprint,name:safeText(fields.name[0]),version:safeText(fields.version?.[0]||''),addedAt:Date.now()}};
+}
+export async function previewLibraryFile(file) {
+  if(!file||!file.size||file.size>MAX_LIBRARY_BYTES)throw Error('Choose between 1 byte and 256 KiB.');
+  const bytes=await file.arrayBuffer();
+  if(bytes.byteLength!==file.size)throw Error('Could not read the complete selected file.');
+  return librarySnapshot(bytes);
 }
 
 function connect() {
@@ -136,33 +141,75 @@ export async function exportInactiveBackup() {
   return JSON.stringify({format:backupFormat,version:1,files});
 }
 
+// JSON.parse validates JSON grammar; this separate lexical pass refuses
+// ambiguous duplicate keys (including escaped spellings) and excessive nesting.
+function verifyBackupKeys(text){
+  const stack=[];
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(c==='{'||c==='['){
+      if(stack.length>=64)throw Error('Backup contains too many nested sections.');
+      stack.push(c==='{'?new Set():null);
+    }else if(c==='}'||c===']')stack.pop();
+    else if(c==='"'){
+      const start=i++;
+      for(;text[i]!=='"';i++)if(text[i]==='\\')i++;
+      let next=i+1;
+      while(text[next]===' '||text[next]==='\t'||text[next]==='\n'||text[next]==='\r')next++;
+      if(text[next]!==':')continue;
+      const key=JSON.parse(text.slice(start,i+1)),seen=stack.at(-1);
+      if(seen.has(key))throw Error('Backup contains duplicate JSON fields. Nothing was restored.');
+      seen.add(key);
+    }
+  }
+}
+function decodeOriginal(encoded){
+  if(typeof encoded!=='string'||!encoded.length||encoded.length>4*Math.ceil(MAX_LIBRARY_BYTES/3))
+    throw Error('Backup contains missing or oversized file data.');
+  try {
+    const binary=atob(encoded);
+    if(!binary.length||binary.length>MAX_LIBRARY_BYTES||btoa(binary)!==encoded)throw Error('Noncanonical Base64');
+    return Uint8Array.from(binary,char=>char.charCodeAt(0)).buffer;
+  }catch {throw Error('Backup contains invalid file data.');}
+}
+async function reviewTampermonkey(data) {
+  if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_COPIES)
+    throw Error('Choose a Tampermonkey File export version 1 with 1 to 12 originals.');
+  const identities=new Set(),copies=[];
+  for(const record of data.scripts){
+    const bytes=decodeOriginal(record?.source);
+    const fields=inspectLibrarySource(bytes);
+    const identity=JSON.stringify([fields.namespace?.[0]||'',fields.name[0]]);
+    if(identities.has(identity))throw Error('Tampermonkey backup contains a duplicate script identity. Nothing was restored.');
+    identities.add(identity);
+    copies.push(await librarySnapshot(bytes,fields));
+  }
+  return {copies,source:'tampermonkey'};
+}
 export async function previewInactiveBackup(file) {
-  if(!file?.size || file.size>MAX_BACKUP_BYTES) throw Error('Choose a Workshop backup under 4.01 MiB.');
+  if(!file?.size||file.size>MAX_BACKUP_BYTES)throw Error('Choose a local backup under 4.01 MiB.');
   const bytes=await file.arrayBuffer();
-  if(bytes.byteLength!==file.size) throw Error('Could not read the complete backup.');
-  let data;
-  try {data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+  if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
+  let data,text;
+  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
   catch {throw Error('This is not a valid Workshop backup.');}
-  if(!data || data.format!==backupFormat || data.version!==1 || !Array.isArray(data.files) ||
-    data.files.length>MAX_COPIES || Object.keys(data).length!==3) throw Error('Unsupported Workshop backup.');
-  const copies=[];
-  const seen=new Set();
-  for(const record of data.files) {
-    if(!record || Object.keys(record).length!==2 || typeof record.sha256!=='string' ||
-      !/^[0-9a-f]{64}$/.test(record.sha256) || seen.has(record.sha256) || typeof record.base64!=='string' ||
-      record.base64.length>4*Math.ceil(MAX_LIBRARY_BYTES/3)) throw Error('Backup contains an invalid or duplicate entry.');
-    let binary;
-    try {
-      binary=atob(record.base64);
-      if (btoa(binary)!==record.base64) throw Error('Noncanonical Base64');
-    } catch {throw Error('Backup contains invalid file data.');}
-    const decoded=Uint8Array.from(binary,char=>char.charCodeAt(0));
-    const snapshot=await previewLibraryFile(new Blob([decoded]));
-    if(snapshot.entry.id!==record.sha256) throw Error('A backup file does not match its fingerprint. Nothing was restored.');
+  verifyBackupKeys(text);
+  if(data&&Object.hasOwn(data,'scripts')&&!Object.hasOwn(data,'format')&&!Object.hasOwn(data,'files')){
+    if(bytes.byteLength>4*1024*1024)throw Error('Choose a Tampermonkey JSON backup of at most 4 MiB.');
+    return reviewTampermonkey(data);
+  }
+  if(!data||data.format!==backupFormat||data.version!==1||!Array.isArray(data.files)||
+    data.files.length>MAX_COPIES||Object.keys(data).length!==3)throw Error('Unsupported Workshop backup.');
+  const copies=[],seen=new Set();
+  for(const record of data.files){
+    if(!record||Object.keys(record).length!==2||typeof record.sha256!=='string'||
+      !/^[0-9a-f]{64}$/.test(record.sha256)||seen.has(record.sha256))throw Error('Backup contains an invalid or duplicate entry.');
+    const snapshot=await librarySnapshot(decodeOriginal(record.base64));
+    if(snapshot.entry.id!==record.sha256)throw Error('A backup file does not match its fingerprint. Nothing was restored.');
     seen.add(record.sha256);
     copies.push(snapshot);
   }
-  return copies;
+  return {copies,source:'workshop'};
 }
 
 export function restoreInactiveBackup(copies) {
