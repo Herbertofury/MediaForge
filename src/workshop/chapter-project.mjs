@@ -1,3 +1,5 @@
+import {parseStrictJSON} from './strict-json.mjs';
+
 export const MAX_PROJECT_BYTES=2_500_000;
 const chapterCap=12;
 const format='mediaforge-chapter-project';
@@ -35,9 +37,11 @@ export function buildChapterProject(chapters){
 export function previewChapterProject(bytes){
   if(!ArrayBuffer.isView(bytes)||!bytes.byteLength||bytes.byteLength>MAX_PROJECT_BYTES)
     throw Error('Use a local chapter project within the file size limit.');
-  let project;
-  try {project=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
-  catch {throw Error('The chapter project is not valid UTF-8 JSON. Nothing was added.');}
+  const project=parseStrictJSON(bytes,{
+    invalid:'The chapter project is not valid UTF-8 JSON. Nothing was added.',
+    tooDeep:'The chapter project has too many nested sections. Nothing was added.',
+    duplicate:'The chapter project contains duplicate JSON fields. Nothing was added.',
+  });
   if(!exactKeys(project,['format','version','chapters'])||project.format!==format||project.version!==1)
     throw Error('This is not a supported chapter project. Nothing was added.');
   return checkedChapters(project.chapters);

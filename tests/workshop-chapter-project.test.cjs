@@ -14,6 +14,9 @@ test('a portable chapter project is an exact reviewed text/order round trip',asy
 test('project parser refuses malformed, oversized or private-linked addresses',async()=>{
   const {previewChapterProject,buildChapterProject,MAX_PROJECT_BYTES}=await modulePromise;
   assert.throws(()=>previewChapterProject(Uint8Array.from([0xff,0xfe])),/valid UTF-8 JSON/);
+  const duplicated='{"format":"mediaforge-chapter-project","version":1,"chapters":[],"chapte\\u0072s":'+JSON.stringify([row()])+'}';
+  assert.throws(()=>previewChapterProject(encode(duplicated)),/duplicate JSON fields/);
+  assert.throws(()=>previewChapterProject(encode('['.repeat(65)+']'.repeat(65))),/too many nested sections/);
   assert.throws(()=>previewChapterProject(new Uint8Array(MAX_PROJECT_BYTES+1)),/file size/);
   assert.throws(()=>previewChapterProject(encode('{"format":"mediaforge-chapter-project","version":2,"chapters":[]}')),/not a supported/);
   assert.throws(()=>buildChapterProject([{...row(),host:'example.invalid?token=secret'}]),/invalid title, source host/);
