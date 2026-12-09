@@ -1371,6 +1371,13 @@ let emittedBackupFiles=0;
     assert.doesNotMatch(await hints.nth(8).textContent(),/private-fixture/);
     console.log('Workshop callback diagnostics: exact observer, hot event and inline-listener findings without execution or destination disclosure.');
     console.log('Workshop repeated layout and requests: exact local draft locations without any network or destination disclosure.');
+    await editorText.fill([
+      '// ==UserScript==','// @name Local timer review fixture','// ==/UserScript==',
+      'function repeat(){ globalThis.setTimeout(repeat, 500); }'
+    ].join('\n'));
+    await syntax.click();
+    await editor.getByText(/Named function passes its own name to a short timeout/).waitFor();
+    console.log('Workshop self-scheduled timer hint: isolated lexical finding shown from a reviewed draft without starting a timer.');
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);
     console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');
