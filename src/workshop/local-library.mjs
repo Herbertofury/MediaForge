@@ -106,3 +106,78 @@ export function readLocalCopy(id) {
     request.onsuccess=()=>done(request.result);
   });
 }
+
+const backupFormat='mediaforge-inactive-library';
+export const MAX_BACKUP_BYTES=4*1024*1024+4096;
+
+export async function exportInactiveBackup() {
+  const copies=await transaction([metadata,originals],'readonly',(tx,done)=>{
+    const found=tx.objectStore(metadata).getAll(undefined,MAX_COPIES+1);
+    found.onsuccess=()=>{
+      const result=found.result.map(entry=>({entry}));
+      if(result.length>MAX_COPIES) {tx.abort();return;}
+      for(const copy of result) {
+        const request=tx.objectStore(originals).get(copy.entry.id);
+        request.onsuccess=()=>{copy.bytes=request.result;};
+      }
+      done(result);
+    };
+  });
+  copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
+  const files=[];
+  for(const {entry,bytes} of copies) {
+    const checked=await fingerprintLocalBytes(bytes);
+    if(checked.id!==entry.id || checked.size!==entry.size) throw Error('A saved copy no longer matches its fingerprint.');
+    const raw=new Uint8Array(bytes);
+    let binary='';
+    for(let start=0;start<raw.length;start+=8192) binary+=String.fromCharCode(...raw.subarray(start,start+8192));
+    files.push({sha256:entry.id,base64:btoa(binary)});
+  }
+  return JSON.stringify({format:backupFormat,version:1,files});
+}
+
+export async function previewInactiveBackup(file) {
+  if(!file?.size || file.size>MAX_BACKUP_BYTES) throw Error('Choose a Workshop backup under 4.01 MiB.');
+  const bytes=await file.arrayBuffer();
+  if(bytes.byteLength!==file.size) throw Error('Could not read the complete backup.');
+  let data;
+  try {data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+  catch {throw Error('This is not a valid Workshop backup.');}
+  if(!data || data.format!==backupFormat || data.version!==1 || !Array.isArray(data.files) ||
+    data.files.length>MAX_COPIES || Object.keys(data).length!==3) throw Error('Unsupported Workshop backup.');
+  const copies=[];
+  const seen=new Set();
+  for(const record of data.files) {
+    if(!record || Object.keys(record).length!==2 || typeof record.sha256!=='string' ||
+      !/^[0-9a-f]{64}$/.test(record.sha256) || seen.has(record.sha256) || typeof record.base64!=='string' ||
+      record.base64.length>4*Math.ceil(MAX_LIBRARY_BYTES/3)) throw Error('Backup contains an invalid or duplicate entry.');
+    let binary;
+    try {
+      binary=atob(record.base64);
+      if (btoa(binary)!==record.base64) throw Error('Noncanonical Base64');
+    } catch {throw Error('Backup contains invalid file data.');}
+    const decoded=Uint8Array.from(binary,char=>char.charCodeAt(0));
+    const snapshot=await previewLibraryFile(new Blob([decoded]));
+    if(snapshot.entry.id!==record.sha256) throw Error('A backup file does not match its fingerprint. Nothing was restored.');
+    seen.add(record.sha256);
+    copies.push(snapshot);
+  }
+  return copies;
+}
+
+export function restoreInactiveBackup(copies) {
+  return transaction([metadata,originals],'readwrite',(tx,done)=>{
+    const entries=tx.objectStore(metadata), files=tx.objectStore(originals);
+    const find=entries.getAllKeys(undefined,MAX_COPIES+1);
+    find.onsuccess=()=>{
+      const known=new Set(find.result);
+      const additions=copies.filter(({entry})=>!known.has(entry.id));
+      if(known.size+additions.length>MAX_COPIES) {done({full:true});return;}
+      for(const {entry,bytes} of additions) {
+        entries.add(entry);
+        files.add(bytes,entry.id);
+      }
+      done({added:additions.length,skipped:copies.length-additions.length});
+    };
+  });
+}

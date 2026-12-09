@@ -159,6 +159,19 @@
       <p id="local-library-status" class="inspection-state" role="status" tabindex="-1"></p>
       <p id="local-library-empty" class="hint">No inactive copies saved.</p>
       <ul id="local-library-rows" class="local-library-rows"></ul>
+      <details class="pane" id="inactive-backup">
+        <summary>Back up or restore inactive copies</summary>
+        <p class="hint">Includes original script files only. Keep this backup private if your scripts contain personal data. Permissions, approvals, and browser settings are never included.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="backup-download">Download library backup</button>
+        </div>
+        <form class="rules-form" id="backup-form">
+          <label for="backup-file">Choose a Workshop backup</label>
+          <input id="backup-file" type="file" accept=".json,application/json">
+          <button type="submit" class="button button-primary" id="backup-restore" disabled>Restore inactive copies</button>
+        </form>
+        <div id="backup-status" class="inspection-state" role="status" tabindex="-1"></div>
+      </details>
     </details>
     <details class="pane rules compare" id="compare">
       <summary>Compare script versions</summary>

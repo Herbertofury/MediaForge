@@ -1,6 +1,6 @@
 import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-preview.mjs';
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
-import {fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {exportInactiveBackup, previewInactiveBackup, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 const modeKey = 'mediaforge.workshop.layout.v1';
@@ -757,5 +757,70 @@ localForm.addEventListener('submit',async event=>{
     if(turn!==localGeneration) return;
     localSave.disabled=false;
     sayLocal('Not saved. Keep the original file and retry.');
+  }
+});
+
+const backupDownload=document.getElementById('backup-download');
+const backupInput=document.getElementById('backup-file');
+const backupRestore=document.getElementById('backup-restore');
+const backupStatus=document.getElementById('backup-status');
+let backupGeneration=0, backupPreview;
+const sayBackup=message=>{backupStatus.textContent=message;};
+backupDownload.addEventListener('click',async()=>{
+  backupDownload.disabled=true;
+  try {
+    const data=await exportInactiveBackup();
+    const href=URL.createObjectURL(new Blob([data],{type:'application/json'}));
+    const link=element('a','');
+    link.href=href;
+    link.download='mediaforge-inactive-library.json';
+    link.click();
+    setTimeout(()=>URL.revokeObjectURL(href),1000);
+    sayBackup('Backup download requested. No approvals or settings included.');
+  } catch(error) {sayBackup(error.message);}
+  finally {backupDownload.disabled=false;}
+});
+backupInput.addEventListener('change',async()=>{
+  const turn=++backupGeneration;
+  backupPreview=undefined;
+  backupRestore.disabled=true;
+  const file=backupInput.files[0];
+  if(!file) {sayBackup('');return;}
+  sayBackup('Checking all file fingerprints locally.');
+  try {
+    const copies=await previewInactiveBackup(file);
+    if(turn!==backupGeneration)return;
+    backupPreview=copies;
+    backupRestore.disabled=!copies.length;
+    sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
+    if(copies.length){
+      const names=element('ul','');
+      for(const {entry} of copies) names.append(element('li',storedName(entry)+(entry.version ? ' · '+entry.version : '')));
+      backupStatus.append(names);
+    }
+  } catch(error) {if(turn===backupGeneration)sayBackup(error.message);}
+});
+document.getElementById('backup-form').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!backupPreview?.length || backupRestore.disabled) return;
+  const copies=backupPreview;
+  backupInput.disabled=backupRestore.disabled=true;
+  try {
+    const result=await restoreInactiveBackup(copies);
+    if(result.full){
+      sayBackup('Not enough room for every copy. Remove unused copies, then retry. Nothing was restored.');
+      backupRestore.disabled=false;
+    } else {
+      backupPreview=undefined;
+      backupInput.value='';
+      await renderLocalCopies();
+      sayBackup(result.added+' restored inactive; '+result.skipped+' already saved. No scripts were installed.');
+    }
+  } catch(error) {
+    sayBackup(error.message);
+    backupRestore.disabled=false;
+  } finally {
+    backupInput.disabled=false;
+    backupStatus.focus();
   }
 });
