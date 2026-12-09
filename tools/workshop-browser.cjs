@@ -927,16 +927,18 @@ let emittedBackupFiles=0;
       'setInterval(()=>{window.workshopParserFixture=true}, 8);',
       'document.querySelectorAll("*");',
       'watch.observe(document.body,{subtree:true,attributes:true});',
-      'for (;;) { break; }'
+      'for (;;) { break; }',
+      'setInterval(()=>document.querySelectorAll("article a"), 500);'
     ].join('\n'));
     await syntax.click();
     await editor.getByRole('heading',{name:'Potential performance hotspots',exact:true}).waitFor();
     const hints=editor.locator('#source-performance-warnings li');
-    assert.equal(await hints.count(),4);
+    assert.equal(await hints.count(),5);
     assert.match(await hints.nth(0).textContent(),/^Line 1, column 1: Interval/);
     assert.match(await hints.nth(1).textContent(),/^Line 2, column 1: Query/);
     assert.match(await hints.nth(2).textContent(),/^Line 3, column 1: Subtree/);
     assert.match(await hints.nth(3).textContent(),/^Line 4, column 1: Open-ended/);
+    assert.match(await hints.nth(4).textContent(),/^Line 5, column 17: This loop or interval queries the page repeatedly/);
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);
     console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');

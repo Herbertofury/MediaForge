@@ -15,16 +15,37 @@ function documentRoot(node) {
   return ident(node,'document') ||
     (member(node,'documentElement') || member(node,'body')) && ident(node.object,'document');
 }
-function shape(node){
+const callback = node=>node?.type==='ArrowFunctionExpression'||node?.type==='FunctionExpression';
+function interval(node) {
+  return node?.type==='CallExpression' && (ident(node.callee,'setInterval') ||
+    member(node.callee,'setInterval')&&(ident(node.callee.object,'window')||ident(node.callee.object,'globalThis')));
+}
+function repeatingField(node,key) {
+  switch(node.type) {
+    case 'ForStatement': return key==='body'||key==='test'||key==='update';
+    case 'ForInStatement':
+    case 'ForOfStatement': return key==='body';
+    case 'WhileStatement':
+    case 'DoWhileStatement': return key==='body'||key==='test';
+    default: return false;
+  }
+}
+function queue(stack,child,repeated,explicitCallback=false) {
+  if(typeof child?.type!=='string')return;
+  // Declaring a nested function isn't evidence that it is repeatedly
+  // called. Only inline interval callbacks start their own repeat path.
+  stack.push(explicitCallback||(repeated&&!callback(child)&&child.type!=='FunctionDeclaration')?[child]:child);
+}
+function shape(node,repeated){
   if((node.type==='WhileStatement'||node.type==='DoWhileStatement') &&
       node.test.type==='Literal'&&node.test.value===true ||
       node.type==='ForStatement'&&node.test===null) return 'open-loop';
   if(node.type!=='CallExpression')return null;
   const {callee,arguments:args}=node;
-  const timer=ident(callee,'setInterval') ||
-    member(callee,'setInterval')&&(ident(callee.object,'window')||ident(callee.object,'globalThis'));
-  if(timer && args[1]?.type==='Literal'&&typeof args[1].value==='number' &&
+  if(interval(node) && args[1]?.type==='Literal'&&typeof args[1].value==='number' &&
       args[1].value>=0 && args[1].value<=16) return 'short-interval';
+  if(repeated&&member(callee,'querySelectorAll')&&documentRoot(callee.object))
+    return 'repeated-document-query';
   if(member(callee,'querySelectorAll') && ident(callee.object,'document') &&
       args[0]?.type==='Literal' && typeof args[0].value==='string' && args[0].value.trim()==='*') return 'whole-document-query';
   if(member(callee,'observe')&&documentRoot(args[0])&&
@@ -37,9 +58,9 @@ export function inspectPerformanceShapes(tree) {
   const stack=[tree], findings=[];
   let visited=0, count=0;
   while(stack.length && visited<visitLimit){
-    const node=stack.pop();
+    const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     visited++;
-    const code=shape(node);
+    const code=shape(node,repeated);
     if(code){
       count++;
       if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1});
@@ -48,8 +69,11 @@ export function inspectPerformanceShapes(tree) {
     for(const key of Object.keys(node).reverse()){
       const value=node[key];
       if(Array.isArray(value)){
-        for(let i=value.length-1;i>=0;i--)if(typeof value[i]?.type==='string')stack.push(value[i]);
-      } else if(typeof value?.type==='string')stack.push(value);
+        const runsRepeatedly=repeated||repeatingField(node,key);
+        for(let i=value.length-1;i>=0;i--)queue(stack,value[i],runsRepeatedly,key==='arguments'&&i===0&&callback(value[i])&&interval(node));
+      } else if(typeof value?.type==='string'){
+        queue(stack,value,repeated||repeatingField(node,key));
+      }
     }
   }
   return {findings,count,truncated:stack.length>0};
