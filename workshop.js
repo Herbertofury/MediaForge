@@ -945,6 +945,7 @@ backupInput.addEventListener('change',()=>{
     backupPreview=copies;
     syncBackupCount();
     sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
+    if(result.source==='tampermonkey')backupStatus.append(element('p','Tampermonkey File export. Settings, values and permissions will not be restored.'));
     if(copies.length){
       const names=element('ul','');
       for(const {entry} of copies)names.append(element('li',storedName(entry)+(entry.version ? ' · '+entry.version : '')));

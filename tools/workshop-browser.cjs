@@ -257,6 +257,31 @@ async function main() {
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
     console.log('Workshop backup recovery: unresponsive worker terminated once, no partial restore, focus restored, same file retried.');
+    const directOriginal=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),
+      Buffer.from('// ==UserScript==\r\n// @name Direct Tampermonkey Fixture\r\n// @namespace local-test\r\n' +
+        '// @grant none\r\n// ==/UserScript==\r\nthrow Error("must not run");\r\n')]);
+    const tmRow={source:directOriginal.toString('base64'),enabled:true,storage:{private:'not copied'},
+      resources:[{source:'https://example.invalid/no-migration-fetch'}]};
+    const directBackup={version:'1',scripts:[tmRow],settings:{irrelevant:'brace } : \\"'}};
+    await uploadBackup({...directBackup,scripts:[tmRow,tmRow]});
+    await page.getByText(/duplicate script identity/).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false);
+    const encodedShape=JSON.stringify(directBackup).replace('"version":"1"', '"version":"1", "\\u0076ersion" : "1"');
+    await backupFile.setInputFiles({name:'ambiguous.json',mimeType:'application/json',buffer:Buffer.from(encodedShape)});
+    await page.getByText(/duplicate JSON fields/).waitFor();
+    assert.equal(await backupRestore.isEnabled(),false);
+    await uploadBackup(directBackup);
+    await page.getByText('Tampermonkey File export. Settings, values and permissions will not be restored.',{exact:true}).waitFor();
+    assert.equal(await libraryRows.count(),1);
+    await backupRestore.click();
+    await page.getByText('1 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+    const directRow=libraryRows.filter({hasText:digest(directOriginal)});
+    const [directFile]=await Promise.all([page.waitForEvent('download'),directRow.getByRole('button',{name:/^Download copy of /}).click()]);
+    assert.deepEqual(await fs.readFile(await directFile.path()),directOriginal);
+    await directRow.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await directRow.waitFor({state:'detached'});
+    assert.equal(attempts.length,networkBeforeBackup);
+    console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
     for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
       ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP],['Greasemonkey',process.env.MFGX_GM_CONVERTED_BACKUP],
       ['Tampermonkey',process.env.MFGX_TM_CONVERTED_BACKUP]]) {
