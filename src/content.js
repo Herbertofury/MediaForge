@@ -1531,20 +1531,46 @@
   }
 
   const observer = new MutationObserver((mutations) => {
-    let pageChanged = false;
+    const elements = new Set();
+    let pageChanged = false, overflow = false;
+    // A delivery can report both a newly inserted root and every nested
+    // addition. Visit each covered subtree once, with a bounded full fallback.
+    function added(element) {
+      if (overflow) return;
+      if (elements.size >= 2048) {
+        overflow = true;
+        elements.clear();
+      } else elements.add(element);
+    }
     for (const mutation of mutations) {
       for (const node of mutation.addedNodes || []) {
         pageChanged = true;
         if (node instanceof Element) {
-          queueScan(node);
-          if (node.matches?.('style,link[rel~="stylesheet"]') || node.querySelector?.('style,link[rel~="stylesheet"]')) stylesheetCacheDirty = true;
+          added(node);
           shadowRootsDirty = true;
         }
       }
-      if(mutation.type==='attributes'&&mutation.target.matches('video,video source')){
-        queueScan(mutation.target);pageChanged=true;
+      if (mutation.type === 'attributes' && mutation.target.matches('video,video source')) {
+        added(mutation.target);
+        pageChanged = true;
       }
       if ((mutation.removedNodes?.length || 0) > 0) pageChanged = true;
+    }
+    if (overflow) {
+      stylesheetCacheDirty = true;
+      queueScan(null, true);
+    } else {
+      for (const element of elements) {
+        let parent = element.parentElement;
+        let covered = false;
+        for (let depth = 0; parent && depth < 16; depth++, parent = parent.parentElement) {
+          if (elements.has(parent)) { covered = true; break; }
+        }
+        if (covered) continue;
+        if (!stylesheetCacheDirty && (element.matches('style,link[rel~="stylesheet"]') ||
+            element.querySelector('style,link[rel~="stylesheet"]'))) stylesheetCacheDirty = true;
+        queueScan(element);
+      }
     }
     if (pageChanged) mediaRevision++;
   });
