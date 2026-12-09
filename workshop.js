@@ -871,8 +871,10 @@ const pageComparison=document.getElementById('page-sample-comparison');
 const pageComparisonRows=document.getElementById('page-sample-comparison-values');
 const savePageComparison=document.getElementById('save-page-comparison');
 const pageComparisonSaveStatus=document.getElementById('page-comparison-save-status');
-let pageSample=null,sampleOrigin=null,priorPageSample=null,pageComparisonReport=null,comparisonSaving=false;
-const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,{type,token,origin:sampleOrigin},{frameId:0});
+let pageSample=null,sampleTarget=null,priorPageSample=null,pageComparisonReport=null,comparisonSaving=false;
+// The full target is transient and sent only to this extension's content script.
+const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,
+  type==='mfgx:measurePageSample'?{type,token,target:sampleTarget}:{type,token},{frameId:0});
 async function readPageSampleTarget(){
   if(selectionTab===null)return;
   try {
@@ -880,7 +882,7 @@ async function readPageSampleTarget(){
     const url=new URL(tab.url);
     if(!['http:','https:'].includes(url.protocol)||url.username||url.password)
       throw Error('Unsupported source');
-    sampleOrigin=url.origin;
+    sampleTarget=url.href;
     pageSampleTarget.textContent='Source: '+url.host;
     startPageSample.hidden=false;
   } catch {pageSampleStatus.textContent='Open Workshop from a web page to measure its source tab.';}
@@ -946,7 +948,7 @@ function finishPageSample(job,message,stop=false){
   if(stop)void requestSample('mfgx:cancelPageSample',job.token).catch(()=>{});
 }
 startPageSample.addEventListener('click',async event=>{
-  if(!event.isTrusted||!sampleOrigin||pageSample)return;
+  if(!event.isTrusted||!sampleTarget||pageSample)return;
   const job=pageSample={token:crypto.randomUUID()};
   hidePageComparison();
   startPageSample.disabled=true;cancelPageSample.hidden=false;

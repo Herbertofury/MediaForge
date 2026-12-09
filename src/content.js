@@ -2141,7 +2141,7 @@
         sendResponse({ok:false,reason:'unavailable'});return false;
       }
       if(message.type==='mfgx:measurePageSample'){
-        if(message.origin!==location.origin){sendResponse({ok:false,reason:'changed'});return false;}
+        if(message.target!==location.href){sendResponse({ok:false,reason:'changed'});return false;}
         return measurePageSample(message.token,sendResponse);
       }
       if(activePageSample?.token===message.token)activePageSample.finish('canceled');
