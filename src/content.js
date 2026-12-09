@@ -84,7 +84,7 @@
     if (area !== 'local') return;
     for (const key of Object.keys(settings)) if (changes[key]) settings[key] = changes[key].newValue;
     if (changes.integratePicviewer || changes.preferPicviewerBar || changes.hoverTools) updateHoverSettings();
-    queueScan();
+    if (isX && changes.xButtons) queueScan(null, true);
   });
 
   function dedupeRecords(records) {
@@ -1315,10 +1315,14 @@
   }
 
   function decorateXArticle(article) {
-    if (!settings.xButtons || !isX) return;
+    if (!isX) return;
+    const existing = article.querySelector(':scope .mfgx-x-slot');
+    if (!settings.xButtons) {
+      existing?.remove();
+      return;
+    }
     const records = xMediaForArticle(article);
     const selectClip = records => records.find(r=>r.type==='gif'&&X.gifConvertible(r))||records.find(X.gifConvertible);
-    const existing = article.querySelector(':scope .mfgx-x-slot');
     if(existing){
       existing.hidden=!records.length;
       existing.querySelector('.mfgx-x-gif').hidden=!selectClip(records);

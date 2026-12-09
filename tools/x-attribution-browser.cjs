@@ -36,7 +36,7 @@ const {chromium}=require('playwright');
    const url=route.request().url();
    if(url.startsWith('chrome-extension://'))return route.continue();
    if(url===home) return route.fulfill({contentType:'text/html',body:
-    '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><div data-testid="User-Name"><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></div></article></main>'});
+    '<title>Creator fixture</title><main><article><a href="https://other.example/NotOwner/status/111112222"><time>Unrelated</time></a><div data-testid="User-Name"><a href="/ClipOwner/status/'+own+'"><time>Own post</time></a></div><div role="group"><button data-testid="like">Like</button></div></article></main>'});
    if(url.startsWith('https://pbs.twimg.com/'))return route.fulfill({contentType:'image/svg+xml',body:
      '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="teal"/></svg>'});
    const key=new URL(url).pathname.split('/').at(-1);
@@ -160,6 +160,34 @@ const {chromium}=require('playwright');
   assert.deepEqual(await worker.evaluate(()=>globalThis.selectedDownloadUrls),expected,
    'photo hover saves that attachment, not the first photo in its surrounding post');
   console.log(JSON.stringify({exactPhotoHover:true,bestRenditionRequested:true,knownAuthorSurvived:true,repostNotAssigned:true,bestRenditionUpdated:true,retainedAllThreeRenditions:true,bitrateStaysWithItsOwnFile:true,domVariantWinsForSameAsset:true,wrongAssetExcludedFromCreator:true}));
+
+  await page.locator('.mfgx-x-slot').first().waitFor();
+  await panel.evaluate(()=>{
+    window.forcedFromSettings=0;
+    const original=sendTab;
+    sendTab=(...args)=>{
+      if(args[1]?.type==='mfgx:rescan')window.forcedFromSettings++;
+      return original(...args);
+    };
+  });
+  await panel.getByRole('button',{name:'Settings',exact:true}).click();
+  const settingsDialog=panel.getByRole('dialog',{name:'Settings'});
+  await settingsDialog.getByLabel('GIF frame rate').selectOption('30');
+  await panel.waitForFunction(()=>settings.gifFps===30);
+  assert.equal(await panel.evaluate(()=>window.forcedFromSettings),0);
+  assert.equal(await page.locator('.mfgx-x-slot').count(),1);
+  const toggle=settingsDialog.locator('#xButtons');
+  await toggle.uncheck();
+  await page.locator('.mfgx-x-slot').waitFor({state:'detached'});
+  await toggle.check();
+  await page.locator('.mfgx-x-slot').first().waitFor();
+  assert.equal(await panel.evaluate(()=>window.forcedFromSettings),0);
+  await panel.evaluate(()=>{probeGeneration=90;metadataProgress.hidden=false;});
+  const auto=settingsDialog.locator('#autoProbeSizes');
+  await auto.uncheck();
+  await panel.waitForFunction(()=>settings.autoProbeSizes===false&&probeGeneration===91&&metadataProgress.hidden);
+  assert.equal(await panel.evaluate(()=>window.forcedFromSettings),0);
+  console.log('Settings work boundary: GIF changes do not force discovery, X control toggles work, disabled auto-probes stop further work.');
  }finally{
   await context?.close();
   await fs.rm(temp,{recursive:true,force:true});
