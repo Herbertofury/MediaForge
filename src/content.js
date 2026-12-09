@@ -1907,7 +1907,7 @@
 
   // Explicit, bounded page-level observation. No monitoring when idle and no
   // entry attribution, URL or resource names shared with Workshop.
-  const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,longTaskFloorMs=50;
+  const pageSampleMs=3000,pageTaskLimit=128,pageResourceLimit=128,pageShiftLimit=128,longTaskFloorMs=50;
   let activePageSample=null,lastSampleRoute='',sampleRouteVersion=0;
   function isWorkshopSender(sender){
     return sender.id===chrome.runtime.id && typeof sender.url==='string' &&
@@ -1920,7 +1920,8 @@
     const start=performance.now(),url=location.href;
     if(lastSampleRoute!==url){lastSampleRoute=url;sampleRouteVersion++;}
     const comparisonScope=documentKey+'-'+sampleRouteVersion.toString(36);
-    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,timer;
+    let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,shiftObserver,timer;
+    let shiftCount=0,shiftCapped=false;
     let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
     const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
     function receiveTasks(entries){
@@ -1955,6 +1956,16 @@
         }
       }
     }
+    function receiveShifts(entries){
+      for(const entry of entries){
+        if(shiftCapped)break;
+        // Browser-classified unexpected layout shifts, not page-lifetime CLS.
+        // Do not inspect the contributing nodes or send their geometry.
+        if(!within(entry)||entry.hadRecentInput!==false||!Number.isFinite(entry.value)||entry.value<=0)continue;
+        if(shiftCount===pageShiftLimit){shiftCapped=true;break;}
+        shiftCount++;
+      }
+    }
     function observe(type,receive,options={}){
       if(!supported.includes(type))return null;
       let observer;
@@ -1974,11 +1985,13 @@
         if(taskObserver)receiveTasks(taskObserver.takeRecords());
         if(inputObserver)receiveInput(inputObserver.takeRecords());
         if(resourceObserver)receiveResources(resourceObserver.takeRecords());
+        if(shiftObserver)receiveShifts(shiftObserver.takeRecords());
       }
-      taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();
+      taskObserver?.disconnect();inputObserver?.disconnect();resourceObserver?.disconnect();shiftObserver?.disconnect();
       sendResponse(reason?{ok:false,reason}:{ok:true,comparisonScope,
         tasks:taskObserver?{count,truncated,maxMs:Math.round(max),excessMs:Math.round(excess)}:null,
         inputMs:inputObserver?Math.round(inputMax):null,
+        layoutShifts:shiftObserver?{count:shiftCount,truncated:shiftCapped}:null,
         resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped}:null});
     };
     const leave=()=>finish('changed');
@@ -1986,7 +1999,8 @@
     taskObserver=observe('longtask',receiveTasks);
     inputObserver=observe('event',receiveInput,{durationThreshold:16});
     resourceObserver=observe('resource',receiveResources);
-    if(!taskObserver&&!inputObserver&&!resourceObserver){
+    shiftObserver=observe('layout-shift',receiveShifts);
+    if(!taskObserver&&!inputObserver&&!resourceObserver&&!shiftObserver){
       sendResponse({ok:false,reason:'unsupported'});return false;
     }
     activePageSample={token,finish};
