@@ -972,12 +972,12 @@ let emittedBackupFiles=0;
     const depUrl='https://dependencies.example.invalid/private-pin.js?token=fixture';
     const beforePin=Buffer.alloc(32,171),afterPin=Buffer.alloc(32,197);
     const dependency=(url,pin='')=>'@require '+url+(pin?'#'+pin:'');
-    const earlier=[dependency(depUrl,'sha256='+beforePin.toString('hex')),
+    const dependencyEarlier=[dependency(depUrl,'sha256='+beforePin.toString('hex')),
       dependency(depUrl+'&item=2','sha256='+beforePin.toString('hex')),dependency(depUrl+'&item=3','sha256='+beforePin.toString('hex'))];
-    const later=[dependency(depUrl,'sha256-'+beforePin.toString('base64')),
+    const dependencyLater=[dependency(depUrl,'sha256-'+beforePin.toString('base64')),
       dependency(depUrl+'&item=2','sha256-'+afterPin.toString('base64')),dependency(depUrl+'&item=3')];
-    await current.fill(makeScope('Current pin fixture',earlier));
-    await proposed.fill(makeScope('Proposed pin fixture',later));
+    await current.fill(makeScope('Current pin fixture',dependencyEarlier));
+    await proposed.fill(makeScope('Proposed pin fixture',dependencyLater));
     await compareScope.click();
     const pairRows=deps.locator('li');
     await pairRows.nth(0).getByText('Same declared SHA-256 checksum, written differently.',{exact:true}).waitFor();
