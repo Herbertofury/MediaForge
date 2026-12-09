@@ -185,6 +185,32 @@ async function main() {
     assert.equal(await backupRestore.isEnabled(),false);
     assert.equal(await libraryRows.count(),1);
     const combined={...backup,files:[backup.files[0],second]};
+    await page.evaluate(()=>{
+      const NativeWorker=window.Worker;
+      window.backupTermination=0;
+      window.Worker=class extends NativeWorker {
+        constructor(url,options){
+          super(url,options);
+          this.silent=String(url).endsWith('/backup-preview-worker.mjs');
+          if(this.silent) window.Worker=NativeWorker;
+        }
+        postMessage(...args){if(!this.silent) super.postMessage(...args);}
+        terminate(){
+          if(this.silent) window.backupTermination++;
+          super.terminate();
+        }
+      };
+    });
+    await uploadBackup(combined);
+    const cancelBackupReview=page.getByRole('button',{name:'Cancel backup review',exact:true});
+    await cancelBackupReview.focus();
+    await page.getByText('Backup review timed out. Nothing was restored. Choose the file again to retry.',{exact:true})
+      .waitFor({timeout:18000});
+    assert.equal(await page.evaluate(()=>window.backupTermination),1);
+    assert.equal(await page.evaluate(()=>document.activeElement?.id),'backup-file');
+    assert.equal(await backupFile.evaluate(input=>input.files.length),0);
+    assert.equal(await backupRestore.isEnabled(),false);
+    assert.equal(await libraryRows.count(),1);
     await uploadBackup({...combined,approvals:[{}]});
     await page.getByText('Unsupported Workshop backup.',{exact:true}).waitFor();
     assert.equal(await backupRestore.isEnabled(),false);
@@ -201,6 +227,7 @@ async function main() {
     await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
+    console.log('Workshop backup recovery: unresponsive worker terminated once, no partial restore, focus restored, same file retried.');
     for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
       ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP]]) {
       if(!backupPath) continue;

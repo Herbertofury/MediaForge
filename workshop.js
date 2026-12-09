@@ -773,11 +773,14 @@ const backupInput=document.getElementById('backup-file');
 const backupRestore=document.getElementById('backup-restore');
 const backupStatus=document.getElementById('backup-status');
 const backupCancel=document.getElementById('backup-cancel');
+// One deadline per explicitly started review/export, with no idle polling.
+const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
 function detachBackupJob(job) {
   if(backupJob!==job)return false;
   backupJob=null;
+  clearTimeout(job.deadline);
   job.worker.terminate();
   backupCancel.hidden=true;
   backupDownload.disabled=backupInput.disabled=false;
@@ -809,6 +812,9 @@ function startBackupJob(input,exporting,complete,receive) {
   worker.addEventListener('message',event=>finish(event.data),{once:true});
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
+  job.deadline=setTimeout(()=>finish({message:exporting?
+    'Backup preparation timed out. Nothing was downloaded. Try again.':
+    'Backup review timed out. Nothing was restored. Choose the file again to retry.'}),backupWorkerDeadlineMs);
   try {worker.postMessage(input);} catch {finish(null);}
 }
 backupDownload.addEventListener('click',()=>{
