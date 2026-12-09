@@ -659,6 +659,7 @@ const historyRequests=[];
         url:'https://api.greasyfork.org/en/scripts/'+slug+'?version='+id,
         code_url:'https://never-load.invalid/do-not-download.user.js'});
       return route.fulfill({json:[
+        ...(madeNewRevision?[revision(1745796,'2026-01-31T14:45:00Z')]:[]),
         revision(1745758,'2026-01-31T09:37:26Z'),revision(1745794,'2026-01-31T10:58:50.000Z'),
         {...revision(1745795,'2026-01-31T12:38:50Z'),url:'https://never-load.invalid/other-script?version=1745795'}
       ]});
@@ -679,6 +680,39 @@ const historyRequests=[];
     assert.match(await older.locator('..').innerText(),/2026\.1\.31\.1[\s\S]*Version label reused/);
     assert.equal(historyRequests.length,1);
     assert.deepEqual(attempts,[],'history must only request exact public metadata and no script files');
+
+    await history.getByRole('button',{name:/^Follow from revision /}).click();
+    const follow=remote.getByText('Followed Greasy Fork scripts',{exact:true});
+    const check=remote.getByRole('button',{name:'Check Picviewer CE+ for updates',exact:true});
+    await check.waitFor();
+    assert.equal(historyRequests.length,1,'following should not make a network request');
+    await page.reload();
+    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    await follow.click();
+    await check.waitFor();
+    assert.equal(historyRequests.length,1,'opening saved follows after reload must not check history');
+    await check.click();
+    await remote.getByText(/^The latest published revision matches the one you remembered/).waitFor();
+    assert.equal(historyRequests.length,2);
+    if(process.env.MFGX_CATALOG_LIVE!=='1'){
+      madeNewRevision=true;
+      await check.click();
+      await remote.getByText(/^A newer published revision has the same version label/).waitFor();
+      await check.click();
+      await remote.getByText(/^A newer published revision has the same version label/).waitFor();
+      await history.getByRole('button',{name:'Remember newer revision'}).click();
+      await remote.getByText('Remembered revision 1745796 · 2026.1.31.1',{exact:true}).waitFor();
+      assert.equal(historyRequests.length,4,'remembering alone must not check for changes');
+    }
+    await remote.getByRole('button',{name:'Unfollow Picviewer CE+'}).click();
+    await remote.getByText('Removed Picviewer CE+ from this browser’s follows.',{exact:true}).waitFor();
+    assert.equal(await check.count(),0);
+    await page.reload();
+    await page.getByText('Search public scripts on Greasy Fork',{exact:true}).click();
+    await follow.click();
+    await remote.getByText(/^No follows yet/).waitFor();
+    assert.deepEqual(attempts,[],'follow, reload, remember and unfollow must not add external requests');
+    console.log('Workshop Greasy Fork follows: persisted manual checks, same-label changes, explicit baselines, and clean removal without background requests.');
     await query.fill('edit search');
     assert.equal(await history.isVisible(),false);
     console.log('Workshop Greasy Fork history: distinct published revisions sharing the same version label, only one explicit metadata request, no script files fetched.');
