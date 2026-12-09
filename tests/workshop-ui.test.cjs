@@ -13,7 +13,7 @@ function snapshot(page,name){
 
 test('Workshop is a local document with no executable URL or third-party page asset',()=>{
   const html=fs.readFileSync(path.join(root,'workshop.html'),'utf8');
-  assert.deepEqual([...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(x=>x[1]),['workshop.js']);
+  assert.deepEqual([...html.matchAll(/<script[^>]+src="([^"]+)"/g)].map(x=>x[1]),['src/browser-save.js','workshop.js']);
   assert.deepEqual([...html.matchAll(/<link[^>]+href="([^"]+)"/g)].map(x=>x[1]),['workshop.css']);
   assert.doesNotMatch(html,/<iframe|<object|<embed|<img|<video|\b(?:onload|onerror|onclick)\s*=|javascript:/i);
   assert.match(html,/rel="noopener noreferrer"/);

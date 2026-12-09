@@ -12,6 +12,7 @@ async function main() {
   const extension = await fs.realpath(process.env.MFGX_EXTENSION_DIR);
   const parent = await fs.realpath(process.env.MFGX_TEMP_ROOT || os.tmpdir());
   const profile = await fs.mkdtemp(path.join(parent,'mfgx-selection-search-'));
+  const downloads=path.join(profile,'chapter-downloads');
   const server = createServer((req,res)=>res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(
     '<title>Selection fixture</title><link rel="icon" href="data:,"><p id="text">rÃ©sumÃ© <b>&amp;</b> private # tag</p>'+
     '<pre id="chapter-one">Opening line &amp; moon.\n\nSecond paragraph.</pre>'+
@@ -27,6 +28,13 @@ async function main() {
   try {
     await new Promise((resolve,reject)=>server.listen(0,'127.0.0.1',resolve).once('error',reject));
     const origin = 'http://127.0.0.1:'+server.address().port;
+    await fs.mkdir(downloads);
+    // Test native filename selection in this disposable profile, not CDP's override.
+    const profileDefaults=path.join(profile,'Default');
+    await fs.mkdir(profileDefaults);
+    await fs.writeFile(path.join(profileDefaults,'Preferences'),JSON.stringify({
+      download:{default_directory:downloads,prompt_for_download:false},
+    }),{flag:'wx'});
     context = await chromium.launchPersistentContext(profile,{
       headless:true,channel:'chromium',executablePath:process.env.CHROMIUM||undefined,
       args:['--disable-extensions-except='+extension,'--load-extension='+extension],
@@ -127,16 +135,24 @@ async function main() {
     await addChapter.click();
     await chapters.getByText('This exact passage is already in the draft.',{exact:true}).waitFor();
     await chapters.getByRole('button',{name:'Move up chapter 2',exact:true}).click();
-    const [chaptersFile]=await Promise.all([workshop.waitForEvent('download'),downloadChapters.click()]);
-    assert.equal(chaptersFile.suggestedFilename(),'mediaforge-chapters.txt');
-    assert.equal(await fs.readFile(await chaptersFile.path(),'utf8'),
+    const downloadSession=await context.newCDPSession(workshop);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'deny'});
+    await downloadChapters.click();
+    await chapters.getByText(/Chapter text save not confirmed.*draft remains/).waitFor();
+    assert.deepEqual(await fs.readdir(downloads),[]);
+    await downloadSession.send('Browser.setDownloadBehavior',{behavior:'default'});
+    assert.equal(await chapters.locator('#chapter-rows > li').count(),2,'a failed save preserves the draft');
+    await downloadChapters.click();
+    await chapters.getByText('Chapter text saved. The draft remains in this tab.',{exact:true}).waitFor();
+    console.log('Workshop chapter save: explicit failure preserves the draft and retry waits for a complete browser receipt.');
+    assert.equal(await fs.readFile(path.join(downloads,'mediaforge-chapters.txt'),'utf8'),
       '1. Second chapter\n\nFinal page.\nHeading two.\n<img src=https://example.invalid/not-loaded><script>never()</script>\n\n---\n\n2. First chapter\n\nOpening line & moon.\n\nSecond paragraph.\n');
 
     const downloadReader=chapters.getByRole('button',{name:'Download offline reader'});
-    const [readerFile]=await Promise.all([workshop.waitForEvent('download'),downloadReader.click()]);
-    assert.equal(readerFile.suggestedFilename(),'mediaforge-chapters.html');
-    const savedReader=path.join(profile,'chapter-reader-fixture.html');
-    await readerFile.saveAs(savedReader);
+    await downloadReader.click();
+    await chapters.getByText('Offline reader saved. The draft remains in this tab.',{exact:true}).waitFor();
+    const savedReader=path.join(downloads,'mediaforge-chapters.html');
+    assert.deepEqual((await fs.readdir(downloads)).sort(),['mediaforge-chapters.html','mediaforge-chapters.txt']);
     const reader=await context.newPage(), readerRequests=[];
     reader.on('request',req=>{if(/^https?:/i.test(req.url()))readerRequests.push(req.url());});
     await reader.goto(pathToFileURL(savedReader).href);

@@ -174,7 +174,20 @@ async function main() {
     const backupFile=page.getByLabel('Choose a Workshop backup',{exact:true});
     const backupRestore=page.getByRole('button',{name:'Restore inactive copies',exact:true});
     const libraryRows=page.locator('#local-library-rows li');
-    const [oneFile]=await Promise.all([page.waitForEvent('download'),page.getByRole('button',{name:'Download library backup',exact:true}).click()]);
+    const saveLibrary=page.getByRole('button',{name:'Download library backup',exact:true});
+    await page.evaluate(()=>{
+      const api=chrome.downloads, original=api.download;
+      api.download=(...args)=>{
+        api.download=original;
+        return Promise.reject(new Error('Fixture browser refused this download.'));
+      };
+    });
+    await saveLibrary.click();
+    await page.getByText(/Backup save not confirmed.*Fixture browser refused/).waitFor();
+    assert.equal(await libraryRows.count(),1);
+    const [oneFile]=await Promise.all([page.waitForEvent('download'),saveLibrary.click()]);
+    await page.getByText('Backup saved. No approvals or settings included.',{exact:true}).waitFor();
+    console.log('Workshop backup save: explicit browser failure allows retry without editing the library.');
     const networkBeforeBackup=attempts.length;
     const backup=JSON.parse(await fs.readFile(await oneFile.path(),'utf8'));
     assert.deepEqual(backup,{format:'mediaforge-inactive-library',version:1,files:[{sha256:digest(original),base64:original.toString('base64')}]});
