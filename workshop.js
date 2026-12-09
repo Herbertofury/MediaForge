@@ -1278,7 +1278,7 @@ chapterDownloadHtml.addEventListener('click',()=>{
 
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
-const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub'});
+const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',both:'Greasy Fork and ScriptCat'});
 const providerName=()=>catalogProviders[remoteProvider.value]||catalogProviders.greasyfork;
 const remoteQuery=document.getElementById('catalog-remote-query');
 const remoteCancel=document.getElementById('catalog-remote-cancel');
@@ -1289,6 +1289,9 @@ remoteProvider.addEventListener('change',()=>{
   stopRemoteCatalog();resetHistory();remoteRows.replaceChildren();remoteStatus.textContent='';
   document.getElementById('catalog-remote-query-label').textContent=providerName()+' search words';
   document.getElementById('catalog-remote-submit').textContent='Search '+providerName();
+  document.getElementById('catalog-remote-disclosure').textContent=providerName()===catalogProviders.both?
+    'This search sends the submitted words to both Greasy Fork and ScriptCat. Results keep their listing sources. No script is downloaded, installed, or run.':
+    'An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.';
 });
 function stopRemoteCatalog(){
   catalogWorker?.terminate();catalogWorker=null;remoteCancel.hidden=true;
@@ -1303,26 +1306,10 @@ document.getElementById('catalog-remote').addEventListener('toggle',event=>{
   if(!event.currentTarget.open&&catalogWorker){stopRemoteCatalog();remoteStatus.textContent='Search canceled.';}
 });
 window.addEventListener('pagehide',stopRemoteCatalog);
-remoteForm.addEventListener('submit',event=>{
-  event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
-  const query=remoteQuery.value.trim(),source=remoteProvider.value,provider=providerName();
-  if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
-  let worker;
-  try {
-    worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});
-  } catch {remoteStatus.textContent='The catalog search could not start. Try again.';return;}
-  catalogWorker=worker;remoteCancel.hidden=false;
-  remoteStatus.textContent='Searching '+provider+'…';
-  function finish(reply){
-    if(catalogWorker!==worker)return;
-    const wasCancel=document.activeElement===remoteCancel;
-    stopRemoteCatalog();
-    if(wasCancel)remoteQuery.focus();
-    if(reply?.ok!==true || !Array.isArray(reply.rows)){
-      remoteStatus.textContent=reply?.message || 'Could not read the '+provider+' catalog.';
-      return;
-    }
-    for(const row of reply.rows){
+function appendCatalogRows(source,rows){
+  const provider=catalogProviders[source];
+  if(!provider||source==='both')return;
+  for(const row of rows){
       const item=element('li',''), name=element('strong',row.name);
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
       const review=element('a',source==='github'?'Review repository on GitHub':'Review listing on '+provider);
@@ -1341,11 +1328,57 @@ remoteForm.addEventListener('submit',event=>{
       }
       remoteRows.append(item);
     }
+}
+remoteForm.addEventListener('submit',event=>{
+  event.preventDefault();stopRemoteCatalog();remoteRows.replaceChildren();
+  const query=remoteQuery.value.trim(),source=remoteProvider.value,provider=providerName();
+  if(query.length<2||query.length>80){remoteStatus.textContent='Enter 2 to 80 search characters.';return;}
+  let worker;
+  try {
+    worker=new Worker(new URL('./src/workshop/catalog-search-worker.mjs',import.meta.url),{type:'module'});
+  } catch {remoteStatus.textContent='The catalog search could not start. Try again.';return;}
+  catalogWorker=worker;remoteCancel.hidden=false;
+  remoteStatus.textContent='Searching '+provider+'…';
+  const progress=new Map();
+  function addCatalogGroup(group){
+    if(!['greasyfork','scriptcat'].includes(group?.source)||progress.has(group.source))return;
+    const label=catalogProviders[group.source];
+    if(Array.isArray(group.rows)){
+      appendCatalogRows(group.source,group.rows);
+      progress.set(group.source,label+': '+group.rows.length+' public '+(group.rows.length===1?'listing':'listings')+'.');
+    }else progress.set(group.source,label+': '+(group.error||'Search unavailable.'));
+  }
+  function finish(reply){
+    if(catalogWorker!==worker)return;
+    const wasCancel=document.activeElement===remoteCancel;
+    stopRemoteCatalog();
+    if(wasCancel)remoteQuery.focus();
+    if(source==='both'&&reply?.ok===true&&Array.isArray(reply.groups)){
+      for(const group of reply.groups)addCatalogGroup(group);
+      const messages=['greasyfork','scriptcat'].map(key=>progress.get(key)).filter(Boolean);
+      remoteStatus.textContent=messages.length?messages.join(' ')+' Review the source before installing.':'No catalog result was available.';
+      return;
+    }
+    if(reply?.ok!==true || !Array.isArray(reply.rows)){
+      const interruption=reply?.message || 'The catalog search did not finish.';
+      remoteStatus.textContent=source==='both'&&progress.size?
+        [...progress.values()].join(' ')+' '+interruption+' Results already shown are kept.':
+        reply?.message || 'Could not read the '+provider+' catalog.';
+      return;
+    }
+    appendCatalogRows(source,reply.rows);
     const noun=source==='github'?(reply.rows.length===1?'repository':'repositories'):(reply.rows.length===1?'listing':'listings');
     remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for \u201c'+query+'\u201d. Review before installing any script.' :
       'No public '+noun+' matched \u201c'+query+'\u201d.';
   }
-  worker.addEventListener('message',event=>finish(event.data),{once:true});
+  worker.addEventListener('message',event=>{
+    if(catalogWorker!==worker)return;
+    if(source==='both'&&event.data?.kind==='catalog-group'){
+      addCatalogGroup(event.data.group);
+      const waiting=['greasyfork','scriptcat'].find(key=>!progress.has(key));
+      if(waiting)remoteStatus.textContent=[...progress.values()].join(' ')+' Still waiting for '+catalogProviders[waiting]+'.';
+    }else finish(event.data);
+  });
   worker.addEventListener('error',()=>finish(null),{once:true});
   worker.addEventListener('messageerror',()=>finish(null),{once:true});
   try {worker.postMessage(source==='greasyfork'?query:{type:source,query});} catch {finish(null);}

@@ -565,7 +565,11 @@ async function main() {
     assert.equal(await backupFile.inputValue(),'','the same file must be selectable while a preview is still pending');
     await page.getByRole('searchbox',{name:'Search the local catalog'}).fill('hoothin');
     await uploadBackup(maximumBackup);
-    await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+    await page.getByText('12 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor().catch(async error=>{
+      console.error(JSON.stringify({backupStatus:await page.locator('#backup-status').textContent(),
+        pickerEmpty:(await backupFile.inputValue())==='',lifecycle:await page.evaluate(()=>window.backupLifecycle)}));
+      throw error;
+    });
     assert.deepEqual(await page.evaluate(()=>window.backupLifecycle),{started:3,terminated:3});
     assert.equal(await libraryRows.count(),0);
     await backupRestore.click();
@@ -874,10 +878,12 @@ let emittedBackupFiles=0;
       assert.equal(req.headers().referer,undefined);
       catalogRequests.push(q);
       if((q==='image viewer'||q==='Picviewer CE')&&process.env.MFGX_CATALOG_LIVE==='1')return route.continue();
+      if(q==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1')return route.continue();
       if(q==='Picviewer CE')return route.fulfill({json:[{id:24204,name:'Picviewer CE+',url:'https://greasyfork.org/scripts/24204-picviewer-ce'}]});
       if(q==='waiting query') {staleRequested();await obsolete;}
       if(q==='no matching probe')return route.fulfill({json:[]});
       if(q==='rate limit probe')return route.fulfill({status:429,body:'wait'});
+      if(q==='YouTube'||q==='both rate limit')return route.fulfill({json:[{id:6345,name:'ScriptCat fixture'},{id:6345,name:'Duplicate provider row'}]});
       await route.fulfill({json:[{id:45,name:q==='waiting query'?'Obsolete result':'<img src=https://never-load.invalid/test> Fixture',
         description:'Literal public text',version:'1.2',users:[{name:'Fixture author'}],
         url:'https://never-load.invalid/listing',code_url:'https://never-load.invalid/code'},
@@ -1240,14 +1246,17 @@ let emittedBackupFiles=0;
 
 
     const catRequests=[];
+    let releasePairedFailure;
+    const pairedFailure=new Promise(resolve=>{releasePairedFailure=resolve;});
     await context.route('https://scriptcat.org/api/v2/scripts?*',async route=>{
       const req=route.request(),url=new URL(req.url());
       assert.equal(req.method(),'GET');assert.equal(req.headers().cookie,undefined);
       assert.equal(req.headers().referer,undefined);
-      assert.equal(url.searchParams.get('keyword'),'YouTube');
+      assert.ok(['YouTube','both rate limit','privacy browser'].includes(url.searchParams.get('keyword')));
       assert.equal(url.searchParams.get('size'),'12');
       catRequests.push(req.url());
-      if(process.env.MFGX_SCRIPTCAT_LIVE==='1')return route.continue();
+      if(url.searchParams.get('keyword')==='both rate limit'){await pairedFailure;return route.fulfill({status:429,body:'wait'});}
+      if(process.env.MFGX_SCRIPTCAT_LIVE==='1'||(url.searchParams.get('keyword')==='privacy browser'&&process.env.MFGX_PAIRED_CATALOG_LIVE==='1'))return route.continue();
       return route.fulfill({json:{code:0,data:{list:[
         {id:6345,name:'ScriptCat fixture',description:'Text only.',username:'Fixture contributor',
           script:{version:'1.1'},url:'https://never-load.invalid/script'}
@@ -1302,6 +1311,46 @@ let emittedBackupFiles=0;
     assert.equal(catalogRequests.length,savedGreasy);
     assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
     console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
+    await sourceChoice.selectOption('both');
+    await remote.getByText(/^This search sends the submitted words to both Greasy Fork and ScriptCat/).waitFor();
+    const bothQuery=remote.getByLabel('Greasy Fork and ScriptCat search words',{exact:true});
+    const bothSubmit=remote.getByRole('button',{name:'Search Greasy Fork and ScriptCat',exact:true});
+    await bothQuery.fill('YouTube');
+    assert.equal(catRequests.length,1);
+    assert.equal(catalogRequests.length,savedGreasy);
+    await bothSubmit.click();
+    await remote.getByText(/^Greasy Fork: 1 public listing. ScriptCat:/).waitFor();
+    assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    assert.equal(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count(),1);
+    assert.equal(catRequests.length,2);
+    assert.equal(catalogRequests.length,savedGreasy+1);
+    await bothQuery.fill('both rate limit');
+    assert.equal(await remote.locator('#catalog-remote-rows li').count(),0);
+    await bothSubmit.click();
+    try{
+      await remote.getByText(/Greasy Fork: 1 public listing. Still waiting for ScriptCat/).waitFor({timeout:4500});
+      assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    }finally{releasePairedFailure();}
+    await remote.getByText(/Greasy Fork: 1 public listing. ScriptCat: ScriptCat is limiting searches/).waitFor();
+    assert.equal(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count(),1);
+    assert.equal(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count(),0);
+    assert.equal(catRequests.length,3);
+    assert.equal(catalogRequests.length,savedGreasy+2);
+    assert.equal(githubRequests.length,1);
+    assert.deepEqual(attempts,[],'paired search only requests two public listing APIs');
+    console.log('Workshop paired catalog: explicit disclosure, one request per provider, provider identities preserved, partial outage keeps results.');
+    if(process.env.MFGX_PAIRED_CATALOG_LIVE==='1'){
+      await bothQuery.fill('privacy browser');
+      await bothSubmit.click();
+      await remote.getByText(/^Greasy Fork: [1-9]\d* public listings?. ScriptCat: [1-9]\d* public listings?\./).waitFor({timeout:12500});
+      assert.ok(await remote.getByRole('link',{name:'Review listing on Greasy Fork',exact:true}).count()>0);
+      assert.ok(await remote.getByRole('link',{name:'Review listing on ScriptCat',exact:true}).count()>0);
+      assert.equal(catRequests.length,4);
+      assert.equal(catalogRequests.length,savedGreasy+3);
+      assert.equal(githubRequests.length,1);
+      assert.deepEqual(attempts,[],'paired public APIs must not fetch script bodies or disclose to other hosts');
+      console.log('Workshop live paired catalog: both official listing APIs returned results with no extra requests.');
+    }
 
   } finally {
     await context?.close();
