@@ -202,8 +202,15 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                         break
                     time.sleep(.1)
                 assert len(rows)==3,rows
-                assert {'verified':True,'settings':True,'catalog':7,'presetRows':3,
-                        'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,'offlineReader':True,'managerZip':args.verify_greasemonkey} in rows,rows
+                expected = {'verified':True,'settings':True,'catalog':7,'presetRows':3,
+                    'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,
+                    'offlineReader':True,'managerZip':args.verify_greasemonkey}
+                with ZipFile(candidate) as packaged:
+                    if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
+                        expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
+                assert expected in rows,rows
+                if 'savedListings' in expected:
+                    print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
             install(xpi,initial_version,'install',None)
