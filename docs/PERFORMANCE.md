@@ -168,3 +168,13 @@ foreground long tasks. The active Workshop measured media discovery p50
 39.2 ms versus 30.8 ms in the media-only lane. These are same-machine fixture
 measurements, not proof of improvement over a script manager, field INP,
 or a hardware-independent performance threshold.
+
+## Settings do not rescan the page
+
+Saving export quality, download options or other ordinary settings does
+not trigger full media discovery. Content code reacts only where a
+setting actually changes a page UI control. Changing the X toolbar toggle
+updates the mounted posts' controls without a separate full media scan.
+Turning off automatic metadata probing stops sending more batches and
+discards outstanding results; already-issued browser requests may finish.
+An explicit deep rescan remains available.
