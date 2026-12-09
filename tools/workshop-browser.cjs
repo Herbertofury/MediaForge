@@ -2170,6 +2170,17 @@ let emittedBackupFiles=0;
       await row.locator('..').getByText(provider,{exact:true}).waitFor();
     }
     const removed=savedLinks[1][0];
+    const survivor=savedLinks[0][0];
+    const keeper=shelf.getByRole('button',{name:'Remove saved '+survivor,exact:true});
+    // Keep the exact keyboard target while another Workshop tab edits the shelf.
+    await keeper.focus();
+    const remoteToggle=remote.getByRole('button',{name:'Save '+removed,exact:true});
+    await remoteToggle.press('Space');
+    await shelf.getByText('1 saved listing.',{exact:true}).waitFor();
+    assert.equal(await keeper.evaluate(node=>node===document.activeElement),true,'removing a different listing in another tab preserves focus');
+    await remoteToggle.press('Space');
+    await shelf.getByText('2 saved listings.',{exact:true}).waitFor();
+    assert.equal(await keeper.evaluate(node=>node===document.activeElement),true,'prepending a listing in another tab preserves focus');
     await shelf.getByRole('button',{name:'Remove saved '+removed,exact:true}).click();
     await shelf.getByText('Removed '+removed+'. 1 saved listing.',{exact:true}).waitFor();
     const saveAgain=remote.getByRole('button',{name:'Save '+removed,exact:true});
@@ -2253,6 +2264,10 @@ let emittedBackupFiles=0;
     assert.doesNotMatch(await metaRow.textContent(),/not-requested[.]invalid/);
     assert.deepEqual(ouRequests,Array(liveOu?1:2).fill(metaUrl),'one exact metadata request per explicit check');
     assert.deepEqual(attempts,[],'no code, resource, or alternate page requested');
+    await shelf.getByRole('button',{name:'Remove saved Gist fixture',exact:true}).click();
+    await page.locator('#saved-catalog').getByText('2 saved listings.',{exact:true}).waitFor();
+    assert.equal(await metaRow.getByText(/^Public name:/).count(),1,'deleting a different listing preserves reviewed metadata');
+    assert.equal(ouRequests.length,liveOu?1:2,'unrelated changes never refetch metadata');
     await page.reload();
     await page.getByText('Search public scripts',{exact:true}).click();
     await page.getByText('Saved listings',{exact:true}).click();

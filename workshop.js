@@ -1834,6 +1834,7 @@ const savedRows=document.getElementById('saved-catalog-rows');
 const savedStatus=document.getElementById('saved-catalog-status');
 const savedActionStatus=document.getElementById('catalog-save-status');
 let savedCache=[],savedMetadataJob=null;
+const savedRowViews=new Map();
 function finishSavedMetadata(job,message,details){
   if(savedMetadataJob!==job)return;
   savedMetadataJob=null;
@@ -1883,15 +1884,33 @@ function refreshSaved(rows){
     button.textContent=saved?'Saved':'Save listing';
   }
   if(!savedPanel.open)return;
-  cancelSavedMetadata();
+  const active=document.activeElement;
+  const activeRow=active?.closest('#saved-catalog-rows > li');
+  const previousIndex=activeRow?[...savedRows.children].indexOf(activeRow):-1;
+  // Retain controls and in-flight metadata for unaffected listings, including
+  // edits arriving from another Workshop tab. Remove stale rows before placing
+  // new ones so ordinary insertions/deletions never move surviving controls.
+  for(const [url,view] of savedRowViews){
+    if(urls.has(url))continue;
+    if(savedMetadataJob&&view.node.contains(savedMetadataJob.button))cancelSavedMetadata();
+    view.node.remove();
+    savedRowViews.delete(url);
+  }
   const nodes=rows.map(row=>{
+    const details=catalogProviders[row.source]+(row.manual?' - added by you; not verified':'');
+    const existing=savedRowViews.get(row.url);
+    if(existing&&existing.name===row.name&&existing.details===details)return existing.node;
+    if(existing){
+      if(savedMetadataJob&&existing.node.contains(savedMetadataJob.button))cancelSavedMetadata();
+      existing.node.remove();
+    }
     const li=element('li',''),link=element('a',row.name);
     link.href=row.url;link.target='_blank';link.rel='noopener noreferrer';
     const remove=element('button','Remove saved listing');
     remove.type='button';remove.className='button button-quiet';remove.dataset.removeSaved='';
     remove.setAttribute('aria-label','Remove saved '+row.name);
     remove.addEventListener('click',()=>changeSaved(row,remove,false));
-    li.append(link,element('p',catalogProviders[row.source]+(row.manual?' - added by you; not verified':'')),remove);
+    li.append(link,element('p',details),remove);
     if(row.source==='openuserjs'){
       const button=element('button','Check OpenUserJS metadata');
       button.type='button';button.className='button button-quiet';
@@ -1904,9 +1923,19 @@ function refreshSaved(rows){
       });
       li.append(button,status,metadata);
     }
+    savedRowViews.set(row.url,{node:li,name:row.name,details});
     return li;
   });
-  savedRows.replaceChildren(...nodes);
+  let before=savedRows.firstElementChild;
+  for(const node of nodes){
+    if(node===before)before=before.nextElementSibling;
+    else savedRows.insertBefore(node,before);
+  }
+  if(activeRow&&document.activeElement!==active){
+    if(active.isConnected)active.focus();
+    else (nodes[Math.min(previousIndex,nodes.length-1)]?.querySelector('button[data-remove-saved]')||
+      savedPanel.querySelector('summary')).focus();
+  }
   savedStatus.textContent=rows.length?rows.length+' saved '+(rows.length===1?'listing.':'listings.'):'No saved listings yet.';
 }
 function readSavedUI(){
@@ -1925,7 +1954,7 @@ async function changeSaved(row,button,wanted){
     savedActionStatus.textContent=message;
     if(fromShelf){
       savedStatus.textContent=message+' '+savedStatus.textContent;
-      if(focused){
+      if(focused&&(document.activeElement===document.body||document.activeElement===button)){
         const remaining=savedRows.querySelectorAll('button[data-remove-saved]');
         (remaining[Math.min(index,remaining.length-1)]||savedPanel.querySelector('summary')).focus();
       }
@@ -1934,7 +1963,7 @@ async function changeSaved(row,button,wanted){
     savedActionStatus.textContent=String(error?.message||'Saved listings could not be changed.').slice(0,120);
   }finally{
     button.disabled=false;
-    if(focused&&button.isConnected)button.focus();
+    if(focused&&button.isConnected&&document.activeElement===document.body)button.focus();
   }
 }
 const savedLinkForm=document.getElementById('saved-link-form');
