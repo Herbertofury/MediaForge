@@ -654,7 +654,8 @@ const timing=createOperationTiming();
 const timingPanel=document.getElementById('performance');
 const timingList=document.getElementById('operation-timing-rows');
 const timingState=document.getElementById('operation-timing-state');
-const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup','source-diff':'Compare source text'};
+const timingLabels={metadata:'Inspect metadata',compare:'Compare declarations',rules:'Review Pagetual rules',backup:'Review library backup','backup-export':'Prepare library backup','source-diff':'Compare source text',syntax:'Check draft syntax and patterns'};
+const workerLabels={rules:'rule','source-diff':'comparison',syntax:'parser',backup:'backup','backup-export':'backup'};
 const outcomes={complete:'Complete',refused:'Not accepted',canceled:'Canceled'};
 const showDuration=ms=>ms<0.1 ? '<0.1 ms' : ms.toFixed(1)+' ms';
 function renderTiming() {
@@ -663,7 +664,7 @@ function renderTiming() {
   timingList.replaceChildren(...entries.map(entry=>{
     const row=element('li','');
     row.append(element('strong',timingLabels[entry.kind]),element('span',outcomes[entry.outcome]+' · '+showDuration(entry.elapsedMs)+' elapsed'));
-    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(entry.kind==='rules'?' in the rule worker':entry.kind==='source-diff'?' in the comparison worker':' in the backup worker')));
+    if(entry.workerMs!==null) row.append(element('span',showDuration(entry.workerMs)+(' in the '+workerLabels[entry.kind]+' worker')));
     return row;
   }));
   timingState.textContent=entries.length ? entries.length+' recorded in this tab.' : 'No Workshop operations recorded in this tab.';
@@ -1711,7 +1712,7 @@ sourceDiffForm.addEventListener('submit',event=>{
       sourceDiffRows.append(line);
     }
   }
-  void job.result.then(({state,data})=>finish(state==='deadline'
+  void job.worker.result.then(({state,data})=>finish(state==='deadline'
     ? {message:'Comparison timed out. No partial result was shown. Retry the same files or saved revisions.'}
     : data));
 });
@@ -1840,7 +1841,9 @@ const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');
 const draftSyntaxMode=document.getElementById('source-editor-syntax-mode');
 let draftSyntaxJob;
 function stopDraftSyntax(){
-  draftSyntaxJob?.cancel();draftSyntaxJob=null;
+  const job=draftSyntaxJob;
+  draftSyntaxJob=null;
+  if(job && job.worker.cancel())job.complete('canceled');
 }
 const draftPerformance=document.getElementById('source-performance');
 const draftPerformanceNote=document.getElementById('source-performance-note');
@@ -1877,15 +1880,17 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
   if(!sourceDraft)return;
   const mode=draftSyntaxMode.value;
   const text=editorText.value;
-  if(text.length>DRAFT_LIMIT){draftSyntaxStatus.textContent='Choose a JavaScript draft up to 256 KiB.';return;}
+  const complete=measured('syntax');
+  if(text.length>DRAFT_LIMIT){complete('refused');draftSyntaxStatus.textContent='Choose a JavaScript draft up to 256 KiB.';return;}
   let worker;
   try {worker=new Worker(new URL('./src/workshop/source-syntax-worker.mjs',import.meta.url),{type:'module'});}
-  catch {draftSyntaxStatus.textContent='Could not start the syntax parser.';return;}
-  const job=draftSyntaxJob=runOneShotWorker(worker,{text,mode},2500);
+  catch {complete('refused');draftSyntaxStatus.textContent='Could not start the syntax parser.';return;}
+  const job=draftSyntaxJob={worker:runOneShotWorker(worker,{text,mode},2500),complete};
   draftSyntaxStatus.textContent='Checking JavaScript syntax locally…';
   function finish(answer){
     if(draftSyntaxJob!==job)return;
-    stopDraftSyntax();
+    draftSyntaxJob=null;
+    complete(answer?.state==='valid'?'complete':'refused',answer?.workerMs);
     if(answer?.state==='valid'){
       draftSyntaxStatus.textContent='Valid '+mode+' syntax (Acorn '+answer.version+'). No code was run.';
       showDraftPerformance(answer.performance);
@@ -1893,7 +1898,7 @@ document.getElementById('source-editor-syntax-check').addEventListener('click',(
     else if(answer?.state==='syntax')draftSyntaxStatus.textContent='Syntax error at line '+answer.line+', column '+answer.column+': '+answer.message;
     else draftSyntaxStatus.textContent=answer?.message||'Could not check syntax. No verdict was made.';
   }
-  void job.result.then(({state,data})=>finish(state==='deadline'
+  void job.worker.result.then(({state,data})=>finish(state==='deadline'
     ? {message:'Syntax check timed out. No verdict was made.'}
     : data));
 });

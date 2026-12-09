@@ -1111,6 +1111,33 @@ let emittedBackupFiles=0;
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);
     console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');
+    const timingsPanel=page.locator('#performance');
+    if(!await timingsPanel.evaluate(panel=>panel.open))await timingsPanel.locator(':scope > summary').click();
+    await page.getByRole('button',{name:'Clear timings',exact:true}).click();
+    const syntaxTimings=timingsPanel.locator('#operation-timing-rows li').filter({hasText:'Check draft syntax and patterns'});
+    await page.evaluate(()=>{
+      const Native=window.Worker;
+      window.restoreSyntaxWorker=()=>{window.Worker=Native;delete window.restoreSyntaxWorker;};
+      window.Worker=class extends Native {
+        constructor(url,options){super(url,options);this.hold=String(url).endsWith('/source-syntax-worker.mjs');}
+        postMessage(...args){if(!this.hold)super.postMessage(...args);}
+      };
+    });
+    await syntax.click();
+    await editor.getByText('Checking JavaScript syntax locally.',{exact:true}).waitFor();
+    await editorText.fill(edited+'\n// Edited while the worker was pending');
+    await syntaxTimings.first().getByText(/^Canceled/).waitFor();
+    assert.equal(await syntaxTimings.first().getByText(/parser worker/).count(),0);
+    await page.evaluate(()=>window.restoreSyntaxWorker());
+    await syntax.click();
+    await editor.getByText('Valid module syntax (Acorn 8.19.0). No code was run.',{exact:true}).waitFor();
+    await syntaxTimings.first().getByText(/in the parser worker/).waitFor();
+    const timingText=await syntaxTimings.first().textContent();
+    assert.match(timingText,/Complete.*elapsed/);
+    assert.doesNotMatch(timingText,/Edited while/);
+    await page.getByRole('button',{name:'Clear timings',exact:true}).click();
+    assert.equal(await syntaxTimings.count(),0);
+    console.log('Workshop parser timing: elapsed and worker time are separate, a draft edit cancels precisely, and all timings can be cleared.');
 
     assert.equal(await page.evaluate(()=>window.workshopParserFixture),undefined);
     assert.deepEqual(attempts,[],'static syntax check did not execute or fetch anything');
