@@ -583,6 +583,36 @@ const {chromium}=require('playwright');
       assert.ok(!hits.some(([name])=>name.includes('never-fetch-preview')));
       assert.equal((await worker.evaluate(()=>chrome.downloads.search({}))).length,before);
     }
+    await source.goto(origin+'/page-good');
+    await source.bringToFront();
+    const memorySave=panel.locator('.media-card').filter({hasText:'good.m3u8'}).getByRole('button',{name:'Save stream MP4',exact:true});
+    await memorySave.waitFor();
+    await panel.evaluate(()=>{
+      window.fixtureStorageAttempts=0;
+      Object.defineProperty(navigator.storage,'getDirectory',{configurable:true,value:async()=>{
+        window.fixtureStorageAttempts++;
+        throw new DOMException('Fixture storage refused','SecurityError');
+      }});
+    });
+    const beforeMemory=(await worker.evaluate(()=>chrome.downloads.search({}))).map(row=>row.id);
+    hits.length=0;
+    await memorySave.click();
+    const memoryRetry=panel.getByRole('button',{name:'Retry in memory (64 MiB limit)',exact:true});
+    await memoryRetry.waitFor();
+    assert.match(await status.textContent(),/Temporary browser storage was unavailable. Nothing was saved./);
+    assert.deepEqual(hits,[]);
+    assert.deepEqual((await worker.evaluate(()=>chrome.downloads.search({}))).map(row=>row.id),beforeMemory);
+    await memoryRetry.evaluate(button=>button.click());
+    assert.deepEqual(hits,[]);
+    await memoryRetry.click();
+    await panel.waitForFunction(()=>/Stream MP4 saved.*1280x720 at 120 fps/.test(document.querySelector('#streamStatus').textContent),null,{timeout:15000});
+    const memoryRows=(await worker.evaluate(()=>chrome.downloads.search({}))).filter(row=>!beforeMemory.includes(row.id));
+    assert.equal(memoryRows.length,1);assert.equal(memoryRows[0].state,'complete');
+    assert.deepEqual(await fs.readFile(memoryRows[0].filename),original);
+    assert.deepEqual(hits.map(row=>row[0]),['/good.m3u8','/selected.m3u8','/init.mp4','/part0.m4s','/part1.m4s']);
+    assert.equal(await panel.evaluate(()=>window.fixtureStorageAttempts),1);
+    console.log('Explicit memory stream retry: storage refused before requests, trusted retry reused the same source without touching storage and saved exact MP4 bytes.');
+
     console.log(JSON.stringify({dashProof,retryProof,splitProofs,oneClickVerified:true,perItemSaveAs:true,unreportedFpsKept:true,originalCodecProofs,originalBytes:original.length,rangedBytes:original.length,changedRangeNoOutput:true,wholeRangeBytes:original.length,wholeRangeFileRequests:1,invalidWholeNoOutput:true,selected:'720p120',decodedFrames:240,segments:2,guardedRejections:5,cancelledBeforeOutput:true,previewRequests:0,cookieForwarding:false,largeBytes}));
   }finally{
     await context?.close();
