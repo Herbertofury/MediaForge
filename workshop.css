@@ -6,7 +6,9 @@
   --ink: #f6eee9;
   --muted: #b4a9a5;
   --line: #302624;
-  --accent: #ffa78f;
+  --accent: var(--user-accent, #ffa78f);
+  --focus-accent: var(--user-accent, #ffb39d);
+  --section-accent: var(--user-accent, #f8a891);
   --panel: #100c0c;
   --mono: ui-monospace, Consolas, "Liberation Mono", monospace;
 }
@@ -25,7 +27,7 @@ a { color: inherit; }
 button, input, textarea { font: inherit; }
 button, a { touch-action: manipulation; }
 button { cursor: pointer; }
-:focus-visible { outline: 2px solid #ffb39d; outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--focus-accent); outline-offset: 3px; }
 svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .sr-only, .skip:not(:focus) { position: absolute; width: 1px; height: 1px; padding: 0; clip-path: inset(50%); overflow: hidden; white-space: nowrap; }
 .skip:focus { position: fixed; inset: 12px auto auto 12px; padding: 10px 16px; color: #160b08; background: var(--accent); z-index: 3; }
@@ -44,7 +46,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.6; strok
 .page { padding-top: clamp(26px, 4.1vw, 52px); }
 .hero { display: grid; grid-template-columns: 1.22fr 1fr; border: 1px solid #3a2824; border-radius: 23px; background: #100908; overflow: hidden; min-height: 340px; }
 .intro { align-self: center; position: relative; z-index: 1; padding: clamp(25px, 4vw, 54px); }
-.eyebrow, .section-label { color: #f8a891; font: 650 .72rem/1.45 var(--mono); letter-spacing: .14em; }
+.eyebrow, .section-label { color: var(--section-accent); font: 650 .72rem/1.45 var(--mono); letter-spacing: .14em; }
 .eyebrow { margin: 0 0 16px; }
 h1, h2, h3 { margin: 0; line-height: 1.06; letter-spacing: -.045em; }
 h1 { font-size: clamp(2.35rem, 5.7vw, 5.05rem); line-height: .98; font-weight: 760; }
@@ -53,7 +55,7 @@ h3 { font-size: 1.26rem; }
 .lede { max-width: 36ch; color: #c7b9b4; margin: 18px 0 23px; font-size: clamp(.95rem, 1.55vw, 1.08rem); line-height: 1.55; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 14px; min-height: 43px; border: 1px solid transparent; border-radius: 9px; padding: 8px 14px; text-decoration: none; font-weight: 690; line-height: 1.2; font-size: .87rem; }
 .button-primary { color: #29110c; background: var(--accent); border-color: var(--accent); }
-.button-primary:hover { background: #ffc3b2; border-color: #ffc3b2; }
+.button-primary:hover { background: var(--user-accent, #ffc3b2); border-color: var(--user-accent, #ffc3b2); text-decoration: underline; }
 .button-quiet { background: #181111; color: var(--ink); border-color: #4c3934; }
 .button-quiet:hover { background: #241615; border-color: #975c4d; }
 .hero-art { min-height: 100%; position: relative; overflow: hidden; border-left: 1px solid #392823; background: radial-gradient(ellipse at 62% 47%, #592921 0, #2b1311 46%, #130807 78%); }
@@ -86,9 +88,9 @@ h3 { font-size: 1.26rem; }
 .views label span { min-height: 35px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 4px 8px; color: #bdaca7; border-radius: 6px; font-size: .78rem; }
 .views label svg { width: 14px; height: 14px; }
 .views input:checked + span { background: #472820; color: #ffd1c3; }
-.views input:focus-visible + span { outline: 2px solid #ffbcaa; outline-offset: 1px; }
+.views input:focus-visible + span { outline: 2px solid var(--user-accent, #ffbcaa); outline-offset: 1px; }
 .search-field { display: flex; align-items: center; gap: 8px; min-height: 45px; padding: 0 10px; border: 1px solid #5b443e; border-radius: 9px; background: #090606; }
-.search-field:focus-within { border-color: #ffb298; outline: 2px solid #ffb39d; outline-offset: 2px; }
+.search-field:focus-within { border-color: var(--user-accent, #ffb298); outline: 2px solid var(--focus-accent); outline-offset: 2px; }
 .search-field svg { flex: 0 0 18px; color: #d4afa3; }
 .search-field input { min-width: 0; inline-size: 100%; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: .88rem; }
 .search-field input::placeholder { color: #ad9b96; }

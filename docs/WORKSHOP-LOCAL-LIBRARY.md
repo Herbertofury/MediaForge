@@ -105,3 +105,13 @@ with the view profile and public catalog panes open. This isolated check
 complements the real keyboard, storage-failure, and file-save fixtures; it
 does not establish page-wide accessibility conformance or screen-reader
 coverage. The audit library is not distributed with MediaForge.
+
+### Accent color
+
+Open **Workshop appearance** under Discover. Choose a suggested color or
+enter a custom six-digit hex color, then use **Apply accent**. The background
+stays black. The form rejects colors that cannot keep the primary label
+and selected accent text readable against their known surfaces. **Restore
+original accent** restores coral; a failed save keeps the previous setting.
+This is one browser-local preference, not part of the portable layout file.
+System high-contrast focus colors take priority where applicable.

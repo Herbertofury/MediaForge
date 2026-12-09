@@ -113,6 +113,8 @@ def package(out, revision, *, public=False):
         ):
             if hashlib.sha256(blob(item)).hexdigest() != expected:
                 raise ValueError(f'Workshop syntax parser integrity mismatch: {item}')
+    if workshop and b'id="workshop-appearance"' in blob('workshop.html'):
+        runtime += ('src/workshop/appearance.mjs',)
     if workshop and b'id="view-profile"' in blob('workshop.html'):
         runtime += ('src/workshop/view-profile.mjs',)
     if workshop and b'id="saved-catalog"' in blob('workshop.html'):

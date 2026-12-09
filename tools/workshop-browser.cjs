@@ -182,6 +182,42 @@ async function main() {
     await label.click();
     console.log('Workshop view profiles: rejects foreign settings, reviews before applying, recovers failed storage, preserves all three preferences, and saves exact JSON.');
 
+    const appearance=page.locator('#workshop-appearance');
+    const appearanceSummary=appearance.getByText('Workshop appearance',{exact:true});
+    await appearanceSummary.focus();await page.keyboard.press('Enter');
+    const accent=appearance.getByLabel('Accent color (hex)',{exact:true});
+    const button=page.locator('.button-primary').first();
+    const primaryColor=()=>button.evaluate(node=>getComputedStyle(node).backgroundColor);
+    assert.equal(await primaryColor(),'rgb(255, 167, 143)');
+    await accent.fill('#303030');await accent.press('Enter');
+    await appearance.getByText('Pick a lighter accent so text and controls stay readable.',{exact:true}).waitFor();
+    assert.equal(await primaryColor(),'rgb(255, 167, 143)');
+    await accent.fill('#A9D2FF');
+    await page.evaluate(()=>{
+      const prev=Storage.prototype.setItem;
+      window.allowAccentWrite=()=>{Storage.prototype.setItem=prev;delete window.allowAccentWrite;};
+      Storage.prototype.setItem=function(key,value){
+        if(key==='mediaforge.workshop.accent.v1')throw Error('Fixture could not write');
+        return prev.call(this,key,value);
+      };
+    });
+    await accent.press('Enter');
+    await appearance.getByText('Accent could not be saved. The previous color stayed in place.',{exact:true}).waitFor();
+    assert.equal(await primaryColor(),'rgb(255, 167, 143)');
+    await page.evaluate(()=>window.allowAccentWrite());
+    await accent.press('Enter');
+    await appearance.getByText('Accent saved on this device.',{exact:true}).waitFor();
+    await page.reload();
+    await appearanceSummary.click();
+    assert.equal(await accent.inputValue(),'#a9d2ff');
+    assert.equal(await primaryColor(),'rgb(169, 210, 255)');
+    assert.equal(await page.evaluate(()=>getComputedStyle(document.documentElement).backgroundColor),'rgb(0, 0, 0)');
+    await appearance.getByRole('button',{name:'Restore original accent',exact:true}).click();
+    await appearance.getByText('Default accent restored.',{exact:true}).waitFor();
+    assert.equal(await primaryColor(),'rgb(255, 167, 143)');
+    await appearanceSummary.click();
+    console.log('Workshop appearance: black background retained, readable custom accent persists, unsafe contrast refused, and reset works.');
+
     const workshopNav=page.getByRole('navigation',{name:'Workshop',exact:true});
     for(const [label,id] of [['Library','local-library'],['Studio','source-editor'],['Performance','performance']]){
       const link=workshopNav.getByRole('link',{name:label,exact:true});
