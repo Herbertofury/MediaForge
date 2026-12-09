@@ -12,7 +12,8 @@ process.env.PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK='1';
 
 const managerHash='72f1de5a2edc4bc3cd3b3ca06c2b3631cdde4f06f8ed9e8b2b565bf77258b36c';
 const fixtureCount=600;
-const orders=[[0,1,2],[1,2,0],[2,0,1],[2,1,0],[1,0,2],[0,2,1]];
+const orders=[[0,1,3,2],[1,2,0,3],[2,3,1,0],[3,0,2,1]];
+const scriptLane=mode=>mode==='native'||mode==='manager';
 const site='http://127.0.0.1';
 const code=[
   '// ==UserScript==','// @name MediaForge runtime equivalence fixture','// @namespace workshop-loopback',
@@ -82,17 +83,19 @@ async function measure(context,mode,url){
   try{
     const response=await page.goto(url,{waitUntil:'domcontentloaded',timeout:8000});
     assert.equal(response.status(),200);
-    if(mode!=='bare')await page.locator('html[data-applied-at]').waitFor({state:'attached',timeout:6000});
+    if(scriptLane(mode))await page.locator('html[data-applied-at]').waitFor({state:'attached',timeout:6000});
     const observed=await page.evaluate(()=>[...document.querySelectorAll('#cards li')].map(row=>[row.dataset.reviewed??null,row.textContent]));
-    assert.deepEqual(observed,mode==='bare'?expected.map(([,value])=>[null,value]):expected);
+    assert.deepEqual(observed,scriptLane(mode)?expected:expected.map(([,value])=>[null,value]));
     await page.getByRole('textbox',{name:'Type here'}).press('a',{timeout:6000});
     assert.equal(await page.getByRole('textbox').inputValue(),'a');
     const stats=await page.evaluate(()=>{
       const {appliedAt,applyCost,inputStart}=document.documentElement.dataset;
-      return {appliedAt:appliedAt===undefined?null:Number(appliedAt),applyCost:applyCost===undefined?null:Number(applyCost),inputStart:Number(inputStart)};
+      const navigation=performance.getEntriesByType('navigation')[0]?.domContentLoadedEventEnd;
+      return {navigation,appliedAt:appliedAt===undefined?null:Number(appliedAt),applyCost:applyCost===undefined?null:Number(applyCost),inputStart:Number(inputStart)};
     });
     assert.ok(Number.isFinite(stats.inputStart)&&stats.inputStart>=0);
-    if(mode!=='bare')assert.ok(Number.isFinite(stats.appliedAt)&&Number.isFinite(stats.applyCost)&&stats.appliedAt>0&&stats.applyCost>=0);
+    assert.ok(Number.isFinite(stats.navigation)&&stats.navigation>0);
+    if(scriptLane(mode))assert.ok(Number.isFinite(stats.appliedAt)&&Number.isFinite(stats.applyCost)&&stats.appliedAt>0&&stats.applyCost>=0);
     return stats;
   }finally{await page.close();}
 }
@@ -119,13 +122,39 @@ async function main(){
   const boot=server=>new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
   await Promise.all([boot(web),boot(offline)]);
   const url=site+':'+web.address().port+'/apply/page';
-  const modes=['bare','manager','native'],contexts=new Map();
+  const media=await fs.realpath(process.env.MFGX_MEDIA_EXTENSION);
+  const mediaManifest=JSON.parse(await fs.readFile(path.join(media,'manifest.json'),'utf8'));
+  const members=await fs.readdir(media,{recursive:true,withFileTypes:true});
+  assert.ok(members.every(entry=>entry.isFile()||entry.isDirectory()),'Use an untouched extracted package');
+  const names=members.filter(entry=>entry.isFile()).map(entry=>path.relative(media,path.join(entry.parentPath,entry.name))).sort();
+  const tree=createHash('sha256');
+  for(const name of names)tree.update(JSON.stringify([name.split(path.sep).join('/'),digest(await fs.readFile(path.join(media,name)))]));
+  const mediaTreeSha256=tree.digest('hex');
+  assert.equal(mediaManifest.name,'MediaForge GX');
+  assert.ok(!(mediaManifest.permissions??[]).includes('userScripts'));
+  const modes=['bare','media','manager','native'],contexts=new Map(),initial={};
   try{
-    for(const [mode,extension] of [['bare',null],['manager',manager],['native',native]]){
+    for(const [mode,extension] of [['bare',null],['media',media],['manager',manager],['native',native]]){
       const context=await openContext(root,mode,extension,offline.address().port);
       contexts.set(mode,context);
-      if(extension)await prepare(context,mode);
-      await measure(context,mode,url);
+      if(scriptLane(mode))await prepare(context,mode);
+      if(mode==='media'){
+        const worker=w=>new URL(w.url()).pathname==='/src/background.js'&&new URL(w.url()).protocol==='chrome-extension:';
+        let verified=false;
+        const deadline=Date.now()+12000;
+        while(!verified&&Date.now()<deadline){
+          for(const live of context.serviceWorkers().filter(worker)){
+            if(await live.evaluate(()=>globalThis.chrome?.runtime?.getManifest?.().name==='MediaForge GX').catch(()=>false)){
+              verified=true;
+              break;
+            }
+          }
+          if(!verified)await new Promise(resolve=>setTimeout(resolve,50));
+        }
+        assert.equal(verified,true,'the exact MediaForge runtime must be active during its measurement');
+        assert.ok(!context.pages().some(page=>page.url().endsWith('/workshop.html')));
+      }
+      initial[mode]=await measure(context,mode,url);
       const outside=await context.newPage();
       await outside.goto(site+':'+web.address().port+'/deny/page');
       await outside.getByRole('textbox',{name:'Type here'}).press('a');
@@ -134,12 +163,12 @@ async function main(){
       await outside.close();
     }
     const samples=Object.fromEntries(modes.map(mode=>[mode,[]]));
-    for(const order of [...orders,...orders.toReversed()])
+    for(const order of [...orders,...orders,...orders])
       for(const idx of order) samples[modes[idx]].push(await measure(contexts.get(modes[idx]),modes[idx],url));
     const timings=Object.fromEntries(modes.map(mode=>[mode,Object.fromEntries(Object.keys(samples[mode][0]).map(key=>
       [key,samples[mode][0][key]===null?null:summary(samples[mode].map(row=>row[key]))]))]));
-    console.log(JSON.stringify({scope:'Loopback prototype; same script and exact output in native and manager; bare navigation has no script. Input is sampled after completion, not during injection. Not field INP or broad parity.',
-      platform:process.platform,scriptSha256:digest(code),manager:'Violentmonkey 2.50.0',rounds:2*orders.length,rows:fixtureCount,timings},null,2));
+    console.log(JSON.stringify({scope:'Loopback prototype. Bare and exact packaged MediaForge with Workshop unopened use identical no-script output. The native prototype and manager execute the same script and return identical output. Navigation uses the page DCL timestamp and input is sampled after completion. Not field INP, a general browser speed score, or release acceptance.',
+      platform:process.platform,scriptSha256:digest(code),manager:'Violentmonkey 2.50.0',mediaVersion:mediaManifest.version,mediaTreeSha256,rounds:3*orders.length,rows:fixtureCount,firstNavigationAfterSetup:initial,warm:timings},null,2));
   }finally{
     await Promise.all([...contexts.values()].map(ctx=>ctx.close()));
     for(const server of [web,offline]){server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
