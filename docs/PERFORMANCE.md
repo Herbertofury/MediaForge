@@ -61,14 +61,16 @@ Optionally set `CHROMIUM` to the desired executable. Run
 `node tools/workshop-native-runtime-bench.cjs`.
 The harness checks the vendor ZIP digest, uses the browser's visible consent
 control in fresh profiles, and runs the same inert `@grant none` source in
-the manager and in the native development fixture. Both must mark the
-same 600 rows in order without changing their text or running outside the
-approved route. The bare and MediaForge-only profiles leave the same rows
-untouched. The MediaForge-only profile verifies the real backend is running,
-does not open Workshop, and records hashes of the tested runtime files.
-Twelve measured runs per lane follow a separately reported first visit
-after setup and use balanced interleaving. Navigation is the DOMContentLoaded
-timestamp; the initial visit is not a measurement of browser process startup.
+the manager, in the native development fixture, and with the original
+manager and exact MediaForge package installed side by side. These profiles
+must mark the same 600 rows exactly once, without changing their text or
+running outside the approved route. Bare and MediaForge-only profiles leave
+the same rows untouched. Both MediaForge profiles verify the real backend
+and content script without opening Workshop. Every timed visit verifies
+trusted keyboard input and the same single page request. Ten warm visits
+per lane use balanced, reversed interleaving. Navigation is the
+DOMContentLoaded timestamp; the separately reported initial visit is not
+a measurement of browser process startup.
 
 Windows pilot, milliseconds from navigation start to exact result:
 
@@ -100,6 +102,29 @@ of the median difference varied by browser; these observations do not show
 no overhead or prove a general speedup. On both, the native fixture still
 reached the same scripted result earlier than the manager, without making
 its DOM work faster.
+
+#### Five-lane Windows coexistence check
+
+The held package at `d6d581bec13e0ed67d88c18b02c6a90731b57a11` added a
+side-by-side comparison, with the original 2.50.0 manager as the only script
+executor in that lane. Chromium's runtime tree SHA-256 was
+`288443ba95d0c6aef3206880448261194e4c1db89eec4652a666c6cf8c0bf111`;
+Opera GX's was `69db4356713127f8417e5ff3269c8dfe2ee15748f2408c176b42bd44a1b8a6f1`.
+All three script-executing lanes used the same local, inert input
+(`2576b4288b78b5514a7c73ff61ac87b7416fb6d5a57cadfb6bf7995c395bd87e`).
+
+Warm milliseconds, p50 / p95:
+
+| Browser | Bare DCL | MediaForge-only DCL | Manager result | Native result | Side-by-side result |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Playwright Chromium | 6.3 / 18.0 | 22.8 / 24.5 | 31.5 / 41.5 | 24.8 / 29.9 | 34.6 / 38.7 |
+| Opera GX 140.0.6074.73 | 23.1 / 26.5 | 27.6 / 30.1 | 36.5 / 38.8 | 30.4 / 33.0 | 37.4 / 39.4 |
+
+The side-by-side lane preserved one execution per visit but had a higher
+median time to the result than the manager alone in both runs. MediaForge
+alone also had a higher median page DCL than the bare browser. These are
+bounded loopback observations, not field latency, general slowdown, or
+evidence that production hybrid switching and settings preservation work.
 
 ### Generic page with the panel closed
 
