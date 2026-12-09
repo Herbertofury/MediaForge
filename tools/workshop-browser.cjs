@@ -1282,6 +1282,31 @@ let emittedBackupFiles=0;
     await diff.getByText('No differences in the two UTF-8 files.',{exact:true}).waitFor();
     console.log('Workshop source comparison: exact off-thread changed lines, literal code, cancel and retry, no script execution or network.');
 
+
+    const scopePage=diff.getByLabel('Page URL for a class-overlap check (optional)',{exact:true});
+    const twoScripts=(name,action,extra='')=>'// ==UserScript==\n// @name '+name+'\n// @match https://example.test/docs/*\n'+
+      extra+'// ==/UserScript==\ndocument.documentElement.classList.'+action+"('wide');";
+    const classPanel=diff.locator('#source-diff-class-review');
+    await oldFile.setInputFiles(input('widen.user.js',twoScripts('Widen','add')));
+    await newFile.setInputFiles(input('narrow.user.js',twoScripts('Narrow','remove')));
+    await scopePage.fill('https://example.test/docs/page');
+    await compareSource.click();
+    await classPanel.getByText('documentElement class wide: current line 5 add; proposed line 5 remove.',{exact:true}).waitFor();
+    await classPanel.getByText(/^Static clue only/).waitFor();
+    await scopePage.fill('https://example.test/private/page');
+    assert.equal(await classPanel.getByText(/class wide/).count(),0,'editing URL drops stale findings');
+    await compareSource.click();
+    await classPanel.getByText('The supported declarations do not place both scripts on this page.',{exact:true}).waitFor();
+    await scopePage.fill('https://example.test/docs/page');
+    await newFile.setInputFiles(input('narrow-excluded.user.js',twoScripts('Narrow','remove','// @exclude-match https://example.test/docs/*\n')));
+    await compareSource.click();
+    await classPanel.getByText('The supported declarations do not place both scripts on this page.',{exact:true}).waitFor();
+    assert.equal(await classPanel.getByText(/class wide/).count(),0,'a declared exclusion prevents the overlap clue');
+    assert.deepEqual(attempts,[],'class-overlap check cannot connect to any website');
+    await scopePage.fill('');
+    await newFile.setInputFiles(input('same.user.js',header+'const old=1;\nkeep\n'));
+    console.log('Workshop class-overlap review: exact opposite literal writes on a shared page, stale and excluded clues clear, no execution or request.');
+
     const savedA=header+'const old=1;\nkeep\n';
     const savedB=header+rawFixture+'\nkeep\n';
     const receipt=await page.evaluate(async ({savedA,savedB})=>{

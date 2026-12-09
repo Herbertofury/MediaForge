@@ -423,11 +423,14 @@
         <select id="source-diff-after-saved"><option value="">Choose a file below</option></select>
         <label for="source-diff-after">Proposed script file</label>
         <input id="source-diff-after" type="file" accept=".js,.mjs,.txt">
+        <label for="source-diff-page">Page URL for a class-overlap check (optional)</label>
+        <input id="source-diff-page" type="text" inputmode="url" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="https://example.test/page">
         <button class="button button-primary" type="submit" id="source-diff-submit">Compare local files</button>
         <button class="button button-quiet" type="button" id="source-diff-cancel" hidden>Cancel source comparison</button>
       </form>
       <p class="hint" id="source-diff-library-status" role="status"></p>
       <p class="inspection-state" id="source-diff-status" role="status"></p>
+      <div id="source-diff-class-review"></div>
       <ol class="local-library-rows" id="source-diff-rows"></ol>
     </details>
 
