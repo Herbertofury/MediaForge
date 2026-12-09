@@ -47,6 +47,7 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests -p 'test_workshop*.py'
           python3 -B tools/workshop_upstream_audit.py
+          python3 -B -m unittest discover -s tests -p test_workshop_vm_backup.py
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             python3 -B tools/workshop_release_gate.py --public
             version="$(node -p 'require("./package.json").version')"

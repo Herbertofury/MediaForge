@@ -94,13 +94,23 @@ const {chromium}=require('playwright');
       await picker.setInputFiles({name:'over-capacity.json',mimeType:'application/json',buffer:makeJson([...originals,originals[0]])});
       await page.getByText('Choose a Tampermonkey File export version 1 with 1 to 120 originals.',{exact:true}).waitFor();
       assert.equal(await restore.isEnabled(),false);
+      const cliInput=path.join(owned,'cli-manager.zip'),cliOutput=path.join(owned,'cli-reviewed.json');
+      await fs.writeFile(cliInput,zip,{flag:'wx'});
+      const python=process.env.MFGX_PYTHON||(process.platform==='win32'?'python':'python3');
+      const {execFileSync}=require('node:child_process');
+      execFileSync(python,['-B',path.join(__dirname,'workshop_vm_backup.py'),cliInput,
+        '--expected-count','120','--inactive-backup',cliOutput],{timeout:20000});
+      const converted=await fs.readFile(cliOutput);
+      assert.equal(JSON.parse(converted).version,2);
+      assert.deepEqual(await fs.readFile(cliInput),zip);
       for(const [name,buffer,marker] of [
         ['manager.zip',zip,'Violentmonkey local backup.'],
         ['manager.json',makeJson(originals),'Tampermonkey File export.'],
+        ['cli-reviewed.json',converted,null],
       ]){
         await picker.setInputFiles({name,buffer,mimeType:'application/octet-stream'});
         await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
-        await page.getByText(marker,{exact:false}).waitFor();
+        if(marker)await page.getByText(marker,{exact:false}).waitFor();
         assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
         await restore.click();
         await page.getByText('120 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
@@ -118,6 +128,7 @@ const {chromium}=require('playwright');
         await clearLibrary();
       }
       console.log('Workshop manager full count: loaded 120 exact inactive originals each from Violentmonkey and Tampermonkey fixtures; refused a 121-copy backup.');
+      console.log('Workshop CLI backup: 120 originals converted without modifying the ZIP and restored with exact digests in the packaged browser.');
     }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');

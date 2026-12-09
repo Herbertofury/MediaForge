@@ -24,7 +24,7 @@ stored keys for the first script and an empty record for the second. The
 archive without data omitted both; equal per-script hashes confirmed the
 source bytes were unchanged.
 
-Bounds: up to 4 MiB compressed, 48 root items, 256 KiB per item, and 6 MiB
+Bounds: up to 4 MiB compressed, 512 archive entries, 256 KiB per item, and 6 MiB
 total expanded. Archives that need subdirectories or exceed these bounds are
 not reviewed. Global settings and extra entries are not restored or assessed.
 A dry-run receipt is not a migration or script safety verification. Archive
@@ -43,7 +43,8 @@ python -B tools/workshop_vm_backup.py backup.zip --inactive-backup NEW-workshop-
 Then choose the new JSON file in Workshop → My inactive scripts → Back up or
 restore inactive copies. Inspect its contents, then choose Restore inactive
 copies. The converter refuses an existing output path. It carries only the
-original script bytes and SHA-256, at most 12 scripts. It never imports
+original script bytes and SHA-256, at most 120 scripts. Outputs above 12
+scripts use version 2; smaller outputs remain version 1 for compatibility. It never imports
 stored values, custom matches/exclusions, dependencies, enabled states,
 permissions, or settings. This is not a working-environment migration. Keep
 the original archive for those settings. Neither file is encrypted.
@@ -100,7 +101,7 @@ never reads stored values, and does not transfer dependencies, resources,
 icons or custom site settings. Keep the original ZIP for those details. It
 refuses missing or ambiguous primary files, duplicate script identities and
 unsafe paths rather than silently importing part of a backup. Archives are
-subject to the same memory and 12-script limits as other conversions.
+subject to the same memory and 120-script limits as other conversions.
 
 Compatibility verification replayed the pinned Greasemonkey exporter with
 synthetic script records; this is not an attestation of the Firefox UI,
