@@ -1642,15 +1642,17 @@ async function saveLocalBlob(blob,filename,label){
   } finally {URL.revokeObjectURL(href);}
 }
 async function downloadLocalChapters(output,type,filename,label,status=chapterStatus){
-  if(chapterSaving)return;
+  if(chapterSaving)return false;
   chapterSaving=true;
   refreshChapterExports();
   status.textContent='Waiting for the browser to confirm the save. The draft remains in this tab.';
   try {
     await saveLocalBlob(output instanceof Blob?output:new Blob([output],{type}),filename,label);
     status.textContent=label+' saved. The draft remains in this tab.';
+    return true;
   } catch(error) {
     status.textContent=label+' save not confirmed. '+String(error?.message||error).slice(0,160)+' The draft remains in this tab.';
+    return false;
   } finally {
     chapterSaving=false;
     refreshChapterExports();
@@ -2506,10 +2508,12 @@ const editorEndings=document.getElementById('source-editor-endings');
 const editorStatus=document.getElementById('source-editor-status');
 const editorSave=document.getElementById('source-editor-save');
 const editorDiscard=document.getElementById('source-editor-discard');
-let sourceDraft, editorGeneration=0;
+const editorDownload=document.getElementById('source-editor-download');
+let sourceDraft, lastSavedDraft, editorGeneration=0;
 const editorSummary=document.getElementById('source-editor');
 function showEditorDraft(draft,provenance){
-  clearDraftReview();clearDraftSyntax();clearCompanionCheck();sourceDraft=draft;editorText.value=draft.normalized;editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();clearCompanionCheck();sourceDraft=draft;lastSavedDraft=undefined;
+  editorText.value=draft.normalized;editorEndings.value='preserve';
   editorPanel.hidden=false;editorSummary.open=true;
   const mixed=draft.endings==='mixed'?' Mixed endings require a format choice after editing.':'';
   editorStatus.textContent=provenance+mixed;
@@ -2529,58 +2533,84 @@ async function editSavedLocalCopy(entry,button){
     const fingerprint=await fingerprintLocalBytes(bytes);
     if(fingerprint.id!==entry.id||fingerprint.size!==entry.size)throw Error('The saved revision did not match its fingerprint. Nothing opened.');
     const draft=openSourceDraft(bytes);
-    if(generation!==editorGeneration||hasDraftEdits())return;
+    if(generation!==editorGeneration||editorSave.disabled||hasDraftEdits())return;
     editorFile.value='';
     showEditorDraft(draft,'Draft opened from your saved revision '+entry.id.slice(0,12)+'. The saved original is unchanged.');
   } catch(error){if(generation===editorGeneration)sayLocal(error.message);}
   finally{button.disabled=false;}
 }
 function hasDraftEdits(){
-  return sourceDraft&&(editorText.value!==sourceDraft.normalized||editorEndings.value!=='preserve');
+  return Boolean(sourceDraft&&(editorText.value!==sourceDraft.normalized||editorEndings.value!=='preserve')&&
+    (editorText.value!==lastSavedDraft?.text||editorEndings.value!==lastSavedDraft?.endings));
+}
+function editorSnapshot(){
+  return {text:editorText.value,endings:editorEndings.value};
+}
+function setEditorSaving(busy){
+  editorSave.disabled=editorDiscard.disabled=editorFile.disabled=editorDownload.disabled=busy;
+}
+function rememberEditorSave(snapshot){
+  lastSavedDraft=snapshot;
+  if(hasDraftEdits())editorStatus.textContent+=' Newer edits are still unsaved.';
 }
 editorFile.addEventListener('change',async()=>{
   const selected=editorFile.files[0];
   if(!selected)return;
+  if(editorSave.disabled){editorFile.value='';return;}
   if(hasDraftEdits()){editorFile.value='';editorStatus.textContent='The edited draft is still open. Save or discard it before opening another file.';return;}
   const generation=++editorGeneration;
   if(!selected.size||selected.size>DRAFT_LIMIT){editorStatus.textContent='Choose a UTF-8 file between 1 byte and 256 KiB.';return;}
   editorStatus.textContent='Reading the selected file locally.';
   try {
     const draft=openSourceDraft(await selected.arrayBuffer());
-    if(generation!==editorGeneration||hasDraftEdits())return;
+    if(generation!==editorGeneration||editorSave.disabled||hasDraftEdits())return;
     showEditorDraft(draft,'Draft opened locally. The original is unchanged.');
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
 });
 editorDiscard.addEventListener('click',()=>{
-  clearDraftReview();clearDraftSyntax();clearCompanionCheck();++editorGeneration;sourceDraft=undefined;editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  clearDraftReview();clearDraftSyntax();clearCompanionCheck();++editorGeneration;sourceDraft=lastSavedDraft=undefined;
+  editorText.value='';editorFile.value='';editorEndings.value='preserve';
   editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
 });
-document.getElementById('source-editor-download').addEventListener('click',()=>{
-  if(!sourceDraft)return;
+editorDownload.addEventListener('click',async()=>{
+  if(!sourceDraft||editorSave.disabled)return;
   if(chapterSaving){editorStatus.textContent='A local file is already being saved. Try again when that save is confirmed.';return;}
+  const generation=editorGeneration;
+  const snapshot=editorSnapshot();
+  setEditorSaving(true);
   try {
-    const bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);
-    void downloadLocalChapters(bytes,'application/octet-stream','mediaforge-script-draft.user.js','Script draft',editorStatus);
+    const bytes=exportSourceDraft(sourceDraft,snapshot.text,snapshot.endings);
+    if(await downloadLocalChapters(bytes,'application/octet-stream','mediaforge-script-draft.user.js','Script draft',editorStatus)&&
+       generation===editorGeneration)
+      rememberEditorSave(snapshot);
   } catch(error){editorStatus.textContent=error.message;}
+  finally{setEditorSaving(false);}
 });
 editorSave.addEventListener('click',async()=>{
-  if(!sourceDraft)return;
-  editorSave.disabled=editorDiscard.disabled=editorFile.disabled=true;
+  if(!sourceDraft||editorSave.disabled)return;
+  setEditorSaving(true);
   const generation=editorGeneration;
+  const draft=editorSnapshot();
   try {
-    const bytes=exportSourceDraft(sourceDraft,editorText.value,editorEndings.value);
+    const bytes=exportSourceDraft(sourceDraft,draft.text,draft.endings);
     const snapshot=await previewLibraryFile(new Blob([bytes]));
     if(generation!==editorGeneration)return;
     const result=await saveLocalCopy(snapshot);
     if(generation!==editorGeneration)return;
+    if(result==='duplicate'){
+      const existing=await readLocalCopy(snapshot.entry.id);
+      if(!(existing instanceof ArrayBuffer)||(await fingerprintLocalBytes(existing)).id!==snapshot.entry.id)
+        throw Error('The existing inactive copy could not be verified. The draft remains open; download a fresh copy.');
+    }
     editorStatus.textContent={
       saved:'Saved a separate inactive copy. Nothing was installed or run.',
       duplicate:'This exact inactive copy already exists. Nothing was overwritten.',
       full:'The inactive library is full. Download a copy or remove an unused one first.'
     }[result]||'The inactive copy could not be saved.';
+    if(result==='saved'||result==='duplicate')rememberEditorSave(draft);
     if(result==='saved'&&document.getElementById('local-library').open)void renderLocalCopies();
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
-  finally {editorSave.disabled=editorDiscard.disabled=editorFile.disabled=false;}
+  finally {setEditorSaving(false);}
 });
 
 const draftReviewStatus=document.getElementById('source-editor-review-status');

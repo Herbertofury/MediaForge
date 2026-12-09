@@ -804,7 +804,7 @@ async function main() {
         postMessage(...args) {
           // Hold the first two deliveries in this isolated fixture so keyboard
           // cancellation and replacement deterministically win the race.
-          if(this.backupAttempt && args[0]==='export' && window.holdBackupExport)return;
+          if(this.backupAttempt&&(args[0]==='export'||args[0]?.kind==='export')&&window.holdBackupExport)return;
           if(this.backupAttempt!==1 && this.backupAttempt!==2)return super.postMessage(...args);
         }
         terminate(){
@@ -1421,6 +1421,7 @@ let emittedBackupFiles=0;
     await editorFile.setInputFiles(input('original.user.js',editorInput));
     await editor.getByText('Draft opened locally. The original is unchanged.',{exact:true}).waitFor();
     const [originalExport]=await Promise.all([page.waitForEvent('download'),editorDownload.click()]);
+    await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
     assert.deepEqual(await fs.readFile(await originalExport.path()),Buffer.from(editorInput));
     const edited=(await editorText.inputValue()).replace('a=1','a=29');
     await editorText.fill(edited);
@@ -1428,6 +1429,7 @@ let emittedBackupFiles=0;
     await editor.getByText(/^The edited draft is still open/).waitFor();
     assert.equal(await editorText.inputValue(),edited);
     const [draftExport]=await Promise.all([page.waitForEvent('download'),editorDownload.click()]);
+    await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
     assert.deepEqual(await fs.readFile(await draftExport.path()),Buffer.from(editorInput.replace('a=1','a=29')));
 
     const reviewDraft=editor.getByRole('button',{name:'Review draft declarations',exact:true});
@@ -1585,6 +1587,9 @@ let emittedBackupFiles=0;
     console.log('Workshop editor syntax: located classic and module syntax errors offline without executing the draft.');
     await editor.getByRole('button',{name:'Save inactive copy'}).click();
     await editor.getByText('Saved a separate inactive copy. Nothing was installed or run.',{exact:true}).waitFor();
+    await editorFile.setInputFiles(input('next.user.js',header+'const nextDraft=84;\r\n'));
+    await editor.getByText('Draft opened locally. The original is unchanged.',{exact:true}).waitFor();
+    assert.match(await editorText.inputValue(),/nextDraft=84/);
     await editor.getByRole('button',{name:'Discard draft'}).click();
     assert.equal(await editorText.isVisible(),false);
     assert.deepEqual(attempts,[],'an editor with only local files must not reach a site');
@@ -1659,9 +1664,34 @@ let emittedBackupFiles=0;
     await editorSaveStatus.filter({hasText:/^Script draft save not confirmed.*Fixture browser refused this draft download.*draft remains/}).waitFor({timeout:5000})
       .catch(async error=>{throw Error('Edited save reported: '+await editorSaveStatus.textContent(),{cause:error});});
     assert.deepEqual(await page.evaluate(async()=>(await chrome.downloads.search({})).map(item=>item.id)),beforeRefusal);
+    await editorFile.setInputFiles(input('refused.user.js',header+'const notOpened=99;\n'));
+    await editor.getByText(/^The edited draft is still open/).waitFor();
+    assert.equal(await editorText.inputValue(),normalizedCompat);
     const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
     await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
     assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(editedCompat));
+    await editorFile.setInputFiles(input('successor.user.js',header+'const successor=16;\r\n'));
+    await editor.getByText('Draft opened locally. The original is unchanged.',{exact:true}).waitFor();
+    assert.match(await editorText.inputValue(),/successor=16/);
+    await editorText.fill(header.replaceAll('\r\n','\n')+'const duringSave=10;\n');
+    await page.evaluate(()=>{
+      const api=chrome.downloads, original=api.download;
+      api.download=options=>new Promise((resolve,reject)=>{
+        window.finishDraftSave=()=>{
+          delete window.finishDraftSave;api.download=original;
+          Promise.resolve(original.call(api,options)).then(resolve,reject);
+        };
+      });
+    });
+    await editDownload.click();
+    await page.waitForFunction(()=>typeof window.finishDraftSave==='function');
+    await editorText.fill(header.replaceAll('\r\n','\n')+'const duringSave=11;\n');
+    const [olderDraft]=await Promise.all([page.waitForEvent('download'),page.evaluate(()=>window.finishDraftSave())]);
+    await editor.getByText(/Newer edits are still unsaved/).waitFor();
+    assert.match((await fs.readFile(await olderDraft.path(),'utf8')),/duringSave=10/);
+    await editorFile.setInputFiles(input('not-yet.user.js',header+'const notOpened=88;\n'));
+    await editor.getByText(/^The edited draft is still open/).waitFor();
+    assert.match(await editorText.inputValue(),/duringSave=11/);
     await editor.getByRole('button',{name:'Discard draft'}).click();
     console.log('Workshop scoped compatibility review: verified exact draft declarations offline and refused unsupported grants before any installation.');
     console.log('Workshop edited export: refused browser save is visible in Studio and retry saves exact edited bytes.');
