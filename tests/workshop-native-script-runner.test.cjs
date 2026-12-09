@@ -13,6 +13,7 @@ test('keeps exact bytes, scope and timing without any manager capabilities', asy
  const reviewed=await reviewNativeScript(input,origin);
  assert.equal(reviewed.registration.js[0].code,new TextDecoder().decode(input));
  assert.equal(reviewed.registration.world,'USER_SCRIPT');
+ assert.equal(reviewed.registration.worldId,reviewed.registration.id);
  assert.equal(reviewed.registration.allFrames,false);
  assert.equal(reviewed.registration.runAt,'document_start');
  assert.deepEqual(reviewed.registration.matches,[origin+'/review/*']);
@@ -35,10 +36,11 @@ test('activation binds approval to source bytes and site permission; deactivatio
  const {reviewNativeScript,activateReviewedNativeScript,deactivateReviewedNativeScript}=await engine;
  const source=bytes();
  const plan=await reviewNativeScript(source,origin);
- let registered=0, revoked=[];
- const api={register:async rows=>{
+ let registered=0, revoked=[], activeRows=[];
+ const api={getWorldConfigurations:async()=>[],getScripts:async()=>activeRows,register:async rows=>{
    registered++;
    assert.equal(rows[0].id,plan.registration.id);
+   activeRows=rows;
  },unregister:async args=>{revoked=args.ids;}};
  const permissions={contains:async args=>{
    assert.deepEqual(args.origins,[origin+'/*']);
@@ -53,6 +55,14 @@ test('activation binds approval to source bytes and site permission; deactivatio
  await assert.rejects(deactivateReviewedNativeScript(api,'unknown'));
  await deactivateReviewedNativeScript(api,id);
  assert.deepEqual(revoked,[id]);
+ const allowed={...request,permissions:{contains:async()=>true}};
+ await assert.rejects(activateReviewedNativeScript({...allowed,api:{...api,getWorldConfigurations:undefined}}),/cannot verify/);
+ const legacyApi={...api,getScripts:async()=>activeRows.map(r=>({...r,worldId:undefined})),
+   unregister:async filter=>{await api.unregister(filter);activeRows=[];}};
+ await assert.rejects(activateReviewedNativeScript({...allowed,api:legacyApi}),/Removal was verified/);
+ assert.deepEqual(revoked,[id]);
+ await assert.rejects(activateReviewedNativeScript({...allowed,api:{...legacyApi,unregister:async()=>{}}}),
+   /did not verify this registration or its removal/);
 });
 
 test('replacement verifies both versions, does not expand scope, and never falls back',async()=>{
@@ -101,7 +111,7 @@ test('approved receipts never infer a live browser registration or reenable anyt
  registrations=[plan.registration];
  assert.deepEqual(await reviewedNativeRegistrationState(args),{state:'registered',digest:plan.digest});
  const changed=await reviewNativeScript(bytes('// @description Same header version, different bytes'),origin);
- registrations=[{...changed.registration,id:receipt.id}];
+ registrations=[{...changed.registration,id:receipt.id,worldId:receipt.id}];
  assert.deepEqual(await reviewedNativeRegistrationState(args),{state:'needs-review'});
  assert.deepEqual(await reviewedNativeRegistrationState({...args,permissions:{contains:async()=>false}}),{state:'permission-required'});
  assert.deepEqual(await reviewedNativeRegistrationState({...args,api:null}),{state:'unverified'});

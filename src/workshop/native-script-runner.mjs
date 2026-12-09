@@ -56,7 +56,7 @@ export async function reviewNativeScript(buffer, site) {
   return {
     name:rules.fields.name[0], origin, digest,
     registration:{
-      id:idPrefix + digest, world:'USER_SCRIPT', allFrames:false, matches, excludeMatches, runAt,
+      id:idPrefix + digest, world:'USER_SCRIPT', worldId:idPrefix + digest, allFrames:false, matches, excludeMatches, runAt,
       js:[{code}],
     }
   };
@@ -70,8 +70,25 @@ export async function activateReviewedNativeScript({api, permissions, bytes, exp
   const plan = await reviewNativeScript(bytes, origin);
   if (expectedDigest !== plan.digest) throw Error('The reviewed script bytes changed');
   if (!await permissions.contains({origins:[plan.origin + '/*']})) throw Error('Site access has not been granted');
+  if(typeof api?.getWorldConfigurations!=='function'||typeof api.getScripts!=='function'||
+     typeof api.unregister!=='function'){
+    throw Error('This browser cannot verify a separate execution world for each script');
+  }
   const id = plan.registration.id;
   await api.register([plan.registration]);
+  try {
+    const actual = await readSlot(api,id,origin);
+    if(actual.digest!==plan.digest)throw Error('Registered script bytes could not be verified');
+  } catch {
+    try {
+      await api.unregister({ids:[id]});
+      const remaining = await api.getScripts({ids:[id]});
+      if(!Array.isArray(remaining)||remaining.length)throw Error('Removal not verified');
+    } catch {
+      throw Error('Browser did not verify this registration or its removal. Remove the developer companion before reloading the site.');
+    }
+    throw Error('Browser did not verify a separate execution world. Removal was verified.');
+  }
   return id;
 }
 
@@ -99,7 +116,8 @@ async function readSlot(api,id,origin) {
     throw Error('The existing registration could not be verified');
   }
   const old=await reviewNativeScript(new TextEncoder().encode(current.js[0].code).buffer,origin);
-  if(!sameScope(current,old.registration)) throw Error('The existing browser settings differ from the reviewed source');
+  if(!sameScope(current,old.registration) || current.worldId!==id)
+    throw Error('The existing browser settings differ from the reviewed source or its execution world');
   return old;
 }
 
