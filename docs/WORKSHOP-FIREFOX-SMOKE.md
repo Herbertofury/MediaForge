@@ -15,3 +15,11 @@ Verified on Windows with Firefox **162.0** and geckodriver **0.37.1**. The test 
 The temporary Firefox profile also uses a dedicated download folder. A top-level sidebar requested a PNG from a loopback fixture, waited for the browser's completion state, and produced exactly one byte-for-byte original file. A non-downloadable URL and a request from the wrong extension document were refused. This proves the direct-image path only, not streams, GIF exports or store distribution.
 
 Passing `--verify-upgrade` builds a second temporary XPI with the same add-on ID and increments only the test manifest version. Firefox must report a real `onInstalled` update with the expected previous version. The test checks the original browser storage marker and the actual custom download-folder setting are preserved, and writes one byte-exact image per candidate to that folder. On Windows Firefox 162.0 this verified temporary 0.5.71 → 0.5.72. It is not a public v0.5.72 release, store-upgrade test, or proof of native userscript restoration; the current fixture has no userscript permission.
+
+The Windows Firefox backup fixture also selected a corrupt local JSON and
+confirmed it could not restore, then restored a valid CRLF/UTF-8 script
+as an inactive draft. Neither preview wrote any library entry. After a real
+same-ID temporary package update the original draft still existed, its exact
+bytes were recoverable, and restoring the same backup skipped a duplicate.
+This is Firefox IndexedDB and the actual Workshop restore form, not a test
+that the script ran or that a browser store can install the candidate.

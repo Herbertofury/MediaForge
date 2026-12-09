@@ -53,7 +53,7 @@ browser.runtime.onInstalled.addListener(async event=>{
   await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},credentials:'omit',
     body:JSON.stringify({verified:true,event:event.reason,previous:event.previousVersion??null,
       version:browser.runtime.getManifest().version,retained:data[key]==='initial fixture data' && data.folder==='Firefox proof output'})});
-  await browser.tabs.create({url:browser.runtime.getURL('firefox-smoke.html')});
+  await browser.tabs.create({url:browser.runtime.getURL('firefox-smoke.html')+'?phase='+encodeURIComponent(event.reason)});
   await browser.tabs.create({url:browser.runtime.getURL('sidepanel.html')});
 });
 '''.replace('RECEIPT',json.dumps(receipt)))
@@ -168,7 +168,8 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                         break
                     time.sleep(.1)
                 assert len(rows)==3,rows
-                assert {'verified':True,'settings':True,'catalog':7,'presetRows':3} in rows,rows
+                assert {'verified':True,'settings':True,'catalog':7,'presetRows':3,
+                        'inactiveBackup':'retained' if reason=='update' else 'restored'} in rows,rows
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
                 assert {'verified':True,'event':reason,'previous':previous,'version':version,'retained':True} in rows,rows
             install(xpi,initial_version,'install',None)
@@ -177,8 +178,10 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
             completed = [item for item in downloads.rglob('*') if item.is_file()]
             assert len(completed)==(2 if upgrade else 1) and all(item.parent.name=='Firefox proof output' and item.suffix=='.png' and item.read_bytes()==IMAGE for item in completed), 'Expected byte-exact PNG per candidate'
             print(f'Firefox {version}: temporary test XPI loaded; actual sidebar preferences and local Workshop review passed.')
+            print('Firefox inactive backup: corrupt bytes refused; explicit restore preserved exact inactive originals.')
             print('Firefox direct download: one complete, byte-exact PNG per candidate; unusable input refused.')
             if upgrade:
+                print('Firefox inactive backup upgrade: exact draft retained and duplicate skipped.')
                 print(f'Firefox same-ID temporary package upgrade: browser-reported update {initial_version} -> {upgrade[1]}, saved settings retained, and media bytes identical.')
 
         finally:
