@@ -117,6 +117,7 @@ async function main() {
     assert.ok(visibleFocus,'selected radio and keyboard focus must use the system highlight');
     await page.keyboard.press('ArrowLeft');
     assert.equal(await galleryRadio.isChecked(),true);
+    await page.getByRole('navigation',{name:'Workshop',exact:true}).getByRole('link',{name:'Inspect',exact:true}).focus();
     await page.keyboard.press('/');
     assert.equal(await page.locator('#catalog-search').evaluate(node=>node===document.activeElement),true);
     assert.ok(await page.locator('.search-field').evaluate(node=>{
