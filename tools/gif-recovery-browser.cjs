@@ -12,6 +12,7 @@ const {chromium}=require('playwright');
   server=http.createServer((req,res)=>{
     if(req.url==='/hold.webm'){held.push(res);return;}
     if(req.url==='/denied.webm'){deniedReads++;return res.writeHead(403).end();}
+    if(req.url==='/clip-retry.webm')return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
     if(req.url==='/retry-closed.webm'){
       if(++closedRetryRequests===1){held.push(res);return;}
       return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
@@ -168,6 +169,29 @@ const {chromium}=require('playwright');
   assert.equal(await reopen.isVisible(),false);
   assert.equal(deniedReads,1,'a source denial must not trigger another request');
   console.log('GIF sidebar retry: closed converter recovered once with original quality options; uncertain save and denied source refused.');
+  const clipped=await panel.evaluate(url=>chrome.runtime.sendMessage({type:'mfgx:convertGif',
+    record:{url,type:'video'},options:{quality:'clean',fps:30,maxWidth:32,reviewRange:true}}),root+'/clip-retry.webm');
+  const edit=await workerFor(clipped.jobId);
+  const startClip=edit.getByLabel('Start (seconds)',{exact:true});
+  const endClip=edit.getByLabel('End (seconds)',{exact:true});
+  await startClip.fill('0.1');
+  await endClip.fill('0.35');
+  await edit.evaluate(()=>{CanvasRenderingContext2D.prototype.getImageData=()=>{throw Error('Fixture read stopped after range confirmation.');};});
+  await edit.getByRole('button',{name:'Export GIF',exact:true}).click();
+  await edit.getByText('Fixture read stopped after range confirmation.',{exact:true}).waitFor();
+  await edit.close();
+  await reopen.waitFor();
+  const [newEdit]=await Promise.all([
+    browser.waitForEvent('page',{timeout:10000}),reopen.click()
+  ]);
+  await newEdit.getByText(/Previous range restored/).waitFor({timeout:15000});
+  assert.equal(await newEdit.getByLabel('Start (seconds)',{exact:true}).inputValue(),'0.1');
+  assert.equal(await newEdit.getByLabel('End (seconds)',{exact:true}).inputValue(),'0.35');
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,4,'no conversion starts until review');
+  await newEdit.getByRole('button',{name:'Export GIF',exact:true}).click();
+  await newEdit.getByText('GIF saved.',{exact:true}).waitFor({timeout:25000});
+  assert.equal((await panel.evaluate(()=>chrome.downloads.search({state:'complete'}))).length,5);
+  console.log('GIF clip retry: previous start and end restored, explicit review required before saving.');
   console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
    for(const h of held)h.destroy();
