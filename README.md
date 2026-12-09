@@ -319,4 +319,4 @@ structure, see [HTTP Live Streaming (RFC 8216)](https://www.rfc-editor.org/rfc/r
 
 ### The Met Open Access
 
-On a supported Met collection-object page, choose **Download Met original** in the sidebar. MediaForge checks the exact work in the [official Met Collection API](https://metmuseum.github.io/) without using your session. It starts a browser download only when the catalog supplies a verified public-domain primary JPEG. Preview-only, restricted or unknown works produce a clear refusal instead of a fallback. This is not an entire collection or additional-image download.
+On a supported Met collection-object page, choose **Download Met original** in the sidebar. MediaForge checks the exact work in the [official Met Collection API](https://metmuseum.github.io/) without using your session. It starts a browser download only when the catalog supplies a verified public-domain primary JPEG. Preview-only, restricted or unknown works produce a clear refusal instead of a fallback. Catalog access denials and rate limits are shown in the sidebar without an automatic retry. This is not an entire collection or additional-image download.

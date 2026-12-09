@@ -155,11 +155,25 @@ async function startDownload(rec, options = {}) {
 async function getMetOriginal(page, request=fetch) {
   const id=sourceClassifier?.metObjectId(page);
   if(!id)throw new Error('Open a Met collection object first.');
-  const response=await request('https://collectionapi.metmuseum.org/public/collection/v1/objects/'+id,{
-    credentials:'omit',redirect:'error',signal:AbortSignal.timeout(8000)
-  });
-  if(!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type')||'') || !response.body)
-    throw new Error('The Met could not verify an Open Access download for this work.');
+  const signal=AbortSignal.timeout(8000);
+  let response;
+  try {
+    response=await request('https://collectionapi.metmuseum.org/public/collection/v1/objects/'+id,{
+      credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal,
+    });
+  }catch {
+    throw new Error(signal.aborted?'The Met catalog timed out. Nothing was downloaded. Retry when ready.':
+      'Could not reach the Met catalog. Nothing was downloaded. Retry from the collection page.');
+  }
+  if(!response.ok || !/^application\/json(?:;|$)/i.test(response.headers.get('Content-Type')||'') || !response.body){
+    if(response.body)void response.body.cancel().catch(()=>{});
+    const status=response.status;
+    if([401,403,451].includes(status))throw new Error('The Met catalog refused access (HTTP '+status+'). Nothing was downloaded.');
+    if(status===429)throw new Error('The Met catalog is limiting requests (HTTP 429). Nothing was downloaded. Try again later.');
+    if(status===404)throw new Error('The Met catalog could not find this work (HTTP 404). Nothing was downloaded.');
+    if(!response.ok)throw new Error('The Met catalog returned HTTP '+status+'. Nothing was downloaded.');
+    throw new Error('The Met returned a non-catalog response. Nothing was downloaded. Open the collection page to check the work.');
+  }
   const reader=response.body.getReader(), decoder=new TextDecoder();
   let remaining=256*1024, json='';
   try {
@@ -167,9 +181,12 @@ async function getMetOriginal(page, request=fetch) {
       const {done,value}=await reader.read();
       if(done)break;
       remaining-=value.byteLength;
-      if(remaining<0){await reader.cancel().catch(()=>{});throw new Error('The Met response exceeded the catalog limit.');}
+      if(remaining<0){void reader.cancel().catch(()=>{});throw new Error('The Met response exceeded the catalog limit. Nothing was downloaded.');}
       json+=decoder.decode(value,{stream:true});
     }
+  }catch(error){
+    if(signal.aborted)throw new Error('The Met catalog timed out. Nothing was downloaded. Retry when ready.');
+    throw error;
   }finally{reader.releaseLock();}
   let data;
   try{data=JSON.parse(json+decoder.decode());}
