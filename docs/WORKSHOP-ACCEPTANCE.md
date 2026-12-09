@@ -347,3 +347,10 @@ browser support, runtime behavior, or script safety.
 Edited script exports now show the browser's completed or unconfirmed
 save in the editor. A refused save leaves the draft and the original bytes
 unchanged, and a retry downloads a separate file.
+
+**Review this extension's browser permissions** shows a snapshot after
+an explicit check. It separates permissions declared by the manifest
+from grants returned by the browser, summarizes host coverage and the
+native userscript permission, and says when current grants cannot be
+read. It does not list individual origins, inspect other extensions,
+request anything, or imply that any script is installed or running.
