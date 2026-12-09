@@ -795,7 +795,7 @@
     return true;
   }
 
-  async function discoverShadowRoots(start = document) {
+  async function discoverShadowRoots(start, yieldCurrent) {
     if (!start) return;
     const queue = [start];
     let inspected = 0;
@@ -812,7 +812,7 @@
           registerShadowRoot(shadow);
           queue.push(shadow);
         }
-        if (++inspected % 320 === 0) await cooperativeYield();
+        if (++inspected % 320 === 0) await yieldCurrent();
         el = walker.nextNode();
       }
     }
@@ -1006,10 +1006,10 @@
     );
   }
 
-  async function collectPageMediaYielding(deep = true) {
+  async function collectPageMediaYielding(deep, yieldCurrent) {
     const tiktok=tiktokCurrentPost(); if(tiktok)return tiktok;
     if (shadowRootsDirty) {
-      await discoverShadowRoots(document);
+      await discoverShadowRoots(document,yieldCurrent);
       shadowRootsDirty = false;
     }
     const map = new Map();
@@ -1094,7 +1094,7 @@
             if (url) add({ type: mediaKindFromUrl(url, 'photo'), url, ext: X?.fileExt?.(url, 'jpg') || 'jpg', title: node.getAttribute?.('aria-label') || node.getAttribute?.('title') || document.title, thumb: url, source: 'inline-css' }, 'inline-css');
           }
         }
-        if (++inspected % 180 === 0) await cooperativeYield();
+        if (++inspected % 180 === 0) await yieldCurrent();
       }
     }
 
@@ -1103,7 +1103,7 @@
       const record = mediaMetaRecord(meta);
       if (!record) continue;
       add(record, 'metadata');
-      if (++metaCount % 80 === 0) await cooperativeYield();
+      if (++metaCount % 80 === 0) await yieldCurrent();
     }
 
     if (providerRec) add(providerRec, providerRec.source);
@@ -1120,7 +1120,7 @@
           add(records[index],source);
           count++;
           if(index+1<records.length&&(count>=96||(count%12===0&&performance.now()-started>=5))){
-            await cooperativeYield();
+            await yieldCurrent();
             count=0;started=performance.now();
           }
         }
@@ -1157,13 +1157,22 @@
     // Chromium exposes Prioritized Task Scheduling. Every scheduler.yield()
     // inside the scan then inherits background priority, keeping page input and
     // rendering ahead of MediaForge without dropping any discovery source.
-    snapshotPromise = postBackgroundTask(() => collectPageMediaYielding(true)).then((result) => {
-      if(url!==location.href)throw changedMediaRoute();
+    const navigationTarget=globalThis.navigation;
+    let observedRouteChange=false;
+    const onRouteChange=()=>{if(url!==location.href)observedRouteChange=true;};
+    navigationTarget?.addEventListener?.('currententrychange',onRouteChange);
+    const assertCurrent=()=>{if(observedRouteChange||url!==location.href)throw changedMediaRoute();};
+    const yieldCurrent=async()=>{await cooperativeYield();assertCurrent();};
+    snapshotPromise = postBackgroundTask(() => {assertCurrent();return collectPageMediaYielding(true,yieldCurrent);}).then((result) => {
+      assertCurrent();
       snapshotRecords = result;
       snapshotRevision = targetRevision;
       snapshotURL=url;
       return result;
-    }).finally(() => { snapshotPromise = null; scanningURL=''; });
+    }).finally(() => {
+      navigationTarget?.removeEventListener?.('currententrychange',onRouteChange);
+      snapshotPromise=null;scanningURL='';
+    });
     return snapshotPromise;
   }
 
