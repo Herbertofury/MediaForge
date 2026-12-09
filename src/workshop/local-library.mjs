@@ -175,21 +175,27 @@ function decodeOriginal(encoded){
 async function reviewTampermonkey(data) {
   if(data.version!=='1'||!Array.isArray(data.scripts)||!data.scripts.length||data.scripts.length>MAX_COPIES)
     throw Error('Choose a Tampermonkey File export version 1 with 1 to 12 originals.');
+  return reviewManagerOriginals(data.scripts.map(record=>decodeOriginal(record?.source)),'tampermonkey');
+}
+async function reviewManagerOriginals(originals,source) {
   const identities=new Set(),copies=[];
-  for(const record of data.scripts){
-    const bytes=decodeOriginal(record?.source);
+  for(const bytes of originals){
     const fields=inspectLibrarySource(bytes);
     const identity=JSON.stringify([fields.namespace?.[0]||'',fields.name[0]]);
-    if(identities.has(identity))throw Error('Tampermonkey backup contains a duplicate script identity. Nothing was restored.');
+    if(identities.has(identity))throw Error('Manager backup contains a duplicate script identity. Nothing was restored.');
     identities.add(identity);
     copies.push(await librarySnapshot(bytes,fields));
   }
-  return {copies,source:'tampermonkey'};
+  return {copies,source};
 }
 export async function previewInactiveBackup(file) {
   if(!file?.size||file.size>MAX_BACKUP_BYTES)throw Error('Choose a local backup under 4.01 MiB.');
   const bytes=await file.arrayBuffer();
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
+  if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
+    const {scriptCatZipOriginals}=await import('./scriptcat-zip.mjs');
+    return reviewManagerOriginals(await scriptCatZipOriginals(bytes,MAX_COPIES),'scriptcat');
+  }
   let data,text;
   try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
   catch {throw Error('This is not a valid Workshop backup.');}

@@ -282,6 +282,33 @@ async function main() {
     await directRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
+    if(process.env.MFGX_SC_DIRECT_BACKUP){
+      const source=await fs.readFile(process.env.MFGX_SC_DIRECT_BACKUP);
+      const expected=JSON.parse(await fs.readFile(process.env.MFGX_SC_CONVERTED_BACKUP,'utf8')).files;
+      const selectZip=buffer=>backupFile.setInputFiles({name:'scriptcat-backup.zip',mimeType:'application/zip',buffer});
+      const damaged=Buffer.from(source);damaged[4]=0xff;damaged[6]=0x01;
+      await selectZip(damaged);
+      await page.getByText(/^Unsupported ZIP layout/).waitFor({timeout:3500}).catch(async e=>{console.error(await page.locator('#backup-status').textContent());throw e;});
+      assert.equal(await backupRestore.isEnabled(),false);
+      await expectedCount.fill(String(expected.length+1));
+      await selectZip(source);
+      await page.getByText('ScriptCat local backup. Settings, values and permissions will not be restored.',{exact:true}).waitFor();
+      assert.equal(await backupRestore.isEnabled(),false);
+      await expectedCount.fill(String(expected.length));
+      assert.equal(await backupRestore.isEnabled(),true);
+      await backupRestore.click();
+      await page.getByText('2 restored inactive; 0 already saved. No scripts were installed.',{exact:true}).waitFor();
+      for(const record of expected){
+        const row=libraryRows.filter({hasText:record.sha256});
+        const [receipt]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
+        assert.deepEqual(await fs.readFile(await receipt.path()),Buffer.from(record.base64,'base64'));
+        await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await row.waitFor({state:'detached'});
+      }
+      assert.equal(await libraryRows.count(),1);
+      assert.equal(attempts.length,networkBeforeBackup);
+      console.log('Workshop direct ScriptCat ZIP: damaged layout and wrong count refused; both original byte streams restored inactive.');
+    }
     for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
       ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP],['Greasemonkey',process.env.MFGX_GM_CONVERTED_BACKUP],
       ['Tampermonkey',process.env.MFGX_TM_CONVERTED_BACKUP]]) {
@@ -508,7 +535,7 @@ let emittedBackupFiles=0;
               let last=performance.now();
               interval=setInterval(()=>{const now=performance.now();delay=Math.max(delay,now-last);last=now;},4);
               const start=performance.now();
-              const copies=await (kind==='main'?direct(file):workerRun());
+              const copies=kind==='main'?(await direct(file)).copies:await workerRun();
               const elapsed=performance.now()-start;
               if(copies.length!==model.files.length || copies.some(({entry,bytes},index)=>
                  entry.id!==model.files[index].sha256 || bytes.byteLength!==256*1024))throw Error('Unequal results');
