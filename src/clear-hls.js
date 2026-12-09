@@ -78,6 +78,7 @@
         const size = /^(\d{1,5})x(\d{1,5})$/.exec(a.get('RESOLUTION') || '');
         const fps = a.get('FRAME-RATE');
         const bandwidth = a.get('BANDWIDTH') || '';
+        const average = a.get('AVERAGE-BANDWIDTH') || '';
         const declared = a.get('CODECS');
         const videoRange=a.get('VIDEO-RANGE')??null;
         const hdcp=a.get('HDCP-LEVEL')??'NONE';
@@ -102,7 +103,9 @@
         const width = +size[1], height = +size[2];
         if (width < 1 || width > 16384 || height < 1 || height > 16384) fail();
         if (a.has('AUDIO') && !/^[a-z0-9_.-]{1,64}$/i.test(a.get('AUDIO'))) fail();
-        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth,trackProof,videoRange};
+        const averageBandwidth=/^[1-9]\d{0,9}$/.test(average)&&+average<=+bandwidth?+average:null;
+        const codecKey=declared===undefined?null:codecs.map(value=>value.toLowerCase()).sort().join(',');
+        current = {width,height,fps:fps===undefined?null:+fps,bandwidth:+bandwidth,averageBandwidth,codecKey,trackProof,videoRange};
         if (a.has('AUDIO')) current.audioGroup = a.get('AUDIO');
       } else if (!row.startsWith('#') && current) {
         const url = child(row, at);
@@ -119,13 +122,20 @@
     // choice, but don't invent a cadence or silently prefer an uncertain tie.
     if(top.length>1&&top.some(v=>v.fps===null))
       fail('The highest-resolution choices are tied and at least one has no reported frame rate. Nothing was saved.');
-    const ranked=top.sort((a,b)=>b.fps-a.fps||b.bandwidth-a.bandwidth);
-    const choice=ranked[0];
-    if(ranked.some(other=>other.fps===choice.fps&&other.videoRange!==choice.videoRange))
+    const bestFps=Math.max(...top.map(v=>v.fps??0));
+    const tied=top.filter(v=>(v.fps??0)===bestFps);
+    const first=tied[0];
+    if(tied.some(other=>other.videoRange!==first.videoRange))
       fail('The highest-resolution choices use different or unreported color ranges. Nothing was saved.');
-    if(ranked.some(other=>other.fps===choice.fps && (other!==choice&&
-      (other.trackProof!==choice.trackProof || other.trackProof==='infer'))))
+    if(tied.slice(1).some(other=>other.trackProof!==first.trackProof||other.trackProof==='infer'))
       fail('The highest-resolution choices use different or unreported codecs. Nothing was saved.');
+    // HLS BANDWIDTH reports the peak segment rate, not the typical rate.
+    // Only compare the optional averages on equivalent declared media, and
+    // never mix average and peak values in one ranking.
+    const useAverage=tied.length>1&&tied.every(other=>other.averageBandwidth!==null&&
+      other.width===first.width&&other.height===first.height&&other.codecKey===first.codecKey&&
+      other.audioGroup===first.audioGroup);
+    const choice=tied.sort((a,b)=>(useAverage?b.averageBandwidth-a.averageBandwidth:0)||b.bandwidth-a.bandwidth)[0];
     if (!choice.audioGroup) return choice;
     const entries = audioGroups.get(choice.audioGroup) || [];
     const defaults = entries.filter(x => x.preferred);
