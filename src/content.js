@@ -23,9 +23,11 @@
   const settings = { ...contentDefaults };
   const changedBeforeSettings = new Set();
   let readingInitialSettings = true;
+  let contentSettingsReady;
   let currentRecord = null;
   let currentTarget = null;
   let hoverTimer = 0;
+  let hoverGeneration = 0;
   let hideTimer = 0;
   let picviewerSlot = null, picviewerRecord = null;
   let scanQueued = false;
@@ -91,8 +93,9 @@
     if (isX && changes.xButtons) queueScan(null, true);
   });
 
-  // The sidebar still uses the worker settings protocol. Every injected
-  // frame can read its own small subset directly without waking that worker.
+  // Generic pages need these preferences for media actions, not scanning.
+  // Read once on first use so untouched frames do not perform storage I/O.
+  // X needs them immediately for its own inline buttons.
   async function initializeContentSettings() {
     try {
       const saved=await Promise.resolve().then(()=>chrome.storage?.local?.get(contentDefaults));
@@ -108,7 +111,10 @@
       queueScan();
     }
   }
-  void initializeContentSettings();
+  function loadContentSettings() {
+    return contentSettingsReady ??= initializeContentSettings();
+  }
+  if (isX) void loadContentSettings();
 
   function dedupeRecords(records) {
     const map = new Map();
@@ -1373,6 +1379,7 @@
   }
 
   async function convertGif(rec, button) {
+    await loadContentSettings();
     const sourceRequestId=crypto.randomUUID?.()||[...crypto.getRandomValues(new Uint8Array(18))].map(x=>x.toString(16).padStart(2,'0')).join('');
     if(pendingGifJobs.size>=128)pendingGifJobs.delete(pendingGifJobs.keys().next().value);
     const pending={queued:false,outcome:null};
@@ -1401,6 +1408,7 @@
     const t = event.target instanceof Element ? event.target : null;
     if (!t) return;
     clearTimeout(hoverTimer);
+    const generation = ++hoverGeneration;
     if (t.closest('#mfgx-hoverbar,.mfgx-viewer,#mfgx-toast')) return;
     if (t.closest('#pv-float-bar-container')) {
       // The upstream toolbar may appear after our bounded hover callback.
@@ -1414,13 +1422,15 @@
       detachPicviewer();
       bar?.classList.remove('mfgx-visible');
     }
-    hoverTimer = setTimeout(() => {
+    hoverTimer = setTimeout(async () => {
       const rec = recordFromElement(t);
       if (!rec || !t.isConnected) {
         currentTarget = currentRecord = null;
         detachPicviewer();
         return;
       }
+      if (readingInitialSettings) await loadContentSettings();
+      if (generation !== hoverGeneration || !t.isConnected) return;
       currentRecord = rec;
       currentTarget = t instanceof HTMLSourceElement ? t.parentElement : (t.closest('img,video') || t);
       placeBar(currentTarget, rec);
@@ -1428,6 +1438,10 @@
   }, true);
 
   document.addEventListener('pointerout', (event) => {
+    if (event.relatedTarget === null) {
+      hoverGeneration++;
+      clearTimeout(hoverTimer);
+    }
     if (event.target === currentTarget || event.target?.closest?.('img,video') === currentTarget) scheduleHide(520);
   }, true);
 
