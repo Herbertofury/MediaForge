@@ -1126,8 +1126,8 @@ remoteForm.addEventListener('submit',event=>{
       remoteRows.append(item);
     }
     const noun=source==='github'?(reply.rows.length===1?'repository':'repositories'):(reply.rows.length===1?'listing':'listings');
-    remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for "'+query+'". Review before installing any script.' :
-      'No public '+noun+' matched "'+query+'".';
+    remoteStatus.textContent=reply.rows.length ? reply.rows.length+' public '+noun+' for \u201c'+query+'\u201d. Review before installing any script.' :
+      'No public '+noun+' matched \u201c'+query+'\u201d.';
   }
   worker.addEventListener('message',event=>finish(event.data),{once:true});
   worker.addEventListener('error',()=>finish(null),{once:true});
