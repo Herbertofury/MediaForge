@@ -1268,6 +1268,53 @@ const backupRestoreAll=document.getElementById('backup-restore-all');
 const backupRestoreChoices=document.getElementById('backup-restore-choices');
 const backupRestoreChoiceStatus=document.getElementById('backup-restore-choice-status');
 const backupRestoreSelected=new Set();
+const libraryAudit=document.getElementById('library-audit');
+const libraryAuditCancel=document.getElementById('library-audit-cancel');
+const libraryAuditStatus=document.getElementById('library-audit-status');
+const libraryAuditIssues=document.getElementById('library-audit-issues');
+let libraryAuditJob=null;
+function clearLibraryAudit(){
+  libraryAuditStatus.textContent='';
+  libraryAuditIssues.replaceChildren();
+  libraryAuditIssues.hidden=true;
+}
+libraryAudit.addEventListener('click',async()=>{
+  if(libraryAuditJob||backupWriting)return;
+  clearLibraryAudit();
+  let worker;
+  try {worker=new Worker(new URL('./src/workshop/backup-preview-worker.mjs',import.meta.url),{type:'module'});}
+  catch {libraryAuditStatus.textContent='The integrity check could not start.';return;}
+  const job=libraryAuditJob=runOneShotWorker(worker,{kind:'audit'},10000);
+  libraryAudit.disabled=true;libraryAuditCancel.hidden=false;
+  libraryAuditStatus.textContent='Checking saved originals locally.';
+  libraryAuditCancel.focus();
+  const {state,data}=await job.result;
+  if(libraryAuditJob!==job)return;
+  libraryAuditJob=null;
+  const returnFocus=document.activeElement===libraryAuditCancel;
+  libraryAudit.disabled=false;libraryAuditCancel.hidden=true;
+  if(returnFocus)libraryAudit.focus();
+  if(state==='canceled'){libraryAuditStatus.textContent='Integrity check canceled. Nothing changed.';return;}
+  if(state==='deadline'){libraryAuditStatus.textContent='The integrity check timed out. Nothing changed.';return;}
+  const report=data?.ok===true?data.audit:null;
+  if(!report||!Number.isInteger(report.count)||report.count<0||report.count>MAX_COPIES||
+     !Array.isArray(report.issues)||report.issues.length>report.count){
+    libraryAuditStatus.textContent='Could not verify the library. Nothing changed.';return;
+  }
+  const issues=report.issues;
+  if(!report.count){libraryAuditStatus.textContent='No inactive originals to check.';return;}
+  const count=report.count-issues.length;
+  libraryAuditStatus.textContent=count+' of '+report.count+' originals matched their saved fingerprints.'+
+    (issues.length?' See the affected copies below. Nothing changed.':'');
+  for(const {name,id,state} of issues){
+    const hint=state==='missing'?'Original file missing. Restore a verified backup.':
+      'Stored bytes do not match. Export unaffected copies and review this entry before removing it.';
+    libraryAuditIssues.append(element('li',(name||'Unnamed copy')+' ('+id.slice(0,12)+'): '+hint));
+  }
+  libraryAuditIssues.hidden=!issues.length;
+});
+libraryAuditCancel.addEventListener('click',()=>libraryAuditJob?.cancel());
+window.addEventListener('pagehide',()=>libraryAuditJob?.cancel());
 // One deadline per explicitly started review/export, with no idle polling.
 const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
@@ -1492,6 +1539,7 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(!syncBackupCount()) return;
   const copies=backupPreview.filter(({entry})=>backupRestoreSelected.has(entry.id));
+  libraryAuditJob?.cancel();
   backupWriting=true;
   backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
   syncBackupSelection();
@@ -1504,6 +1552,7 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
       sayBackup('The library has source records without matching entries. No copies were restored or overwritten.');
     } else {
       setBackupRestorePreview();
+      clearLibraryAudit();
       backupInput.value='';
       backupExpectedCount.value='';
       backupInventory.value='';

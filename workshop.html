@@ -328,6 +328,12 @@
           <button type="button" class="button button-quiet" id="backup-clear-selection" hidden>Clear backup selection</button>
         </div>
         <p id="backup-source-hint" class="hint">Use the ZIP to extract individual .user.js files for another manager. To restore this library in Workshop, use the JSON backup.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="library-audit">Check saved originals</button>
+          <button type="button" class="button button-quiet" id="library-audit-cancel" hidden>Cancel integrity check</button>
+        </div>
+        <p id="library-audit-status" class="hint" role="status"></p>
+        <ul id="library-audit-issues" class="local-library-rows" hidden></ul>
         <p id="backup-selection-status" class="hint" role="status" tabindex="-1"></p>
         <form class="rules-form" id="backup-form">
           <label for="backup-file">Choose a Workshop backup</label>

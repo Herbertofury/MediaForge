@@ -162,7 +162,7 @@ export const MAX_BACKUP_BYTES=4*1024*1024+4096;
 export const MAX_LIBRARY_BACKUP_BYTES=MAX_COPIES*(4*Math.ceil(MAX_LIBRARY_BYTES/3)+96)+4096;
 const largeBackupPrefix='{"format":"mediaforge-inactive-library","version":2,"files":[';
 
-async function readBackupCopies(selected) {
+async function readBackupSnapshot(selected) {
   const ids=Array.isArray(selected)&&selected.length<=MAX_BACKUP_COPIES?Array.from(selected):null;
   if(selected!==undefined&&(!ids?.length||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/u.test(id))||
      new Set(ids).size!==ids.length))
@@ -191,6 +191,10 @@ async function readBackupCopies(selected) {
     };
   });
   if(overLimit)throw Error('This library exceeds the local capacity limit. Nothing was downloaded.');
+  return copies;
+}
+async function readBackupCopies(selected) {
+  const copies=await readBackupSnapshot(selected);
   if(copies.some(({entry,bytes})=>!entry||!(bytes instanceof ArrayBuffer)))
     throw Error('A selected original is missing. Refresh the library and try again. Nothing was downloaded.');
   copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
@@ -199,6 +203,20 @@ async function readBackupCopies(selected) {
     if(checked.id!==entry.id || checked.size!==entry.size) throw Error('A saved copy no longer matches its fingerprint.');
   }
   return copies;
+}
+
+export async function auditInactiveLibrary(){
+  const copies=await readBackupSnapshot();
+  const issues=[];
+  for(const {entry,bytes} of copies){
+    let state=null;
+    if(bytes===undefined)state='missing';
+    else if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>MAX_LIBRARY_BYTES||bytes.byteLength!==entry.size)
+      state='mismatch';
+    else if((await fingerprintLocalBytes(bytes)).id!==entry.id)state='mismatch';
+    if(state)issues.push({state,id:String(entry.id).slice(0,64),name:String(entry.name??'').slice(0,160)});
+  }
+  return {count:copies.length,issues};
 }
 
 export async function exportSourceArchive(selected) {
