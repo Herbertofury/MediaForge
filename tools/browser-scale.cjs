@@ -236,7 +236,13 @@ const tenth=n=>Math.round(n*10)/10;
   const cdp=await context.newCDPSession(panel);
   await cdp.send('Performance.enable');
   const heap=async()=>Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map(m=>[m.name,m.value])).JSHeapUsedSize;
+  const retained=process.env.MFGX_RETAINED_HEAP==='1';
+  const collectedHeap=async()=>{
+   await cdp.send('HeapProfiler.collectGarbage');
+   return heap();
+  };
   const before=await heap();
+  const retainedBefore=retained?await collectedHeap():null;
   const metrics=await panel.evaluate(async ({origin,count,iterations,sortBench})=>{
    const preparedStart=performance.now();
    records=Array.from({length:count},(_,i)=>prepareRecord({
@@ -307,9 +313,12 @@ const tenth=n=>Math.round(n*10)/10;
    assert.ok(row.mounted>0&&row.mounted<COUNT/10);
   }
   const after=await heap();
+  const retainedAfter=retained?await collectedHeap():null;
   assert.ok(before>0&&after>0,'expected the Chromium sidebar heap metrics');
+  if(retained)assert.ok(retainedBefore>0&&retainedAfter>0,'expected post-collection sidebar memory metrics');
   console.log(JSON.stringify({
    sidebarJsHeapBeforeBytes:before,sidebarJsHeapAfterBytes:after,
+   ...(retained?{sidebarJsHeapAfterCollectionBeforeBytes:retainedBefore,sidebarJsHeapAfterCollectionBytes:retainedAfter}:{}),
    warmSamples:ITERATIONS-1,domFixture:2400,firstFastQueryMs:tenth(reads[0].initial),
    warmFastMedianMs:tenth(med(reads.slice(1).map(r=>r.initial))),
    firstForcedFrameDiscoveryMs:tenth(reads[0].deep),warmForcedFrameDiscoveryMedianMs:tenth(med(reads.slice(1).map(r=>r.deep))),

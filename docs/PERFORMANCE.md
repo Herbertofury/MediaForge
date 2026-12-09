@@ -92,6 +92,50 @@ the entire page renderer, not just extension work, and don't measure
 browser-process CPU, navigation overhead, long-session behavior,
 provider-specific behavior, or a web acceleration speedup.
 
+#### Compare an unchanged public release with a held candidate
+
+Set `MFGX_BASELINE_EXTENSION` to a separately extracted baseline ZIP in
+addition to the candidate and disposable test directory. Verify the
+official archive digest and every unpacked runtime file before measuring.
+The optional third lane runs all six orderings twice: bare browser,
+public extension and held candidate, with a warm-up per lane. The default
+CI invocation remains the two-lane functional check.
+
+On Windows, the [published v0.5.71](https://github.com/Herbertofury/MediaForge/releases/tag/v0.5.71)
+Chromium and Opera GX archives matched both published SHA-256 digests and
+all 46 unpacked runtime files per target. With held source
+`ddee9f0e81e019f7e5429d477a1f53973415b6f9`, all three lanes retained the
+same ordered 720 results, trusted keyboard input and single page request.
+Renderer `TaskDuration` milliseconds, p50 / p95:
+
+| Browser | Quiet, public | Quiet, candidate | DOM updates, public | DOM updates, candidate |
+| --- | ---: | ---: | ---: | ---: |
+| Playwright Chromium 151 | 0.372 / 0.546 | 0.400 / 0.551 | 6.711 / 6.978 | 6.712 / 7.339 |
+| Opera GX 140 | 0.357 / 0.557 | 0.395 / 0.649 | 6.473 / 6.649 | 6.577 / 7.263 |
+
+The candidate's quiet medians were about 0.03–0.04 ms higher and
+mutation tails also rose on this fixture. These small observations do not
+establish a material regression or a startup, field or general speed
+claim. Retain the figures as a comparison baseline, not a timing gate.
+
+Both exact packages also passed `tools/browser-scale.cjs` against the same
+2,400-node discovery page and 20,000-item gallery fixture on both browsers:
+five expected discoveries, persistent selection and no more than 72 mounted
+cards. Set `MFGX_RETAINED_HEAP=1` for a separate, local diagnostic run that
+reports sidebar JS heap after CDP garbage collection outside the measured
+filtering loop. On the recorded runs:
+
+| Browser | Public retained heap | Candidate retained heap |
+| --- | ---: | ---: |
+| Playwright Chromium 151 | 15,797,460 bytes | 15,823,928 bytes |
+| Opera GX 140 | 16,031,008 bytes | 15,946,684 bytes |
+
+The initial Opera GX run without controlled garbage collection had a much
+larger heap difference. The collected figures differ by less than 1% in
+these particular runs. Raw snapshots depend on allocation timing; the
+collected values are not whole-process memory or long-session leak tests.
+The diagnostic flag is off in the default CI invocation.
+
 ### On-demand source-tab sample
 
 With Workshop opened from a web page, its performance panel can ask the

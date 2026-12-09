@@ -8,7 +8,12 @@ const path=require('node:path');
 const {chromium}=require('playwright');
 process.env.PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK='1';
 
-const rounds=10, quietMs=600, records=720;
+const quietMs=600, records=720;
+const pairedOrders=[['bare','media'],['media','bare']];
+const comparisonOrders=[
+  ['bare','media','baseline'],['media','baseline','bare'],['baseline','bare','media'],
+  ['baseline','media','bare'],['media','bare','baseline'],['bare','baseline','media']
+];
 const fixture=`<!doctype html><meta charset="utf-8"><title>Unopened Workshop fixture</title>
 <link rel="icon" href="data:,"><label>Search <input></label><main aria-label="Results"></main>
 <script>
@@ -92,13 +97,24 @@ async function measure(context,origin,installed){
   }finally{await cdp.detach();await page.close();}
 }
 
-async function main(){
-  const extension=await realpath(process.env.MFGX_EXTENSION_DIR);
-  const manifest=await readFile(path.join(extension,'manifest.json'));
-  const content=await readFile(path.join(extension,'src/content.js'));
+async function describePackage(dir){
+  const manifest=await readFile(path.join(dir,'manifest.json'));
+  const content=await readFile(path.join(dir,'src/content.js'));
   const details=JSON.parse(manifest);
   assert.equal(details.name,'MediaForge GX');
   assert.ok(!(details.permissions||[]).includes('userScripts'),'test the Workshop package, not the separate companion');
+  return {version:details.version,manifestSha256:sha(manifest),contentSha256:sha(content)};
+}
+
+async function main(){
+  const extension=await realpath(process.env.MFGX_EXTENSION_DIR);
+  const baseline=process.env.MFGX_BASELINE_EXTENSION?await realpath(process.env.MFGX_BASELINE_EXTENSION):null;
+  assert.notEqual(extension,baseline,'Use separate extracted packages for a baseline comparison.');
+  const packages=[['bare',null],['media',extension]];
+  if(baseline)packages.push(['baseline',baseline]);
+  const packagesByLane=Object.fromEntries(await Promise.all(packages.filter(([,dir])=>dir)
+    .map(async ([lane,dir])=>[lane,await describePackage(dir)])));
+  const orders=baseline?comparisonOrders:pairedOrders,rounds=baseline?12:10;
   const parent=await realpath(process.env.MFGX_TEMP_ROOT);
   const root=await mkdtemp(path.join(parent,'workshop-closed-panel-'));
   const web=createServer((req,res)=>req.url==='/'?res.writeHead(200,{'Content-Type':'text/html'}).end(fixture):res.writeHead(404).end());
@@ -108,7 +124,7 @@ async function main(){
   try{
     for(const server of [web,deny]){server.listen(0,'127.0.0.1');await once(server,'listening');}
     const origin='http://127.0.0.1:'+web.address().port;
-    for(const [lane,dir] of [['bare',null],['media',extension]]){
+    for(const [lane,dir] of packages){
       const context=await chromium.launchPersistentContext(path.join(root,lane),{
         headless:true,proxy:{server:'http://127.0.0.1:'+deny.address().port,bypass:'127.0.0.1,localhost'},
         ...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
@@ -132,16 +148,16 @@ async function main(){
       } else assert.equal(context.serviceWorkers().some(workerMatch),false);
       await measure(context,origin,Boolean(dir));
     }
-    const samples={bare:[],media:[]};
+    const samples=Object.fromEntries(packages.map(([lane])=>[lane,[]]));
     for(let i=0;i<rounds;i++){
-      for(const lane of i%2?['media','bare']:['bare','media']){
-        samples[lane].push(await measure(contexts.get(lane),origin,lane==='media'));
+      for(const lane of orders[i%orders.length]){
+        samples[lane].push(await measure(contexts.get(lane),origin,lane!=='bare'));
       }
     }
     console.log(JSON.stringify({
       scope:'Same local page, no open panel or user scripts. CDP observes all page renderer tasks, not browser-process CPU or script attribution. No claim about public sites or slower background cycles.',
       platform:process.platform, browser:await contexts.get('media').pages()[0]?.evaluate(()=>navigator.userAgent),
-      package:{version:details.version,manifestSha256:sha(manifest),contentSha256:sha(content)},
+      package:packagesByLane.media,...(baseline?{baselinePackage:packagesByLane.baseline}:{}),
       rounds,quietMs,records,measurements:Object.fromEntries(Object.entries(samples).map(([lane,runs])=>[
         lane,Object.fromEntries(Object.keys(runs[0]).map(k=>[k,stats(runs.map(r=>r[k]))]))
       ])), verified:'Exact result order, real keyboard input and one same-origin page request per visit; no Workshop page.'
