@@ -1381,6 +1381,35 @@ let emittedBackupFiles=0;
     await editorText.fill(edited);
     assert.equal(await editor.locator('#source-performance').isVisible(),false);
     console.log('Workshop performance hints: exact draft lines, clear on edit, bounded static review without executing.');
+    const diagnosticPrefix='// untouched\n'.repeat(32)+' '.repeat(420)+'/* 🦊 */ ';
+    const syntaxDraft=diagnosticPrefix+'const foo = ;';
+    await editorText.fill(syntaxDraft);
+    await syntax.click();
+    const syntaxJump=editor.getByRole('button',{name:/^Go to syntax error at line 33, column /});
+    await syntaxJump.focus();
+    await page.keyboard.press('Enter');
+    const readCaret=()=>editorText.evaluate(field=>({
+      focused:document.activeElement===field,start:field.selectionStart,end:field.selectionEnd,
+      top:field.scrollTop,left:field.scrollLeft
+    }));
+    let caret=await readCaret();
+    assert.deepEqual([caret.focused,caret.start,caret.end],[true,syntaxDraft.length-1,syntaxDraft.length]);
+    assert(caret.top>0&&caret.left>0,'long syntax lines must scroll into the editor view');
+    assert.equal(await editorText.inputValue(),syntaxDraft);
+    const performanceDraft=diagnosticPrefix+'document.querySelectorAll("*");';
+    await editorText.fill(performanceDraft);
+    assert.equal(await syntaxJump.count(),0);
+    await syntax.click();
+    const hintJump=editor.getByRole('button',{name:/^Go to line 33, column /});
+    await hintJump.focus();
+    await page.keyboard.press('Space');
+    caret=await readCaret();
+    assert.deepEqual([caret.focused,caret.start,caret.end],[true,diagnosticPrefix.length,diagnosticPrefix.length+1]);
+    assert(caret.top>0&&caret.left>0,'long hotspot lines must scroll into the editor view');
+    assert.equal(await editorText.inputValue(),performanceDraft);
+    await editorText.fill(edited);
+    assert.equal(await hintJump.count(),0);
+    console.log('Workshop diagnostic navigation: keyboard jumps to exact syntax and hotspot positions, scrolls long drafts, and clears stale actions without editing.');
     const timingsPanel=page.locator('#performance');
     if(!await timingsPanel.evaluate(panel=>panel.open))await timingsPanel.locator(':scope > summary').click();
     await page.getByRole('button',{name:'Clear timings',exact:true}).click();

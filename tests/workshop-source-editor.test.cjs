@@ -4,6 +4,19 @@ const assert=require('node:assert/strict');
 const core=import('../src/workshop/source-editor.mjs');
 const blob=text=>new TextEncoder().encode(text).buffer;
 const text=bytes=>new TextDecoder('utf-8',{ignoreBOM:true}).decode(bytes);
+test('draft diagnostics use JavaScript terminators and UTF-16 columns without snapping to another line',async()=>{
+  const {draftDiagnosticOffset:at}=await core;
+  const source='a\r\n🦊;\u2028do\u2029end\n';
+  assert.equal(at(source,1,1),0);
+  assert.equal(at(source,2,3),5);
+  assert.equal(at(source,3,1),7);
+  assert.equal(at(source,4,3),12);
+  assert.equal(at(source,5,1),source.length);
+  assert.equal(at(source,2,5),null);
+  assert.equal(at(source,5,2),null);
+  assert.equal(at(source,6,1),null);
+  assert.equal(at(source,0,1),null);
+});
 test('an untouched editor exports exact bytes; edits preserve uniform endings and the BOM',async()=>{
   const {openSourceDraft,exportSourceDraft}=await core;
   const a=blob('\uFEFFa\r\nb\r\n');
