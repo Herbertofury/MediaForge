@@ -196,5 +196,18 @@
   transition: opacity .16s ease, transform .16s ease !important;
 }
 #mfgx-toast.mfgx-toast-show { opacity: 1 !important; transform: none !important; }
+#mfgx-toast.mfgx-toast-show[data-actionable] { pointer-events: auto !important; }
+#mfgx-toast[data-actionable] button {
+  display: block !important;
+  margin: 8px 0 0 !important;
+  padding: 5px 8px !important;
+  border: 1px solid #83b9e9 !important;
+  border-radius: 6px !important;
+  background: #1b3048 !important;
+  color: #fff !important;
+  font: inherit !important;
+  cursor: pointer !important;
+}
+#mfgx-toast[data-actionable] button:focus-visible { outline: 2px solid white !important; outline-offset: 2px !important; }
 #mfgx-toast[data-kind="ok"] { border-color: rgba(73,255,179,.25) !important; }
 #mfgx-toast[data-kind="error"] { border-color: rgba(255,77,123,.33) !important; }

@@ -6,11 +6,24 @@ const {timing}=require('./gif-file-timing.cjs');
  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
  const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
  const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
- let browser,server,held=[],requests=0,closedRetryRequests=0,deniedReads=0,verifyResponse;
+ let browser,server,held=[],requests=0,closedRetryRequests=0,deniedReads=0,verifyResponse,sourceReads=0,sourceRecovered=false;
+ const sourceRequests=[];
  try{
   // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
   const input=await fs.readFile(path.join(__dirname,'../tests/fixtures/gif-recovery-motion.webm'));
   server=http.createServer((req,res)=>{
+    if(req.url==='/source-gif'||req.url==='/source-other')return res.writeHead(200,{'Content-Type':'text/html'})
+      .end('<!doctype html><title>Page media fixture</title><video preload="none" width="300" height="140" src="/source-gif.webm"></video>');
+    if(req.url==='/source-gif.webm'){
+      const destination=req.headers['sec-fetch-dest']||'';
+      const range=req.headers.range||'';
+      sourceRequests.push([req.method,destination,range]);
+      // Media discovery can try a bounded range probe after HEAD fails.
+      const conversion=req.method==='GET'&&destination!=='video'&&!range;
+      if(conversion)sourceReads++;
+      if(!sourceRecovered||!conversion)return res.writeHead(503).end();
+      return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
+    }
     if(req.url==='/hold.webm'){held.push(res);return;}
     if(req.url==='/denied.webm'){deniedReads++;return res.writeHead(403).end();}
     if(req.url==='/clip-retry.webm')return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
@@ -202,6 +215,58 @@ const {timing}=require('./gif-file-timing.cjs');
   assert.ok(decoded.frames>1&&decoded.delays.every(value=>value>=2));
   console.log('GIF saved timing receipt: retried 32x24 clip preserved exactly 250 ms and valid frame holds.');
   console.log('GIF clip retry: previous start and end restored, explicit review required before saving.');
+  const sourcePage=await browser.newPage();
+  await sourcePage.goto(root+'/source-gif');
+  await sourcePage.locator('video').hover();
+  const [pageConverter]=await Promise.all([
+    browser.waitForEvent('page',{timeout:8000}),
+    sourcePage.locator('#mfgx-hoverbar.mfgx-visible button[data-action="gif"]').click()
+  ]);
+  const openConverter=sourcePage.getByRole('button',{name:'Open GIF converter',exact:true});
+  await sourcePage.locator('#mfgx-toast').getByText(/503/).waitFor({timeout:12000}).catch(async error=>{
+    throw Error(JSON.stringify({sourceReads,sourceRequests,converter:await pageConverter.locator('#status').innerText({timeout:1500}).catch(()=>null),
+      toast:await sourcePage.locator('#mfgx-toast').textContent({timeout:1500}).catch(()=>null),
+      outcome:await panel.locator('#gif-result-message').textContent()})+' '+error.message);
+  });
+  await openConverter.waitFor();
+  const active=()=>panel.evaluate(async()=>(await chrome.tabs.query({active:true,currentWindow:true}))[0]?.url);
+  assert.equal(await active(),root+'/source-gif');
+  await openConverter.evaluate(button=>button.click());
+  assert.equal(await active(),root+'/source-gif','synthetic page clicks must not switch tabs');
+  assert.equal(sourceReads,2,JSON.stringify(sourceRequests));
+  const converterURL=pageConverter.url(), id=new URL(converterURL).hash.slice(1);
+  const converterTabId=await panel.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url)?.id,converterURL);
+  assert(Number.isInteger(converterTabId));
+  const tryFrom=async(page,url)=>{
+    const cdp=await browser.newCDPSession(page);
+    let world;
+    cdp.on('Runtime.executionContextCreated',({context})=>{
+      if(context.name==='MediaForge GX'&&context.auxData?.type==='isolated')world=context.id;
+    });
+    try{
+      await cdp.send('Runtime.enable');await page.goto(url);await page.waitForLoadState();
+      assert(Number.isInteger(world),'the calling content script must be initialized');
+      const {result,exceptionDetails}=await cdp.send('Runtime.evaluate',{contextId:world,returnByValue:true,awaitPromise:true,
+        expression:'chrome.runtime.sendMessage('+JSON.stringify({type:'mfgx:openSourceGif',jobId:id,converterTabId})+')'});
+      assert.equal(exceptionDetails,undefined);
+      return result.value;
+    }finally{await cdp.detach();}
+  };
+  const foreign=await browser.newPage();
+  assert.equal((await tryFrom(foreign,root+'/source-other')).ok,false,'a different page cannot open this job');
+  await foreign.close();
+  await sourcePage.bringToFront();
+  await openConverter.focus();
+  await sourcePage.keyboard.press('Enter');
+  for(let i=0;i<75&&await active()!==converterURL;i++)await new Promise(r=>setTimeout(r,30));
+  assert.equal(await active(),converterURL);
+  assert.equal(sourceReads,2,'opening the existing converter does not refetch or duplicate it');
+  assert.equal((await tryFrom(sourcePage,root+'/source-other')).ok,false,'a navigated source tab loses access to the job');
+  sourceRecovered=true;
+  await pageConverter.getByRole('button',{name:'Retry conversion',exact:true}).click();
+  await pageConverter.getByText('GIF saved.',{exact:true}).waitFor({timeout:25000});
+  assert.equal(sourceReads,3,'one explicit retry of the same original');
+  console.log('GIF source recovery: keyboard opened the existing failed converter; synthetic, unrelated and navigated pages were refused; one explicit retry saved.');
   console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
    for(const h of held)h.destroy();
