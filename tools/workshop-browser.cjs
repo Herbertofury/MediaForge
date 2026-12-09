@@ -928,6 +928,16 @@ let emittedBackupFiles=0;
     assert.deepEqual(attempts,[],'local scope check must never navigate or send the pasted URL');
     await localScope.fill('');
     console.log('Workshop local page scope: supported wildcard and exclusion evidence, private query refused, no network.');
+    await page.getByLabel('Current metadata',{exact:true}).fill(makeScope('First header',
+      ['@require https://dependencies.example.invalid/lib.js#sha256=before']));
+    await page.getByLabel('Proposed metadata',{exact:true}).fill(makeScope('Second header',
+      ['@require https://dependencies.example.invalid/lib.js#sha256=after']));
+    await compareScope.click();
+    const deps=page.locator('#compare-result .compare-file-evidence').filter({hasText:'Shared dependency addresses use different fragments'});
+    await deps.getByText('Current @require 1 / Proposed @require 1',{exact:true}).waitFor();
+    assert.doesNotMatch(await deps.textContent(),/https:|sha256=/);
+    assert.deepEqual(attempts,[],'dependency comparison never fetches declarations');
+    console.log('Workshop shared dependency review: exact address with differing fragments flagged without fetching or echoing the address.');
     await page.getByRole('button',{name:'Clear comparison',exact:true}).click();
     assert.equal(await current.inputValue(),'');
     assert.equal(await proposed.inputValue(),'');

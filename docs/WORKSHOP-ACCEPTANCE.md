@@ -29,6 +29,12 @@ Neither a match nor an overlap is a safety, permission, runtime or
 conflict verdict. The pasted URL is not displayed in the report, stored,
 or sent anywhere.
 
+When comparing different script identities, Workshop also calls out exact
+absolute dependency addresses whose declared fragments differ. It lists
+declaration positions rather than adding URLs or pins to the diagnostic.
+No dependency is fetched; a difference is a reason to review, not proof
+of a duplicate request, incompatible code or failed integrity.
+
 ## Verified source inventory, not a feature-completion verdict
 
 The [Hoothin source snapshot](https://github.com/hoothin/UserScripts/tree/e12c9192996c81451c88a85d47950e38104f9b1d) is the initial reference. User-directed access to a source page is not runtime support, and a repository-level license is not assumed to cover every distributed file.
