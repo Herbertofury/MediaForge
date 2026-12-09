@@ -86,13 +86,22 @@ test('confirmed replacement verifies both versions and keeps one registration',a
  };
  const args={api,origin,id:stored.id,bytes:next,expectedCurrentDigest:before.digest,expectedDigest:after.digest,permissions:{contains:async()=>true}};
  await assert.rejects(replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest}),/registered version changed/);
- await assert.rejects(replaceReviewedNativeScript({...args,permissions:{contains:async()=>false}}),/not been granted/);
+ await assert.rejects(replaceReviewedNativeScript({...args,permissions:{contains:async()=>false},
+   beforeUpdate:()=>assert.fail('Denied update must not save a previous version')}),/not been granted/);
  const expanded=bytes('// @match https://example.invalid/other/*');
  await assert.rejects(replaceReviewedNativeScript({...args,bytes:expanded,expectedDigest:(await reviewNativeScript(expanded,origin)).digest}),/changes the approved scope/);
  await assert.rejects(replaceReviewedNativeScript({...args,api:{...api,update:async()=>{}}}),/could not be confirmed/);
  assert.equal(calls,0);
+ let savedPrevious=null;
+ const beforeUpdate=value=>{assert.equal(calls,0);savedPrevious=value;throw Error('Recovery storage unavailable');};
+ await assert.rejects(replaceReviewedNativeScript({...args,beforeUpdate}),/Recovery storage unavailable/);
+ assert.equal(calls,0);
+ assert.deepEqual(savedPrevious,{currentDigest:before.digest,nextDigest:after.digest,
+   code:new TextDecoder().decode(source)});
  assert.deepEqual(await replaceReviewedNativeScript(args),{id:stored.id,digest:after.digest,changed:true});
- assert.deepEqual(await replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest}),{id:stored.id,digest:after.digest,changed:false});
+ assert.deepEqual(await replaceReviewedNativeScript({...args,expectedCurrentDigest:after.digest,
+   beforeUpdate:()=>assert.fail('Identical update should not overwrite recovery')}),
+   {id:stored.id,digest:after.digest,changed:false});
  assert.deepEqual(await replaceReviewedNativeScript({...args,bytes:source,expectedCurrentDigest:after.digest,expectedDigest:before.digest}),{id:stored.id,digest:before.digest,changed:true});
  assert.equal(calls,2);
 });

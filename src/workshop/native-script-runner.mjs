@@ -152,7 +152,7 @@ export async function inspectReviewedNativeRegistration(current,origin) {
   return old;
 }
 
-export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes}) {
+export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes,beforeUpdate}) {
   if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id)) throw Error('A reviewed script ID is required');
   const next=await reviewNativeScript(bytes,origin);
   if(next.digest!==expectedDigest) throw Error('The reviewed script bytes changed');
@@ -162,6 +162,9 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
     throw Error('This update changes the approved scope, startup timing or script APIs');
   if(!await permissions.contains({origins:[next.origin+'/*']})) throw Error('Site access has not been granted');
   if(next.digest===current.digest) return {id,digest:next.digest,changed:false};
+  // Local recovery storage can fail. Save the previous version after all
+  // authorization checks, but before making the first browser mutation.
+  beforeUpdate?.({currentDigest:current.digest,nextDigest:next.digest,code:current.registration.js.at(-1).code});
   // Normal updates are atomic. After an uncertain result, keep only a
   // browser-confirmed copy of the previously approved bytes or disable the slot.
   const read=async()=>{try {return await readSlot(api,id,origin);}catch {return null;}};

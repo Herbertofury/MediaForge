@@ -10,6 +10,27 @@ const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
 const pauseKey='mfgx-native-paused-v1';
 const pauseRecord=()=>localStorage.getItem(pauseKey);
+const restoreKey='mfgx-native-restore-v1';
+const validDigest=value=>typeof value==='string'&&/^[a-f0-9]{64}$/u.test(value);
+function savedVersions(raw=localStorage.getItem(restoreKey)){
+  if(raw===null)return [];
+  if(raw.length>MAX_NATIVE_SCRIPT_BYTES*12+1024)throw Error('Previous-version storage could not be read.');
+  const rows=JSON.parse(raw);
+  if(!Array.isArray(rows)||rows.length>2||rows.some(row=>!validDigest(row?.currentDigest)||
+      !validDigest(row?.previousDigest)||row.currentDigest===row.previousDigest||
+      typeof row.code!=='string'||!row.code.length||row.code.length>MAX_NATIVE_SCRIPT_BYTES)||
+     new Set(rows.map(row=>row.currentDigest)).size!==rows.length)throw Error('Previous-version storage could not be read.');
+  return rows;
+}
+function rememberPrevious({currentDigest,nextDigest,code}){
+  // If replacement fails or the browser closes during its reply, the prior
+  // rollback remains paired with the exact version the browser reports.
+  const stillUsable=savedVersions().find(row=>row.currentDigest===currentDigest);
+  localStorage.setItem(restoreKey,JSON.stringify([
+    {currentDigest:nextDigest,previousDigest:currentDigest,code},
+    ...(stillUsable?[stillUsable]:[])
+  ]));
+}
 let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null, paused=false;
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
@@ -17,7 +38,8 @@ function state() {
   ui('source').disabled=busy||paused;
   const matching=paused ? registered===0&&Boolean(pending?.pausedRecord) : registered===0 ? pending?.prior===null :
     registered===1 && active && pending?.prior?.id===active.id && pending?.prior?.digest===active.digest;
-  ui('activate').textContent=paused?'Resume reviewed script':registered?'Apply reviewed replacement':'Register reviewed script';
+  ui('activate').textContent=paused?'Resume reviewed script':pending?.rollback?'Restore reviewed version':
+    registered?'Apply reviewed replacement':'Register reviewed script';
   ui('activate').disabled=busy||!ready||!siteGranted||!pending||!matching;
   ui('grant').hidden=siteGranted && ready;
   ui('grant').disabled=busy||(!ready&&!gecko)||!pending||registered!==0;
@@ -32,8 +54,8 @@ function clearReview() {
   ui('receipt').hidden=true;
   state();
 }
-function showReview(plan,bytes,prior,pausedRecord=null) {
-  pending={bytes,digest:plan.digest,prior,pausedRecord};
+function showReview(plan,bytes,prior,pausedRecord=null,rollback=null) {
+  pending={bytes,digest:plan.digest,prior,pausedRecord,rollback};
   status('name',plan.name);
   status('matches',plan.registration.matches.join('\n'));
   status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
@@ -87,7 +109,10 @@ async function refresh() {
         if(busy)return;
         busy=true; state(); remove.disabled=true;
         try {
-          await serial(()=>deactivateReviewedNativeScript(browserApi.userScripts,entry.id));
+          await serial(async()=>{
+            await deactivateReviewedNativeScript(browserApi.userScripts,entry.id);
+            localStorage.removeItem(restoreKey);
+          });
           status('outcome','Registration removed. New page loads will not run it.');
         } catch {status('outcome','Removal could not be confirmed. Check browser access and retry.');}
         finally {await refresh();busy=false;state();}
@@ -111,6 +136,27 @@ async function refresh() {
           finally {await refresh();busy=false;state();ui('outcome').focus();}
         });
         row.append(label,digest,download);
+        let version=null, storageUnreadable=false;
+        try {version=savedVersions().find(item=>item.currentDigest===current.digest);}
+        catch {storageUnreadable=true;}
+        if(version&&!paused&&siteGranted)row.append(action('Review previous version',async()=>{
+          clearReview();
+          const raw=localStorage.getItem(restoreKey);
+          const chosen=savedVersions(raw).find(item=>item.currentDigest===current.digest);
+          if(!chosen||chosen.previousDigest!==version.previousDigest)
+            throw Error('The previous version changed. Check browser access and review again.');
+          const bytes=new TextEncoder().encode(chosen.code).buffer;
+          const plan=await reviewNativeScript(bytes,origin);
+          if(plan.digest!==chosen.previousDigest)throw Error('The previous version failed its integrity check. Nothing changed.');
+          await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest});
+          showReview(plan,bytes,current,null,raw);
+          status('outcome','Compare the fingerprints above. Nothing changes until you restore the reviewed version.');
+        }));
+        if(storageUnreadable)row.append(action('Discard unreadable previous versions',async()=>{
+          await serial(()=>localStorage.removeItem(restoreKey));
+          clearReview();
+          status('outcome','Local previous-version data discarded. The browser registration did not change.');
+        }));
         if(!paused&&siteGranted)row.append(action('Pause script',async()=>{
           await serial(async()=>{
             if(pauseRecord()!==null)throw Error('A paused copy already exists. Check browser access.');
@@ -184,6 +230,7 @@ ui('revoke').addEventListener('click',async()=>{
     await serial(async()=>{
       await revokeReviewedSite({api:browserApi.userScripts,permissions:browserApi.permissions,origin});
       localStorage.removeItem(pauseKey);
+      localStorage.removeItem(restoreKey);
     });
     clearReview();
     ui('source').value='';
@@ -226,9 +273,12 @@ ui('activate').addEventListener('click',async()=>{
   try {
     await serial(async()=>{
       if((pauseRecord()||null)!==approved.pausedRecord)throw Error('The paused copy changed. Check browser access and review again.');
+      if(approved.rollback!==null && localStorage.getItem(restoreKey)!==approved.rollback)
+        throw Error('The previous version changed. Review it again before restoring.');
       if(approved.prior) {
         await replaceReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
-          bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest});
+          bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest,
+          beforeUpdate:rememberPrevious});
         return;
       }
       if ((await browserApi.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
@@ -240,7 +290,10 @@ ui('activate').addEventListener('click',async()=>{
     });
     ui('source').value='';
     clearReview();
-    status('outcome',approved.pausedRecord?'Script resumed. Only new page loads will run it.':approved.prior?'Reviewed replacement applied. Only new page loads will run it.':'Registered for the approved paths. Only new page loads will run it.');
+    status('outcome',approved.pausedRecord?'Script resumed. Only new page loads will run it.':
+      approved.rollback?'Previous reviewed version restored. Only new page loads will run it.':
+      approved.prior?'Reviewed replacement applied. Only new page loads will run it.':
+      'Registered for the approved paths. Only new page loads will run it.');
   } catch(error) {status('outcome',error.message||'Registration could not be confirmed.');}
   finally {await refresh();busy=false;state();}
 });
