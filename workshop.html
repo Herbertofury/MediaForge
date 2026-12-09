@@ -256,6 +256,17 @@
       <button type="button" class="button button-primary" id="chapter-download" disabled>Download chapters as text</button>
       <button type="button" class="button button-quiet" id="chapter-download-html" disabled>Download offline reader</button>
       <button type="button" class="button button-quiet" id="chapter-download-epub" disabled>Download offline EPUB</button>
+      <details class="pane" id="chapter-project">
+        <summary>Save or reopen a chapter project</summary>
+        <p class="hint">Project files include the reviewed text and source hosts. Use EPUB, HTML, or text if you only want a reading copy. Opening a project only previews it.</p>
+        <button class="button button-quiet" type="button" id="chapter-project-save" disabled>Save chapter project</button>
+        <label for="chapter-project-file">Choose a chapter project file</label>
+        <input type="file" id="chapter-project-file" accept=".json,application/json">
+        <p id="chapter-project-status" class="inspection-state" role="status" tabindex="-1"></p>
+        <button class="button button-quiet" type="button" id="chapter-project-cancel" hidden>Discard project review</button>
+        <button class="button button-quiet" type="button" id="chapter-project-add" hidden>Add reviewed chapters</button>
+        <ul id="chapter-project-rows" class="local-library-rows"></ul>
+      </details>
       <details class="pane" id="chapter-navigation">
         <summary>Review the site’s next-page link</summary>
         <p class="hint">Uses the website’s declared next link when it stays on the same site. Nothing opens until you confirm the destination.</p>
