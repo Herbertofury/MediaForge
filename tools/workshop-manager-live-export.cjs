@@ -1,0 +1,133 @@
+
+'use strict';
+const assert = require('node:assert/strict');
+const {execFileSync} = require('node:child_process');
+const {createHash} = require('node:crypto');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {chromium} = require('playwright');
+
+const hash = input => createHash('sha256').update(input).digest('hex');
+const managers={
+  violentmonkey:{version:'2.50.0', size:720927,
+    digest:'72f1de5a2edc4bc3cd3b3ca06c2b3631cdde4f06f8ed9e8b2b565bf77258b36c',
+    worker:'/sw.js', dashboard:'/options/index.html#scripts', backupEnv:'MFGX_VM_CONVERTED_BACKUP',
+    prepare:async()=>{}, add:addViolentmonkey, export:exportViolentmonkey},
+  scriptcat:{version:'1.5.2', size:5323521,
+    digest:'72615ddc91aae40d9e4d36b44cf3ae27c69e94a3db81e44857eaa2f168748390',
+    worker:'/src/service_worker.js', dashboard:'/src/options.html', backupEnv:'MFGX_SC_CONVERTED_BACKUP',
+    prepare:page=>page.getByRole('button',{name:'Maybe later',exact:true}).click({timeout:8000}),
+    add:addScriptCat, export:exportScriptCat},
+};
+const root = path.resolve(__dirname,'..');
+const python = process.env.MFGX_PYTHON || 'python';
+
+async function addViolentmonkey(page,name,source) {
+  const create=page.getByText('New',{exact:true});
+  await create.waitFor({state:'attached',timeout:6000});
+  if(!await create.isVisible())
+    await page.locator('.vl-dropdown',{has:create}).locator('.vl-dropdown-toggle a').click({timeout:6000});
+  await create.click({timeout:6000});
+  const editor=page.locator('.CodeMirror textarea');
+  await editor.waitFor({state:'attached',timeout:5000});
+  await replaceEditor(page,editor,source);
+  await page.getByRole('button',{name:'Save & Close',exact:true}).click({timeout:8000});
+  await page.getByText(name,{exact:true}).waitFor({state:'attached',timeout:8000});
+}
+async function addScriptCat(page,name,source) {
+  await page.getByRole('heading',{name:'Installed Scripts',exact:true}).waitFor({timeout:8000});
+  await page.getByRole('button',{name:'Create Script',exact:true}).first().click();
+  await page.waitForURL(url=>url.hash.includes('/script/editor/'),{timeout:7000});
+  const editor=page.getByRole('textbox',{name:'Editor content'});
+  await editor.waitFor({timeout:8000});
+  await replaceEditor(page,editor,source);
+  await page.keyboard.press('Control+s');
+  await page.getByText(name,{exact:true}).first().waitFor({timeout:8000});
+  await page.getByRole('link',{name:'Installed Scripts',exact:true}).click();
+  await page.getByRole('heading',{name:'Installed Scripts',exact:true}).waitFor({timeout:8000});
+  await page.getByText(name,{exact:true}).first().waitFor({timeout:8000});
+}
+async function replaceEditor(page,editor,source) {
+  await editor.focus();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.insertText(source);
+}
+async function exportViolentmonkey(page,dashboard) {
+  const settings=new URL(dashboard);
+  settings.hash='#settings';
+  await page.goto(settings.href);
+  await page.getByRole('link',{name:/^Please enable "Allow User Scripts"/}).waitFor({timeout:8000});
+  const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),
+    page.getByRole('button',{name:'Export to zip',exact:true}).click({timeout:8000})]);
+  return file;
+}
+async function exportScriptCat(page) {
+  await page.getByRole('link',{name:'Tools',exact:true}).click();
+  await page.getByRole('button',{name:'Export File',exact:true}).click({timeout:8000});
+  const [file]=await Promise.all([page.waitForEvent('download',{timeout:15000}),
+    page.getByRole('link',{name:/^Download manually/}).click({timeout:8000})]);
+  return file;
+}
+async function main() {
+  const [name='violentmonkey']=process.argv.slice(2);
+  assert.ok(Object.hasOwn(managers,name),'Choose violentmonkey or scriptcat');
+  const manager=managers[name];
+  const {MFGX_MANAGER_ZIP, MFGX_TEMP_ROOT, MFGX_EXTENSION_DIR, CHROMIUM} = process.env;
+  assert.ok(MFGX_MANAGER_ZIP && MFGX_TEMP_ROOT && MFGX_EXTENSION_DIR,
+    'Set MFGX_MANAGER_ZIP (pinned upstream ZIP), MFGX_TEMP_ROOT, and MFGX_EXTENSION_DIR (unpacked WorkshopTest Chromium ZIP).');
+  const zip = await fs.realpath(MFGX_MANAGER_ZIP);
+  assert.equal((await fs.stat(zip)).size,manager.size);
+  assert.equal(hash(await fs.readFile(zip)),manager.digest,'Use the pinned upstream release archive');
+  const out = await fs.mkdtemp(path.join(await fs.realpath(MFGX_TEMP_ROOT),name+'-live-'));
+  const extension = path.join(out,'extension');
+  execFileSync(python,['-B','-m','zipfile','-e',zip,extension]);
+  const profile = path.join(out,'fresh-browser');
+  const defaults = path.join(profile,'Default');
+  await fs.mkdir(defaults,{recursive:true});
+  await fs.writeFile(path.join(defaults,'Preferences'),JSON.stringify({
+    download:{default_directory:out,prompt_for_download:false},
+  }));
+  const exported = path.join(out,'ui-export.zip');
+  const context = await chromium.launchPersistentContext(profile,{
+    headless:true,...(CHROMIUM?{executablePath:CHROMIUM}:{channel:'chromium'}),
+    args:['--disable-extensions-except='+extension,'--load-extension='+extension],
+  });
+  const expected = [];
+  try {
+    await context.route(/^https?:/,route=>route.abort());
+    const relevant = worker=>worker.url().endsWith(manager.worker);
+    const worker=context.serviceWorkers().find(relevant)||
+      await context.waitForEvent('serviceworker',{predicate:relevant,timeout:10000});
+    const dashboard=new URL(manager.dashboard,worker.url()).href;
+    let page = await context.newPage();
+    await page.goto(dashboard);
+    await manager.prepare(page);
+    for(const [index,note] of ['one \u2603','two \u00e9'].entries()){
+      const title='MediaForge Export Fixture '+(index+1);
+      const source=['// ==UserScript==','// @name '+title,'// @namespace workshop-test',
+        '// @version 1.0.0','// @match https://example.invalid/never/*','// @grant none',
+        '// ==/UserScript==','// '+note,''].join('\n');
+      expected.push(hash(source));
+      await manager.add(page,title,source);
+      if(name==='violentmonkey'){
+        await page.close();
+        page=await context.newPage();
+        await page.goto(dashboard);
+      }
+    }
+    const download=await manager.export(page,dashboard);
+    await download.saveAs(exported);
+    assert.equal(await download.failure(),null);
+  } finally {
+    await context.close();
+  }
+  const converted=path.join(out,'converted.json');
+  execFileSync(python,['-B',path.join(__dirname,'workshop_vm_backup.py'),exported,'--manager',name,
+    '--inactive-backup',converted],{cwd:root,stdio:'inherit'});
+  const backup=JSON.parse(await fs.readFile(converted,'utf8'));
+  assert.deepEqual(backup.files.map(row=>hash(Buffer.from(row.base64,'base64'))).sort(),expected.sort());
+  execFileSync(process.execPath,[path.join(__dirname,'workshop-browser.cjs')],{cwd:root,stdio:'inherit',
+    env:{...process.env,[manager.backupEnv]:converted,MFGX_TEMP_ROOT:out},timeout:180000});
+  console.log('Workshop live '+name+' '+manager.version+': official UI export, inactive converter, exact packaged browser restore.');
+}
+main().catch(error=>{console.error(error);process.exitCode=1});

@@ -79,13 +79,30 @@
       "key": "performance-center",
       "acceptance": "Verify local performance visibility, instrument availability and useful controls.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "b7476c4f126a2a33ca24feba2763a0f1582beeda",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48231632873",
+          "scope": "Packaged Chromium observed a page long task only after user-initiated sampling. Cancellation, retry, and rejection of other extension pages passed; no script attribution."
+        },
+        {
+          "commit": "916701df21b9103021fdd7e820df3e51da361122",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48234144927",
+          "scope": "Packaged Chromium saw a trusted slow input event and distinguished a standalone long task with no qualifying input. Windows Opera GX passed the same local browser harness. Three-second result is not INP or script attribution."
+        }
+      ]
     },
     {
       "key": "manager",
       "acceptance": "Verify required metadata and GM APIs with declared browser support.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "3134aa31f323ff9a0f351249e0706cf6a7996c21",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48232737589",
+          "scope": "Real Chromium native companion fixture verified all three timing registrations against a page parser and left a same-origin iframe inactive. No cross-browser or GM API parity."
+        }
+      ]
     },
     {
       "key": "media",
@@ -157,6 +174,11 @@
           "commit": "a27e6fa1429c7e9783d82448a67c7ccc408fd0a8",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229363795",
           "scope": "Packaged Chromium restored two exact inactive originals from a fixture for Tampermonkey File export version 1 JSON. Live Tampermonkey export, ZIP, values, dependencies and activation were not tested."
+        },
+        {
+          "commit": "81335e119187eebc6942859b82b1fc13e7a8fc23",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48235527692",
+          "scope": "Local Windows Chromium used the official Violentmonkey 2.50.0 dashboard to export two synthetic originals. Exact UTF-8 bytes made it through the converter and packaged Workshop without activation. Hosted run checks ordinary packaging only; it does not run the upstream extension."
         }
       ]
     },
