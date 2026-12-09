@@ -8,14 +8,16 @@ const gecko=target==='firefox';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
-let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null;
+const pauseKey='mfgx-native-paused-v1';
+const pauseRecord=()=>localStorage.getItem(pauseKey);
+let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null, paused=false;
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
 function state() {
-  ui('source').disabled=busy;
-  const matching=registered===0 ? pending?.prior===null :
+  ui('source').disabled=busy||paused;
+  const matching=paused ? registered===0&&Boolean(pending?.pausedRecord) : registered===0 ? pending?.prior===null :
     registered===1 && active && pending?.prior?.id===active.id && pending?.prior?.digest===active.digest;
-  ui('activate').textContent=registered?'Apply reviewed replacement':'Register reviewed script';
+  ui('activate').textContent=paused?'Resume reviewed script':registered?'Apply reviewed replacement':'Register reviewed script';
   ui('activate').disabled=busy||!ready||!siteGranted||!pending||!matching;
   ui('grant').hidden=siteGranted && ready;
   ui('grant').disabled=busy||(!ready&&!gecko)||!pending||registered!==0;
@@ -24,10 +26,35 @@ function state() {
   ui('revoke').disabled=busy;
 }
 function clearReview() {
+  generation++;
   pending=null;
   for(const id of ['name','matches','excludes','digest','prior-digest'])status(id,'');
   ui('receipt').hidden=true;
   state();
+}
+function showReview(plan,bytes,prior,pausedRecord=null) {
+  pending={bytes,digest:plan.digest,prior,pausedRecord};
+  status('name',plan.name);
+  status('matches',plan.registration.matches.join('\n'));
+  status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
+  status('digest',plan.digest);
+  status('prior-digest',prior?.digest||'No registered version');
+  ui('receipt').hidden=false;
+  status('review-status',pausedRecord?'Confirm the saved paths and fingerprint before resuming.':'Ready to review. No script has been run by selecting the file.');
+  state();
+}
+function action(label,handler) {
+  const button=document.createElement('button');
+  button.className='secondary';
+  button.textContent=label;
+  button.addEventListener('click',async()=>{
+    if(busy)return;
+    busy=true;state();button.disabled=true;
+    try {await handler();}
+    catch(error) {status('outcome',error.message||'Could not verify the script state.');}
+    finally {await refresh();busy=false;state();(pending?.pausedRecord&&!ui('activate').disabled?ui('activate'):ui('outcome')).focus();}
+  });
+  return button;
 }
 async function refresh() {
   ready=false;
@@ -35,6 +62,8 @@ async function refresh() {
   registered=0; active=null;
   ui('registrations').replaceChildren();
   try {
+    paused=pauseRecord()!==null;
+    if(pending?.pausedRecord&&pending.pausedRecord!==pauseRecord())clearReview();
     const scripts=await browserApi.userScripts.getScripts();
     siteGranted=await browserApi.permissions.contains(permission);
     ready=true;
@@ -81,15 +110,57 @@ async function refresh() {
           finally {await refresh();busy=false;state();ui('outcome').focus();}
         });
         row.append(label,digest,download);
+        if(!paused&&siteGranted)row.append(action('Pause script',async()=>{
+          await serial(async()=>{
+            if(pauseRecord()!==null)throw Error('A paused copy already exists. Check browser access.');
+            const exact=await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest});
+            // Save first. A failed save must leave the registration untouched,
+            // and an uncertain removal must never cause automatic activation.
+            localStorage.setItem(pauseKey,JSON.stringify({digest:exact.digest,code:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(exact.bytes)}));
+            await deactivateReviewedNativeScript(browserApi.userScripts,current.id);
+          });
+          clearReview();
+          ui('source').value='';
+          status('outcome','Script paused. New page loads will not run it; site access is unchanged.');
+        }));
       }
       row.append(scope,remove);
       ui('registrations').append(row);
     }
     status('consent-status',!siteGranted?'No site access for '+origin+'. Review a file before asking the browser.':
       registered?'A reviewed script is registered for '+origin+'.':
+      paused?'The script is paused. Review your saved copy before resuming.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
   } catch {
     status('consent-status',gecko?'Firefox script access is off. Review a local script before you request it.':'Browser script access is off or unavailable. In this companion’s browser extension details, use Allow User Scripts, then check again.');
+  }
+  if(paused) {
+    const row=document.createElement('li');
+    const label=document.createElement('strong');
+    label.textContent=!ready?'Saved copy; registration could not be checked':registered?'Saved copy; a registration is still present':'Paused script';
+    row.append(label);
+    if(!registered)row.append(action('Review paused script',async()=>{
+      const raw=pauseRecord();
+      if(!raw)throw Error('The paused copy is no longer available.');
+      const saved=JSON.parse(raw);
+      if(typeof saved.code!=='string'||saved.code.length>MAX_NATIVE_SCRIPT_BYTES)throw Error('The paused copy could not be verified.');
+      const bytes=new TextEncoder().encode(saved.code).buffer;
+      const plan=await reviewNativeScript(bytes,origin);
+      if(plan.digest!==saved.digest)throw Error('The paused copy failed its integrity check. It will not run.');
+      showReview(plan,bytes,null,raw);
+      status('outcome','Review does not run the script. Confirm Resume reviewed script to enable it for new pages.');
+    }));
+    const shown=pauseRecord();
+    row.append(action('Discard paused copy',async()=>{
+      await serial(async()=>{
+        if(pauseRecord()!==shown)throw Error('The saved copy changed. Check browser access.');
+        localStorage.removeItem(pauseKey);
+      });
+      clearReview();
+      status('review-status','No source selected.');
+      status('outcome','Saved copy discarded. Browser registrations were not changed.');
+    }));
+    ui('registrations').append(row);
   }
   state();
 }
@@ -108,7 +179,10 @@ ui('revoke').addEventListener('click',async()=>{
   if(!siteGranted||busy)return;
   busy=true;state();
   try {
-    await serial(()=>revokeReviewedSite({api:browserApi.userScripts,permissions:browserApi.permissions,origin}));
+    await serial(async()=>{
+      await revokeReviewedSite({api:browserApi.userScripts,permissions:browserApi.permissions,origin});
+      localStorage.removeItem(pauseKey);
+    });
     clearReview();
     ui('source').value='';
     status('review-status','No source selected. Nothing is registered.');
@@ -123,8 +197,9 @@ browserApi.permissions.onRemoved.addListener(event=>{
   }
 });
 ui('source').addEventListener('change',async()=>{
-  const turn=++generation, file=ui('source').files[0], prior=active;
+  const file=ui('source').files[0], prior=active;
   clearReview();
+  const turn=generation;
   status('outcome','');
   if(!file){status('review-status','No file selected.');return;}
   if(!file.size||file.size>MAX_NATIVE_SCRIPT_BYTES){
@@ -136,14 +211,7 @@ ui('source').addEventListener('change',async()=>{
     const bytes=await file.arrayBuffer();
     const plan=await reviewNativeScript(bytes,origin);
     if(turn!==generation)return;
-    pending={bytes,digest:plan.digest,prior};
-    status('name',plan.name);
-    status('matches',plan.registration.matches.join('\n'));
-    status('excludes',plan.registration.excludeMatches.join('\n')||'None declared');
-    status('digest',plan.digest);
-    status('prior-digest',prior?.digest||'No registered version');
-    ui('receipt').hidden=false;
-    status('review-status','Ready to review. No script has been run by selecting the file.');
+    showReview(plan,bytes,prior);
   } catch(error) {
     if(turn===generation) status('review-status',error.message);
   }
@@ -155,6 +223,7 @@ ui('activate').addEventListener('click',async()=>{
   const approved=pending;
   try {
     await serial(async()=>{
+      if((pauseRecord()||null)!==approved.pausedRecord)throw Error('The paused copy changed. Check browser access and review again.');
       if(approved.prior) {
         await replaceReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
           bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest});
@@ -165,10 +234,11 @@ ui('activate').addEventListener('click',async()=>{
       }
       await activateReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
         bytes:approved.bytes,expectedDigest:approved.digest,origin});
+      if(approved.pausedRecord)localStorage.removeItem(pauseKey);
     });
     ui('source').value='';
     clearReview();
-    status('outcome',approved.prior?'Reviewed replacement applied. Only new page loads will run it.':'Registered for the approved paths. Only new page loads will run it.');
+    status('outcome',approved.pausedRecord?'Script resumed. Only new page loads will run it.':approved.prior?'Reviewed replacement applied. Only new page loads will run it.':'Registered for the approved paths. Only new page loads will run it.');
   } catch(error) {status('outcome',error.message||'Registration could not be confirmed.');}
   finally {await refresh();busy=false;state();}
 });

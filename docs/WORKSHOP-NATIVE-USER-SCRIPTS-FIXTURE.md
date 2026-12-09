@@ -82,10 +82,21 @@ explicit no-grant same-site declarations are accepted. The browser runs
 the approved script in its isolated userscripts world, without MediaForge
 messaging, remote dependencies, GM APIs, or fallback injection.
 
-Removing a registration doesn't undo changes already made to an open
-page. Revoking the site removes this companion's registrations before
-releasing its own permission and reading both back. If the browser
-prevents revocation, remove the companion in the browser.
+Removing or pausing a registration doesn't undo changes already made to an
+open page. **Pause script** keeps one exact reviewed copy in this companion's
+local storage and verifies that the native registration was removed. It does
+not withdraw site access. Reloading the companion or the site does not resume
+the script. Review the saved fingerprint and paths, then explicitly resume;
+a changed copy cannot run. You can discard the saved copy even when the
+browser's userscript API is off. Revoking the site removes registrations,
+verifies that site access is gone, and discards the saved copy. If you cannot
+verify revocation, remove the companion in the browser.
+
+The Windows loopback fixture in Chromium and Opera GX 140.0.6074.73 exercises
+real native pause and resume, retains the original UTF-8 and line endings,
+rejects a changed copy, and keeps the existing excluded path inactive.
+Both runs used the browser's visible Allow User Scripts control in disposable
+profiles. This is not Firefox or live HTTPS acceptance of the pause flow.
 
 Windows Chromium verified the companion package had no required host
 grant and started a real optional request without enabling registration.

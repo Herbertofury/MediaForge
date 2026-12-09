@@ -37,6 +37,10 @@ const server=http.createServer((req,res)=>{
 });
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 let context;
+// Opera GX exposes its real browser consent control as a switch; Chromium
+// exposes the same explicit action as a button.
+const scriptToggle=page=>page.getByRole('button',{name:/^Allow User Scripts/})
+  .or(page.getByRole('switch',{name:/^Allow User Scripts/}));
 try{
  context=await chromium.launchPersistentContext(path.join(fixture,'profile'),{
    headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
@@ -51,7 +55,7 @@ try{
  assert.equal(await capability(),false,'Fresh browser profile must not enable userscripts by default');
  const details=await context.newPage();
  await details.goto('chrome://extensions/?id='+id);
- const toggle=details.getByRole('button',{name:/^Allow User Scripts/});
+ const toggle=scriptToggle(details);
  const inert=await context.newPage();
  const port=server.address().port;
  const target='http://127.0.0.1:'+port+'/allowed/page';
@@ -263,6 +267,46 @@ try{
  console.log('Native companion registered original: browser download matches reviewed bytes and keeps the registration unchanged.');
  await positive();
  await negative(excluded);
+ await positive();
+ await preview.getByRole('button',{name:'Pause script',exact:true}).click();
+ await preview.getByText('Script paused. New page loads will not run it; site access is unchanged.',{exact:true}).waitFor();
+ assert.equal(await marker(),'native','Pausing cannot undo changes to an already-open page');
+ await negative(target);
+ assert.deepEqual(await control.evaluate(()=>chrome.userScripts.getScripts()),[]);
+ assert.equal(await control.evaluate(()=>chrome.permissions.contains({origins:['http://127.0.0.1/*']})),true);
+ await toggle.click();
+ await preview.reload();
+ await preview.getByText('Saved copy; registration could not be checked',{exact:true}).waitFor();
+ assert.equal(await preview.getByRole('button',{name:'Discard paused copy',exact:true}).isEnabled(),true);
+ await toggle.click();
+ await preview.reload();
+ const resume=preview.getByRole('button',{name:'Resume reviewed script',exact:true});
+ await resume.waitFor();
+ assert.equal(await resume.isEnabled(),false);
+ await negative(target);
+ const savedCopy=await preview.evaluate(()=>localStorage.getItem('mfgx-native-paused-v1'));
+ await preview.evaluate(raw=>{
+   const record=JSON.parse(raw);
+   localStorage.setItem('mfgx-native-paused-v1',JSON.stringify({...record,code:record.code+'\n// changed'}));
+ },savedCopy);
+ const reviewPaused=preview.getByRole('button',{name:'Review paused script',exact:true});
+ await reviewPaused.click();
+ await preview.getByText('The paused copy failed its integrity check. It will not run.',{exact:true}).waitFor();
+ assert.equal(await resume.isEnabled(),false);
+ await negative(target);
+ await preview.evaluate(raw=>localStorage.setItem('mfgx-native-paused-v1',raw),savedCopy);
+ await reviewPaused.click();
+ await preview.getByText('Confirm the saved paths and fingerprint before resuming.',{exact:true}).waitFor();
+ assert.equal(await preview.locator('#digest').textContent(),createHash('sha256').update(visibleSource).digest('hex'));
+ await negative(target);
+ await resume.click();
+ await preview.getByText('Script resumed. Only new page loads will run it.',{exact:true}).waitFor();
+ await positive();
+ await negative(excluded);
+ assert.equal(await preview.evaluate(()=>localStorage.getItem('mfgx-native-paused-v1')),null);
+ const resumedSource=await control.evaluate(async()=> (await chrome.userScripts.getScripts())[0].js[0].code);
+ assert.deepEqual(Buffer.from(resumedSource),visibleSource);
+ console.log('Native companion pause: real registration stopped, original survives reload, corrupt copy stayed inactive, and explicit review restored the exact same bytes and scope.');
  const apply=preview.getByRole('button',{name:'Apply reviewed replacement',exact:true});
  await local.setInputFiles({name:'replacement.user.js',mimeType:'text/javascript',buffer:Buffer.from(edited)});
  await preview.getByText('Ready to review. No script has been run by selecting the file.',{exact:true}).waitFor();
@@ -312,7 +356,7 @@ const packer=fileURLToPath(new URL('./package_workshop_companion.py',import.meta
  const optionId=new URL(optWorker.url()).host;
  const optionDetails=await context.newPage();
  await optionDetails.goto('chrome://extensions/?id='+optionId);
- await optionDetails.getByRole('button',{name:/^Allow User Scripts/}).click();
+ await scriptToggle(optionDetails).click();
  const optionPreview=await context.newPage();
  await optionPreview.goto('chrome-extension://'+optionId+'/preview.html');
  assert.equal(await optionPreview.locator('#scope-site').textContent(),'http://127.0.0.1');
