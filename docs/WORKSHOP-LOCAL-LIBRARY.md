@@ -56,6 +56,16 @@ other. All files retain their exact bytes. This ZIP is not a manager
 configuration or Workshop restore file; keep the JSON backup for restoring
 the library. Extract a file and review it in the destination manager before
 installing it. MediaForge does not grant or transfer approvals.
+
+For the controlled reverse-migration check, set `MFGX_KEEP_SOURCE_ZIP=1` when
+running `tools/workshop-complete-backup-browser.cjs`. Pass the reported
+synthetic archive to `node tools/workshop-manager-live-export.cjs violentmonkey
+--source-zip ARCHIVE` with the same Chromium, artifacts directory and unpacked
+Workshop test package, and set `MFGX_MANAGER_ZIP` to the pinned Violentmonkey
+2.50.0 archive. The test accepts only the known 120 comment-only fixtures,
+keeps native userscripts off in a fresh browser, and independently hashes
+the official dashboard's re-export. This verifies original files, not
+values, settings, approvals, or enable states.
 To back up just a few, tick **Include in backup** on up to 12 copies
 across pages and click **Download selected backup**. If another tab removes
 a selected original, the backup is refused rather than omitting it.
