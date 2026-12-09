@@ -11,6 +11,12 @@ ScriptCat uses **Tools → Local Backup → Export File** and, in a headless bro
 
 The test requires the converter's decoded outputs to match both original UTF-8 sources, and the packaged Workshop to restore and re-download those same bytes as inactive copies. It does not qualify settings, values, dependencies, permissions, activation, a return migration into Violentmonkey, or other manager versions. It is a manual integration check, not a separate public-release approval.
 
+### Full-capacity Violentmonkey round trip
+
+Run `node tools/workshop-manager-live-export.cjs violentmonkey --count 120` with the same environment. The harness first imports a synthetic ZIP through Violentmonkey's visible **Import from zip** control, with network requests blocked and no permitted matching page. It requires the vendor's report of 120 imports, then downloads a **separate** ZIP from its official export control. The converter and packaged Workshop compare all 120 exact UTF-8 SHA-256 fingerprints and check that an incorrect count leaves the library unchanged. No vendor setting, storage value, permission, or active registration is brought over.
+
+The December 9 Windows run used the official v2.50.0 manager ZIP above and a Workshop test build from `618d97b9334f05c6ab0e675a1ba22ff270066050`. The official UI export SHA-256 was `c1e84763ccdeaf94dcff3c133019a4624adb8057b3eac3a737461b20959a6cbd`. Direct ZIP and converter restore passed in Chromium, Edge, and Opera GX. Disposable Firefox 162 separately verified the direct ZIP and wrong-count refusal. This is local Windows evidence for 120 originals, not hosted CI running the upstream manager or a signed Firefox release. The small manually edited dashboard smoke remains separate.
+
 To reproduce the missing-file case in ScriptCat 1.5.2, run `node tools/workshop-manager-live-export.cjs scriptcat --same-title`. Two distinct installed scripts share a title; the upstream ZIP contains only one. The check must refuse conversion and leave no output.
 
 ## Firefox package smoke

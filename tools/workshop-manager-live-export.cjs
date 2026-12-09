@@ -34,6 +34,27 @@ async function addViolentmonkey(page,name,source) {
   await page.getByRole('button',{name:'Save & Close',exact:true}).click({timeout:8000});
   await page.getByText(name,{exact:true}).waitFor({state:'attached',timeout:8000});
 }
+async function importViolentmonkeyBatch(page,dashboard,out,fixtures) {
+  const seed=path.join(out,'synthetic-seed.zip');
+  // Use the vendor's ordinary import UI to seed this disposable profile; the
+  // archive later tested by Workshop is a separate download from its UI.
+  const script=[
+    'import json, sys, zipfile',
+    'with zipfile.ZipFile(sys.argv[1], "x", compression=zipfile.ZIP_DEFLATED) as archive:',
+    '    for item in json.load(sys.stdin): archive.writestr(item["title"] + ".user.js", item["source"].encode("utf-8"))',
+  ].join('\n');
+  execFileSync(python,['-B','-c',script,seed],{input:JSON.stringify(fixtures)});
+  const settings=new URL(dashboard);
+  settings.hash='#settings';
+  await page.goto(settings.href);
+  const [picker]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),
+    page.getByRole('button',{name:'Import from zip',exact:true}).click({timeout:8000})]);
+  await picker.setFiles(seed);
+  await page.getByText(fixtures.length+' item(s) are imported.',{exact:true}).waitFor({timeout:30000});
+  await page.goto(dashboard);
+  await page.getByText(fixtures[0].title,{exact:true}).waitFor({timeout:8000});
+  await page.getByText(fixtures.at(-1).title,{exact:true}).waitFor({timeout:8000});
+}
 async function addScriptCat(page,name,source) {
   await page.getByRole('heading',{name:'Installed Scripts',exact:true}).waitFor({timeout:8000});
   await page.getByRole('button',{name:'Create Script',exact:true}).first().click();
@@ -108,13 +129,17 @@ async function main() {
     await page.goto(dashboard);
     await manager.prepare(page);
     const notes=count===2?['one \u2603','two \u00e9']:Array.from({length:count},(_,index)=>'official fixture '+index);
-    for(const [index,note] of notes.entries()){
+    const fixtures=notes.map((note,index)=>{
       const title=sameTitle?'MediaForge Same Title':'MediaForge Export Fixture '+(index+1);
       const namespace=sameTitle?'workshop-test-'+(index+1):'workshop-test';
       const source=['// ==UserScript==','// @name '+title,'// @namespace '+namespace,
         '// @version 1.0.0','// @match https://example.invalid/never/*','// @grant none',
         '// ==/UserScript==','// '+note,''].join('\n');
       expected.push(hash(source));
+      return {title,source};
+    });
+    if(name==='violentmonkey'&&count>12)await importViolentmonkeyBatch(page,dashboard,out,fixtures);
+    else for(const [index,{title,source}] of fixtures.entries()){
       await manager.add(page,title,source);
       if(sameTitle&&index===1){
         const matches=page.getByText(title,{exact:true});
