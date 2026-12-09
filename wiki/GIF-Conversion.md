@@ -39,6 +39,11 @@ export setting, Chromium and Opera GX produced 50 distinct, ordered
 frames with 20 ms delays and a one-second total duration. This verifies
 sampling from a 120 FPS source, not a 120 FPS GIF or playback on Discord.
 
+To keep all the motion when the original video is directly downloadable,
+choose **Download** instead of **GIF** on the video card. A packaged
+browser check reads the actual saved video back, compares its exact bytes,
+and independently confirms all 120 frames are still present.
+
 [GIF89a]: https://www.w3.org/Graphics/GIF/spec-gif89a.txt
 
 ## Export a segment

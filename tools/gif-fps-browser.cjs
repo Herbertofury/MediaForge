@@ -12,6 +12,8 @@ const {timing}=require('./gif-file-timing.cjs');
  const sourceFps=Number(process.env.MFGX_SOURCE_FPS||50);
  assert.ok([50,120].includes(sourceFps)&&!(sourceFps===120&&textured),'Use a 50 FPS fixture or the 120 FPS frame barcode.');
  const barcode=sourceFps===120;
+ const originalProof=process.env.MFGX_ORIGINAL_FPS_PROOF==='1';
+ assert.ok(!originalProof||barcode,'The original-download check uses the 120 FPS fixture.');
  const baseline=process.env.MFGX_PALETTE_BASELINE;
  // Optional controlled comparison: swap only the palette module on loopback.
  const renderFixture=barcode?"nullsrc=s=64x48:r=120:d=1,geq=lum='if(bitand(N,pow(2,floor(X/8))),210,40)':cb=128:cr=128":
@@ -20,7 +22,7 @@ const {timing}=require('./gif-file-timing.cjs');
  const frameIds=raw=>Array.from({length:raw.length/8},(_,i)=>
    raw.subarray(i*8,i*8+8).reduce((n,value,bit)=>n+(value>125?1<<bit:0),0));
  const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/src/gif-clean-palette.wasm','/vendor/gifenc/gifenc.mjs']);
- let browser, server;
+ let browser, server, extensionSession;
  try{
   const source=path.join(dir,'fixture.webm');
   execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-f','lavfi','-i',renderFixture,'-c:v','libvpx-vp9','-lossless','1',source],{timeout:12000});
@@ -31,7 +33,12 @@ const {timing}=require('./gif-file-timing.cjs');
   }
   server=http.createServer(async(req,res)=>{
    try{
-    if(req.url==='/motion.webm')return res.writeHead(200,{'Content-Type':'video/webm'}).end(await fs.readFile(source));
+    if(req.url==='/motion.webm'){
+      const file=await fs.readFile(source);
+      return res.writeHead(200,{'Content-Type':'video/webm','Content-Length':file.length}).end(file);
+    }
+    if(req.url==='/high-fps'&&originalProof)return res.writeHead(200,{'Content-Type':'text/html'}).end(
+      '<title>Original high-rate video</title><main><video preload="none" src="/motion.webm"></video></main>');
     if(!allowed.has(req.url)||((req.url==='/src/gif-dither.wasm'||req.url==='/src/gif-clean-palette.wasm')&&process.env.MFGX_HIDE_DITHER_WASM==='1'))return res.writeHead(404).end();
     res.writeHead(200,{'Content-Type':req.url.endsWith('html')?'text/html':req.url.endsWith('wasm')?'application/wasm':'text/javascript'}).end(await fs.readFile(baseline&&req.url==='/src/quantize.mjs'?baseline:path.join(runtime,req.url)));
    }catch{res.end();}
@@ -90,5 +97,38 @@ const {timing}=require('./gif-file-timing.cjs');
    console.log(JSON.stringify({sourceFps,fps,frames:report.frames,durationMs:report.durationMs,delayTicks:[...new Set(report.delays)],bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),elapsedMs:Math.round(result.complete.elapsed),rustFrames:result.rustFrames,...(barcode?{sampledSourceFrames}:{first:decoded[0],last:decoded.at(-1)})}));
    await context.close();
   }
- }finally{await browser?.close();if(server)await new Promise(r=>server.close(r));assert.equal(path.dirname(await fs.realpath(dir)),parent);await fs.rm(dir,{recursive:true,force:true});}
+  if(originalProof){
+   await browser.close();browser=null;
+   extensionSession=await chromium.launchPersistentContext(path.join(dir,'profile'),{
+    channel:'chromium',headless:true,executablePath:process.env.CHROMIUM||undefined,
+    ignoreDefaultArgs:['--disable-extensions'],acceptDownloads:true,downloadsPath:path.join(dir,'downloads'),
+    args:['--disable-extensions-except='+runtime,'--load-extension='+runtime],
+   });
+   const worker=extensionSession.serviceWorkers()[0]||await extensionSession.waitForEvent('serviceworker',{timeout:18000});
+   const panel=await extensionSession.newPage();
+   await panel.goto(new URL('/sidepanel.html',worker.url()).href);
+   const site=await extensionSession.newPage();
+   await site.goto(origin+'/high-fps');
+   await site.bringToFront();
+   await panel.getByText('Original high-rate video',{exact:true}).waitFor({timeout:12000});
+   const card=panel.locator('.media-card').filter({has:panel.getByText('motion.webm',{exact:true})});
+   await card.getByRole('button',{name:'Download',exact:true}).click({timeout:12000});
+   await panel.getByText('motion.webm: Saved.',{exact:true}).waitFor({timeout:12000});
+   const saved=await panel.evaluate(async url=>(await chrome.downloads.search({url,state:'complete'}))
+     .map(({filename,id})=>({filename,id})),origin+'/motion.webm');
+   assert.equal(saved.length,1);
+   const savedBytes=await fs.readFile(saved[0].filename);
+   assert.deepEqual(savedBytes,await fs.readFile(source),'native browser save keeps the original video byte for byte');
+   const savedRaw=execFileSync(process.env.FFMPEG||'ffmpeg',['-v','error','-i',saved[0].filename,'-vf',barcodeFilter,
+     '-fps_mode','passthrough','-f','rawvideo','pipe:1'],{timeout:10000});
+   assert.deepEqual(frameIds(savedRaw),Array.from({length:120},(_,i)=>i));
+   await panel.getByRole('button',{name:'Settings',exact:true}).click();
+   const hint=panel.locator('#gifMotionHint');
+   await hint.waitFor({state:'visible',timeout:12000});
+   assert.match(await hint.textContent(),/50 FPS.*Download.*original motion/u);
+   assert.equal(await panel.getByRole('combobox',{name:'GIF frame rate',exact:true}).getAttribute('aria-describedby'),'gifMotionHint');
+   console.log(JSON.stringify({originalVideo:true,sourceFps,frames:savedRaw.length/8,byteIdentical:true,bytes:savedBytes.length,
+     sha256:createHash('sha256').update(savedBytes).digest('hex')}));
+  }
+ }finally{await browser?.close();await extensionSession?.close();if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}assert.equal(path.dirname(await fs.realpath(dir)),parent);await fs.rm(dir,{recursive:true,force:true});}
 })().catch(e=>{console.error(e);process.exitCode=1});

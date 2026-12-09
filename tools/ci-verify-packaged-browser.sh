@@ -15,7 +15,7 @@ node tools/gif-recovery-browser.cjs
 node tools/creator-selection-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/gif-tail-browser.cjs
 MFGX_FPS_TEXTURED=1 MFGX_FPS_TARGETS=50 MFGX_EXTENSION_DIR="$runtime" node tools/gif-fps-browser.cjs
-MFGX_SOURCE_FPS=120 MFGX_FPS_TARGETS=50 MFGX_EXTENSION_DIR="$runtime" node tools/gif-fps-browser.cjs
+MFGX_SOURCE_FPS=120 MFGX_FPS_TARGETS=50 MFGX_ORIGINAL_FPS_PROOF=1 MFGX_EXTENSION_DIR="$runtime" node tools/gif-fps-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
 MFGX_GIF_QUALITY=clean MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
 MFGX_GIF_QUALITY=fast MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.cjs
