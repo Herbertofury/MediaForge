@@ -1420,6 +1420,46 @@ let emittedBackupFiles=0;
     assert.deepEqual(attempts,[],'an editor with only local files must not reach a site');
     console.log('Workshop local editor: untouched byte-exact export, edited BOM and CRLF retention, dirty-tab preservation, and explicit inactive copy.');
 
+    const compatSource=[
+      '// ==UserScript==','// @name Scoped syntax fixture','// @grant GM_log',
+      '// @match https://private-example.invalid/tutorial/*','// @exclude-match https://private-example.invalid/tutorial/skip',
+      '// @run-at document-start','// ==/UserScript==','window.workshopParserFixture=true;'
+    ].join('\r\n');
+    await editor.getByLabel('Script file to edit',{exact:true}).setInputFiles({
+      name:'compatibility-fixture.user.js',mimeType:'text/javascript',buffer:Buffer.from(compatSource)});
+    await editor.getByText(/^Draft opened locally/).waitFor();
+    await editor.getByText('Check scoped companion compatibility',{exact:true}).click();
+    const compatibility=editor.locator('#source-editor-companion');
+    const compatOrigin=compatibility.getByLabel('Exact HTTPS origin',{exact:true});
+    const compatCheck=compatibility.getByRole('button',{name:'Check companion declarations',exact:true});
+    await compatOrigin.fill('https://private-example.invalid/private-token');
+    await compatCheck.click();
+    await compatibility.getByText('Enter an exact HTTPS origin without a path, port, or wildcard.',{exact:true}).waitFor();
+    await compatOrigin.fill('https://private-example.invalid');
+    await compatCheck.click();
+    await compatibility.getByText(/^This draft passes the companion declaration check/).waitFor();
+    await compatibility.getByText('Matching paths: 1; exclusions: 1',{exact:true}).waitFor();
+    await compatibility.getByText('Timing: document-start',{exact:true}).waitFor();
+    await compatibility.getByText('Declared grants: GM_log',{exact:true}).waitFor();
+    assert.doesNotMatch(await compatibility.locator('#source-editor-companion-rows').textContent(),/private-example|private-token|window\./);
+    assert.deepEqual(attempts,[],'a compatibility check cannot contact the stated site');
+    assert.equal(await page.evaluate(()=>window.workshopParserFixture),undefined,'a compatibility check does not run reviewed code');
+    await editorText.fill((await editorText.inputValue()).replace('GM_log','GM_setValue'));
+    assert.equal(await compatibility.locator('#source-editor-companion-rows li').count(),0);
+    await compatCheck.click();
+    await compatibility.getByText(/^Declare @grant none or only the supported/).waitFor();
+    const editDownload=editor.getByRole('button',{name:'Download edited copy',exact:true});
+    const denyEdit=await context.newCDPSession(page);
+    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'deny'});
+    await editDownload.click();
+    await editor.getByText(/^Script draft save not confirmed.*draft remains/).waitFor();
+    await denyEdit.send('Browser.setDownloadBehavior',{behavior:'allowAndName',downloadPath:path.join(owner,'playwright-downloads'),eventsEnabled:true});
+    const [editorRestored]=await Promise.all([page.waitForEvent('download'),editDownload.click()]);
+    await editor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
+    assert.deepEqual(await fs.readFile(await editorRestored.path()),Buffer.from(compatSource.replace('GM_log','GM_setValue')));
+    await editor.getByRole('button',{name:'Discard draft'}).click();
+    console.log('Workshop scoped compatibility review: verified exact draft declarations offline and refused unsupported grants before any installation.');
+    console.log('Workshop edited export: refused browser save is visible in Studio and retry saves exact edited bytes.');
     const draftLibrarySaved=page.locator('#local-library');
     if(!await draftLibrarySaved.evaluate(node=>node.open))await draftLibrarySaved.locator('summary').click();
     const openSavedDraft=draftLibrarySaved.getByRole('button',{name:'Edit a copy of Diff fixture',exact:true});

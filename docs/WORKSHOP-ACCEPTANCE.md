@@ -335,3 +335,15 @@ This is a source-shape hint, not proof that anything runs, repeats, consumes
 a particular amount of time, or can safely be rewritten. Indirect and
 ambiguous forms are deliberately not inferred. No timer is started during
 review.
+
+The local editor offers **Check scoped companion compatibility**. Choose
+an exact HTTPS origin and it checks the draft's proposed output bytes
+using the same declaration rules as the separately packaged companion.
+It reports path counts, timing, grant names, and a draft fingerprint, not
+the source paths or code. The check never opens a site, activates scripts
+or changes permissions. A passing declaration check does not establish
+browser support, runtime behavior, or script safety.
+
+Edited script exports now show the browser's completed or unconfirmed
+save in the editor. A refused save leaves the draft and the original bytes
+unchanged, and a retry downloads a separate file.

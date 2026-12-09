@@ -59,6 +59,7 @@ def package(output, site, *, browser="chromium", fixture_loopback=False):
         "tools/workshop-native-preview/preview.mjs": "preview.mjs",
         "src/workshop/script-metadata.js": "script-metadata.js",
         "src/workshop/native-script-runner.mjs": "runner.mjs",
+        "src/workshop/native-script-plan.mjs": "native-script-plan.mjs",
         "LICENSE": "LICENSE",
     }.items():
         copyfile(ROOT / source, output / dest)

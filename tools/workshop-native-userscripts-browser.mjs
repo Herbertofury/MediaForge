@@ -20,6 +20,7 @@ await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify({
 }));
 await fs.writeFile(path.join(extension,'fixture.js'),"chrome.runtime.onInstalled.addListener(()=>{});\n");
 await fs.copyFile(new URL('../src/workshop/native-script-runner.mjs',import.meta.url),path.join(extension,'runner.mjs'));
+await fs.copyFile(new URL('../src/workshop/native-script-plan.mjs',import.meta.url),path.join(extension,'native-script-plan.mjs'));
 await fs.copyFile(new URL('../src/workshop/script-metadata.js',import.meta.url),path.join(extension,'script-metadata.js'));
 await fs.writeFile(path.join(extension,'control.html'),'<!doctype html><meta charset="utf-8"><title>MediaForge fixture</title>');
 for (const [source,target] of [['control.html','preview.html'],['preview.css','preview.css'],['preview.mjs','preview.mjs']]) {
