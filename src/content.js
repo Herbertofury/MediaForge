@@ -291,8 +291,18 @@
     const post=Source?.tiktokPost?.(location.href);
     if(!post)return null;
     const cards=window.top===window?[...document.querySelectorAll('[id^="media-card-"]')].slice(0,20):[];
-    const card=cards.find(node=>[...node.querySelectorAll('a[href]')].slice(0,32)
-      .some(link=>Source.tiktokPost(link.href)?.url===post.url));
+    const postCards=cards.filter(node=>{
+      const links=node.querySelectorAll('a[href]');
+      if(links.length>32)return false; // An unreviewed tail can conceal another post.
+      let matches=false;
+      for(const link of links){
+        const linked=Source.tiktokPost(link.href);
+        if(!linked)continue;
+        if(linked.url!==post.url)return false;
+        matches=true;
+      }
+      return matches;
+    });
     const title=pageMeta('og:title') || document.title;
     const thumb=directMediaUrl(pageMeta('og:image')) || '';
     const base={title,thumb,provider:'tiktok',pageUrl:post.url,hostname:location.hostname,visible:true,
@@ -300,7 +310,7 @@
     const declared=new Map();
     // A playable feed URL is not a download permission. Use only visible,
     // explicit download links belonging to the selected card, unchanged.
-    for(const a of [...(card?.querySelectorAll('a[download][href]')||[])].slice(0,32)){
+    for(const card of postCards)for(const a of [...card.querySelectorAll('a[download][href]')].slice(0,32)){
       if(!a.getClientRects().length || getComputedStyle(a).visibility!=='visible' || a.closest('[hidden],[aria-hidden="true"]'))continue;
       const file=Source.tiktokDownloadFile(post,a.href);
       if(file && !declared.has(file.url)){
