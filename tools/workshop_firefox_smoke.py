@@ -204,11 +204,12 @@ def browser_check(args, xpi, replies, initial_version, upgrade):
                 assert len(rows)==3,rows
                 expected = {'verified':True,'settings':True,'catalog':7,'presetRows':3,
                     'inactiveBackup':'retained' if reason=='update' else 'restored','reviewedNext':True,
-                    'offlineReader':True,'managerZip':args.verify_greasemonkey}
+                    'offlineReader':True,'managerZip':args.verify_greasemonkey,'textReflow':[320,1120]}
                 with ZipFile(candidate) as packaged:
                     if 'src/workshop/catalog-saved.mjs' in packaged.namelist():
                         expected['savedListings']='retained-and-removed' if reason=='update' else 'reviewed'
                 assert expected in rows,rows
+                print('Firefox Workshop: 200% text reflow at 320 and 1120 pixels verified during '+reason+'.')
                 if 'savedListings' in expected:
                     print('Firefox saved listing: canonical local provenance verified during '+reason+'.')
                 assert {'verified':True,'saved':True,'rejected':True} in rows,rows
