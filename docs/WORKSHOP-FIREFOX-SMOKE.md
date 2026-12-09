@@ -37,3 +37,10 @@ preview leaves that tab in place, and a separate open action sends it to
 the exact same-origin destination. Both the initial test package and a
 real same-ID temporary update passed. This fixture expects a candidate
 that includes reviewed next-page navigation.
+
+Pass `--verify-greasemonkey` to build a separate synthetic Greasemonkey 4
+ZIP into the temporary test harness. On Firefox 162.0 the real Workshop form
+previewed without saving, restored two byte-exact inactive originals, ignored
+a script-named dependency, and preserved the unrelated existing draft. With
+`--verify-upgrade`, both temporary package versions passed. The test
+fixture does not install Greasemonkey or test its current export UI.

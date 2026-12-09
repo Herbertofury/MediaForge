@@ -90,6 +90,25 @@ async function verify() {
     new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
     JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
   await acceptText('Backup saved. No approvals or settings included.',()=>doc.getElementById('backup-download').click());
+  if (MANAGER_ZIP) {
+    const binary=Uint8Array.from(atob(MANAGER_ZIP.archive),c=>c.charCodeAt(0));
+    await acceptText('2 verified inactive copies.',()=>{
+      const transfer=new DataTransfer();
+      transfer.items.add(new File([binary],'greasemonkey-4-fixture.zip',{type:'application/zip'}));
+      backupInput.files=transfer.files;
+      backupInput.dispatchEvent(new Event('change',{bubbles:true}));
+    });
+    if(!backupStatus.textContent.includes('Greasemonkey 4 local backup') || (await library.listLocalCopies()).length!==1)
+      throw Error('Greasemonkey preview wrote library state or did not identify the export');
+    await acceptText('2 restored inactive; 0 already saved.',()=>doc.getElementById('backup-form').requestSubmit());
+    for(const row of MANAGER_ZIP.expected){
+      const exact=await library.readLocalCopy(row.sha256);
+      if(!exact || btoa(String.fromCharCode(...new Uint8Array(exact)))!==row.base64)
+        throw Error('Firefox Greasemonkey bytes differed from their expected original');
+      await library.removeLocalCopy(row.sha256);
+    }
+    if((await library.listLocalCopies()).length!==1)throw Error('Unexpected Greasemonkey companion or missing existing draft');
+  }
   const start=RECEIPT+'/fixture-start', next=RECEIPT+'/fixture-next';
   const statusNext=doc.getElementById('chapter-next-status');
   const until=async (check)=>{
@@ -119,7 +138,7 @@ async function verify() {
   await until(()=>statusNext.textContent==='Next article ready to review. Nothing was added.');
   if(doc.getElementById('chapter-text').value!=='Reviewed next page\n\nExact text from the new document.'||
     doc.querySelectorAll('#chapter-rows li').length!==count)throw Error('Next article altered the chapter draft or previewed different text');
-  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,inactiveBackup:phase==='update'?'retained':'restored'};
+  return {verified:true,settings:true,catalog:7,presetRows:3,reviewedNext:true,offlineReader:true,managerZip:Boolean(MANAGER_ZIP),inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
 await fetch(RECEIPT,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(report),credentials:'omit'});
