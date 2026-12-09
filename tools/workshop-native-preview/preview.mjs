@@ -6,6 +6,7 @@ import {runOneShotWorker} from './worker-budget.mjs';
 const prefix='mfgx-reviewed-';
 const browserApi=globalThis.browser??globalThis.chrome;
 const gecko=target==='firefox';
+const exactHttpsPort=target==='chromium';
 const permission={origins:[origin+'/*']};
 const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
 const ui=id=>document.getElementById(id);
@@ -40,6 +41,11 @@ let syntaxJob;
 let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null, paused=false;
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
+if(origin.startsWith('https:')){
+  status('scope-detail',exactHttpsPort?'Approved scripts run on the standard HTTPS port only. The browser asks for access to the host.':
+    'Firefox matches the approved host and paths on any HTTPS port. Only grant access if that scope is appropriate.');
+  ui('scope-detail').hidden=false;
+}
 function state() {
   const locked=safetyLocked();
   ui('source').disabled=busy||paused||locked;
@@ -67,7 +73,7 @@ function clearReview() {
   state();
 }
 async function checkCandidate(bytes,turn){
-  const plan=await reviewNativeScript(bytes,origin);
+  const plan=await reviewNativeScript(bytes,origin,exactHttpsPort);
   if(turn!==generation)return null;
   const worker=new Worker(new URL('./syntax-worker.mjs',import.meta.url),{type:'module'});
   const job=syntaxJob=runOneShotWorker(worker,plan.registration.js.at(-1).code,5000);
@@ -126,7 +132,7 @@ async function refresh() {
     if(entries.length===1) {
       try {
         await verifyReviewedNativeWorld(browserApi.userScripts,entries[0].id);
-        const stored=await inspectReviewedNativeRegistration(entries[0],origin);
+        const stored=await inspectReviewedNativeRegistration(entries[0],origin,exactHttpsPort);
         active={id:entries[0].id,digest:stored.digest,name:stored.name};
       } catch { /* Existing opaque registrations can only be removed. */ }
     }
@@ -159,7 +165,7 @@ async function refresh() {
           if(busy)return;
           busy=true;state();download.disabled=true;
           try {
-            const result=await serial(()=>readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest}));
+            const result=await serial(()=>readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,exactHttpsPort,expectedDigest:current.digest}));
             const href=URL.createObjectURL(new Blob([result.bytes],{type:'application/octet-stream'}));
             const link=document.createElement('a');link.href=href;link.download='mediaforge-'+result.digest.slice(0,12)+'.user.js';
             link.click();setTimeout(()=>URL.revokeObjectURL(href),1000);
@@ -182,7 +188,7 @@ async function refresh() {
           const plan=await checkCandidate(bytes,generation);
           if(!plan)return;
           if(plan.digest!==chosen.previousDigest)throw Error('The previous version failed its integrity check. Nothing changed.');
-          await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest});
+          await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,exactHttpsPort,expectedDigest:current.digest});
           showReview(plan,bytes,current,null,raw);
           status('outcome','Compare the fingerprints above. Nothing changes until you restore the reviewed version.');
         }));
@@ -194,7 +200,7 @@ async function refresh() {
         if(!paused&&siteGranted)row.append(action('Pause script',async()=>{
           await serial(async()=>{
             if(pauseRecord()!==null)throw Error('A paused copy already exists. Check browser access.');
-            const exact=await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,expectedDigest:current.digest});
+            const exact=await readReviewedNativeOriginal({api:browserApi.userScripts,id:current.id,origin,exactHttpsPort,expectedDigest:current.digest});
             // Save first. A failed save must leave the registration untouched,
             // and an uncertain removal must never cause automatic activation.
             localStorage.setItem(pauseKey,JSON.stringify({digest:exact.digest,code:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(exact.bytes)}));
@@ -211,7 +217,7 @@ async function refresh() {
     status('consent-status',!siteGranted?'No site access for '+origin+'. Review a file before asking the browser.':
       safetyLocked()&&registered?'Safe mode blocks new registration, but registered scripts remain. Retry the emergency stop.':
       active?'A reviewed script is registered for '+origin+'.':
-      registered?'Browser registration could not be verified. It can be removed, but not reused as reviewed.':
+      registered?'An unverified registration may still run. Remove it before loading the site; then review the source again.':
       safetyLocked()?'Safe mode is active. Leave it explicitly before reviewing or registering a script.':
       paused?'The script is paused. Review your saved copy before resuming.':
       'Browser access is available. Register a reviewed file only if you intend it to run.');
@@ -273,8 +279,8 @@ ui('stop').addEventListener('click',async()=>{
       try {
         const entries=(await api.getScripts()).filter(row=>typeof row?.id==='string'&&row.id.startsWith(prefix));
         if(entries.length===1&&pauseRecord()===null){
-          const current=await inspectReviewedNativeRegistration(entries[0],origin);
-          const original=await readReviewedNativeOriginal({api,id:entries[0].id,origin,expectedDigest:current.digest});
+          const current=await inspectReviewedNativeRegistration(entries[0],origin,exactHttpsPort);
+          const original=await readReviewedNativeOriginal({api,id:entries[0].id,origin,exactHttpsPort,expectedDigest:current.digest});
           const saved=JSON.stringify({digest:original.digest,code:new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(original.bytes)});
           localStorage.setItem(pauseKey,saved);
           if(pauseRecord()!==saved)checkedCopy=false;
@@ -384,7 +390,7 @@ ui('activate').addEventListener('click',async()=>{
         throw Error('The previous version changed. Review it again before restoring.');
       if(approved.prior) {
         await replaceReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
-          bytes:approved.bytes,expectedDigest:approved.digest,origin,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest,
+          bytes:approved.bytes,expectedDigest:approved.digest,origin,exactHttpsPort,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest,
           beforeUpdate:rememberPrevious});
         return;
       }
@@ -392,7 +398,7 @@ ui('activate').addEventListener('click',async()=>{
         throw Error('Remove the existing registration first');
       }
       await activateReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
-        bytes:approved.bytes,expectedDigest:approved.digest,origin});
+        bytes:approved.bytes,expectedDigest:approved.digest,origin,exactHttpsPort});
       if(approved.pausedRecord)localStorage.removeItem(pauseKey);
     });
     ui('source').value='';

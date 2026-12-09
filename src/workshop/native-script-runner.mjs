@@ -1,4 +1,4 @@
-import {idPrefix, scope, MAX_NATIVE_SCRIPT_BYTES, reviewNativeScript} from './native-script-plan.mjs';
+import {idPrefix, scope, executionOrigin, MAX_NATIVE_SCRIPT_BYTES, reviewNativeScript} from './native-script-plan.mjs';
 
 export {MAX_NATIVE_SCRIPT_BYTES, reviewNativeScript} from './native-script-plan.mjs';
 
@@ -22,8 +22,8 @@ export async function verifyReviewedNativeWorld(api,id) {
 // permission from an explicit gesture. This function never requests access,
 // expands scope, silently replaces an existing registration, or uses another
 // injection API if browser User Scripts is unavailable.
-export async function activateReviewedNativeScript({api, permissions, bytes, expectedDigest, origin}) {
-  const plan = await reviewNativeScript(bytes, origin);
+export async function activateReviewedNativeScript({api, permissions, bytes, expectedDigest, origin,exactHttpsPort=false}) {
+  const plan = await reviewNativeScript(bytes, origin,exactHttpsPort);
   if (expectedDigest !== plan.digest) throw Error('The reviewed script bytes changed');
   if (!await permissions.contains({origins:[plan.origin + '/*']})) throw Error('Site access has not been granted');
   if(typeof api?.getWorldConfigurations!=='function'||typeof api.getScripts!=='function'||
@@ -41,7 +41,7 @@ export async function activateReviewedNativeScript({api, permissions, bytes, exp
   try {
     await api.register([plan.registration]);
     acknowledged=true;
-    const actual = await readSlot(api,id,origin);
+    const actual = await readSlot(api,id,origin,exactHttpsPort);
     if(actual.digest!==plan.digest)throw Error('Registered script bytes could not be verified');
   } catch {
     try {
@@ -75,25 +75,26 @@ function sameScope(a,b) {
   const samePatterns=(left,right)=>Array.isArray(left) && Array.isArray(right) &&
     JSON.stringify([...left].sort())===JSON.stringify([...right].sort());
   return a?.world==='USER_SCRIPT' && a.allFrames===false && a.runAt===b.runAt &&
+    samePatterns(a.includeGlobs??[],b.includeGlobs??[])&&samePatterns(a.excludeGlobs??[],b.excludeGlobs??[])&&
     samePatterns(a.matches,b.matches) && samePatterns(a.excludeMatches??[],b.excludeMatches??[]);
 }
 
-async function readSlot(api,id,origin) {
+async function readSlot(api,id,origin,exactHttpsPort) {
   const entries=await api.getScripts({ids:[id]});
   const current=Array.isArray(entries)&&entries.length===1?entries[0]:null;
   if(current?.id!==id)throw Error('The existing registration could not be verified');
-  const inspected=await inspectReviewedNativeRegistration(current,origin);
+  const inspected=await inspectReviewedNativeRegistration(current,origin,exactHttpsPort);
   await verifyReviewedNativeWorld(api,id);
   return inspected;
 }
 
-export async function inspectReviewedNativeRegistration(current,origin) {
+export async function inspectReviewedNativeRegistration(current,origin,exactHttpsPort=false) {
   const sources=current?.js;
   if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(current?.id)||
      !Array.isArray(sources)||sources.length<1||sources.length>5||
      sources.some(source=>typeof source?.code!=='string'||source.code.length>MAX_NATIVE_SCRIPT_BYTES||source.file!==undefined))
     throw Error('The existing registration could not be verified');
-  const old=await reviewNativeScript(new TextEncoder().encode(sources.at(-1).code).buffer,origin);
+  const old=await reviewNativeScript(new TextEncoder().encode(sources.at(-1).code).buffer,origin,exactHttpsPort);
   if(!sameScope(current,old.registration)||current.worldId!==current.id||
      sources.length!==old.registration.js.length||
      sources.some((source,index)=>source.code!==old.registration.js[index].code))
@@ -101,11 +102,11 @@ export async function inspectReviewedNativeRegistration(current,origin) {
   return old;
 }
 
-export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes,beforeUpdate}) {
+export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes,beforeUpdate,exactHttpsPort=false}) {
   if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id)) throw Error('A reviewed script ID is required');
-  const next=await reviewNativeScript(bytes,origin);
+  const next=await reviewNativeScript(bytes,origin,exactHttpsPort);
   if(next.digest!==expectedDigest) throw Error('The reviewed script bytes changed');
-  const current=await readSlot(api,id,origin);
+  const current=await readSlot(api,id,origin,exactHttpsPort);
   if(current.digest!==expectedCurrentDigest) throw Error('The registered version changed before this review');
   if(!sameScope(current.registration,next.registration)||current.grants.join(',')!==next.grants.join(','))
     throw Error('This update changes the approved scope, startup timing or script APIs');
@@ -116,7 +117,7 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   beforeUpdate?.({currentDigest:current.digest,nextDigest:next.digest,code:current.registration.js.at(-1).code});
   // Normal updates are atomic. After an uncertain result, keep only a
   // browser-confirmed copy of the previously approved bytes or disable the slot.
-  const read=async()=>{try {return await readSlot(api,id,origin);}catch {return null;}};
+  const read=async()=>{try {return await readSlot(api,id,origin,exactHttpsPort);}catch {return null;}};
   let submitted=false;
   try {await api.update([{id,js:next.registration.js}]);submitted=true;}catch {}
   const installed=await read();
@@ -145,7 +146,7 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
 // An approval is not evidence of a live registration after an extension
 // upgrade or a browser-level disable. This read operation never activates,
 // edits, or removes a registration, including when the browser API is absent.
-export async function reviewedNativeRegistrationState({api,permissions,receipt}) {
+export async function reviewedNativeRegistrationState({api,permissions,receipt,exactHttpsPort=false}) {
   if(receipt?.state==='draft' || receipt?.state==='revoked') return {state:receipt.state};
   if(receipt?.state==='needs-review') return {state:'needs-review'};
   if(receipt?.state!=='approved' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(receipt.id) ||
@@ -155,7 +156,7 @@ export async function reviewedNativeRegistrationState({api,permissions,receipt})
     if(!await permissions.contains({origins:[origin+'/*']})) return {state:'permission-required'};
     const entries=await api.getScripts({ids:[receipt.id]});
     if(Array.isArray(entries)&&entries.length===0) return {state:'not-registered'};
-    const installed=await readSlot({getScripts:async()=>entries,getWorldConfigurations:()=>api.getWorldConfigurations()},receipt.id,origin);
+    const installed=await readSlot({getScripts:async()=>entries,getWorldConfigurations:()=>api.getWorldConfigurations()},receipt.id,origin,exactHttpsPort);
     if(installed.digest!==receipt.digest) return {state:'needs-review'};
     return {state:'registered',digest:installed.digest};
   } catch {
@@ -165,10 +166,10 @@ export async function reviewedNativeRegistrationState({api,permissions,receipt})
 
 // Download only the exact version and site shown when the owner opens the list.
 // No call here can register, request permissions, or fetch a source.
-export async function readReviewedNativeOriginal({api,id,origin,expectedDigest}) {
+export async function readReviewedNativeOriginal({api,id,origin,expectedDigest,exactHttpsPort=false}) {
   if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id))throw Error('Unknown registered script');
   const site=scope(origin);
-  const current=await readSlot(api,id,site);
+  const current=await readSlot(api,id,site,exactHttpsPort);
   if(current.digest!==expectedDigest)throw Error('The registered version changed. Refresh its review before downloading.');
   return {digest:current.digest,bytes:new TextEncoder().encode(current.registration.js.at(-1).code)};
 }
@@ -194,15 +195,17 @@ export async function stopReviewedNativeScripts(api) {
 // access cannot make a missing registration look like successful revocation.
 export async function revokeReviewedSite({api,permissions,origin}) {
   const allowed=scope(origin)+'/';
+  const exact=executionOrigin(origin,true)+'/';
+  const onSite=match=>typeof match==='string'&&(match.startsWith(allowed)||match.startsWith(exact));
   const grant={origins:[allowed+'*']};
   async function idsForSite() {
     const entries=await api.getScripts();
     if(!Array.isArray(entries))throw Error('Browser registrations could not be verified');
     return entries.filter(entry=>typeof entry?.id==='string' && entry.id.startsWith(idPrefix) &&
-      Array.isArray(entry.matches) && entry.matches.some(match=>typeof match==='string'&&match.startsWith(allowed)))
+      Array.isArray(entry.matches) && entry.matches.some(onSite))
       .map(entry=>{
         if(!/^mfgx-reviewed-[0-9a-f]{64}$/u.test(entry.id) ||
-          !entry.matches.every(match=>typeof match==='string'&&match.startsWith(allowed))) {
+          !entry.matches.every(onSite)) {
           throw Error('A registration includes an unverified site scope');
         }
         return entry.id;

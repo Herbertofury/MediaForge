@@ -131,6 +131,16 @@ developer build targets Chromium 138+ with the browser's per-extension
 Allow User Scripts switch. Review a local file before you request the
 optional host grant. A grant alone does not register anything. Only
 the same-site declarations and explicit grants described above are accepted.
+Chromium's [host permission and match patterns](https://developer.chrome.com/docs/extensions/develop/concepts/match-patterns)
+are distinct here: permission covers the named host; each newly reviewed
+HTTPS registration additionally pins its allowed and excluded paths to
+port 443. Old registrations without that port do not qualify for reuse.
+If one is listed as unverified, remove it before loading the site and then
+review the original file again. No automatic restoration occurs.
+In a disposable Chromium profile with a test-only host grant, a local
+route fixture runs on the authorized HTTPS path at 443 and stays inactive
+at 8443 on the same host, on the excluded path, and on unmatched paths.
+The fixture intercepts every request to its test origin and never contacts it.
 The browser runs the approved script in its isolated userscripts world,
 without MediaForge messaging, remote dependencies, or fallback injection.
 
@@ -171,6 +181,11 @@ optional script permission. This build starts with neither that permission
 nor the chosen HTTPS site's permission. Review first, request both through
 Firefox deliberately, then explicitly register. A different site produces a
 different Firefox add-on identity. See [Mozilla's permission requirements](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/userScripts#permissions).
+Firefox does not accept a port in [match patterns](https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns#host). This build discloses
+that its named host and reviewed paths can match any HTTPS port. It does
+not emulate an exact port with inclusion globs, which Firefox treats as
+alternatives to the normal match patterns in its
+[userscript registration implementation](https://github.com/mozilla-firefox/firefox/blob/main/toolkit/components/extensions/ExtensionUserScripts.sys.mjs).
 
 On Windows Firefox 162.0, the temporary test XPI exposed the intended site,
 showed an inert review, and kept registration disabled when both scopes

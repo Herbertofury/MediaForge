@@ -67,6 +67,11 @@ export function scope(origin) {
   return parsed.origin;
 }
 
+export function executionOrigin(origin, exactHttpsPort=false) {
+  const accepted=scope(origin);
+  return exactHttpsPort && accepted.startsWith('https:') ? accepted+':443' : accepted;
+}
+
 function patterns(values, site) {
   if (values.length > 32) throw Error('Too many site patterns');
   const prefix = site + '/';
@@ -79,7 +84,7 @@ function patterns(values, site) {
   return [...new Set(values)];
 }
 
-export async function reviewNativeScript(buffer, site) {
+export async function reviewNativeScript(buffer, site, exactHttpsPort=false) {
   if (!(buffer instanceof ArrayBuffer) || !buffer.byteLength || buffer.byteLength > MAX_NATIVE_SCRIPT_BYTES) {
     throw Error('Choose a local script of up to 256 KiB');
   }
@@ -107,6 +112,8 @@ export async function reviewNativeScript(buffer, site) {
   const matches = patterns(rules.fields.match ?? [], origin);
   if (!matches.length) throw Error('Declare at least one exact-site @match');
   const excludeMatches = patterns(rules.fields['exclude-match'] ?? [], origin);
+  const execution=executionOrigin(origin,exactHttpsPort);
+  const browserMatches=rows=>execution===origin?rows:rows.map(path=>execution+path.slice(origin.length));
   const requested = rules.fields['run-at'] ?? [];
   const timing = requested[0] ?? 'document-idle';
   if (requested.length > 1 || !schedules.has(timing)) throw Error('Unsupported startup timing');
@@ -115,13 +122,16 @@ export async function reviewNativeScript(buffer, site) {
   const runAt = timing.replace('-', '_');
   const helpers=styles.map(grant=>({code:styleBridge[grant]}));
   if(grants.includes(logGrant))helpers.push({code:logBridge});
-  if(grants.some(grant=>infoGrants.has(grant)))helpers.push(metadataBridge({code,fields:rules.fields,grants,matches,excludeMatches,timing}));
+  const effectiveMatches=browserMatches(matches),effectiveExclusions=browserMatches(excludeMatches);
+  if(grants.some(grant=>infoGrants.has(grant)))helpers.push(metadataBridge({code,fields:rules.fields,grants,
+    matches:effectiveMatches,excludeMatches:effectiveExclusions,timing}));
   const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
     .map(n => n.toString(16).padStart(2,'0')).join('');
   return {
     name:rules.fields.name[0], origin, digest, grants,
     registration:{
-      id:idPrefix + digest, world:'USER_SCRIPT', worldId:idPrefix + digest, allFrames:false, matches, excludeMatches, runAt,
+      id:idPrefix + digest, world:'USER_SCRIPT', worldId:idPrefix + digest, allFrames:false,
+      matches:effectiveMatches, excludeMatches:effectiveExclusions, runAt,
       js:[...helpers,{code}],
     }
   };

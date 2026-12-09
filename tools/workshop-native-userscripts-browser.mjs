@@ -18,7 +18,7 @@ await fs.mkdir(extension);
 await fs.writeFile(path.join(extension,'companion-site.mjs'),"export const site='http://127.0.0.1'; export const target='chromium';\n");
 await fs.writeFile(path.join(extension,'manifest.json'),JSON.stringify({
   name:'MediaForge native userscripts test fixture',version:'1.0',manifest_version:3,
-  permissions:['userScripts'],host_permissions:['http://127.0.0.1/*'],
+  permissions:['userScripts'],host_permissions:['http://127.0.0.1/*','https://docs.example.com/*'],
   background:{service_worker:'fixture.js'}
 }));
 await fs.writeFile(path.join(extension,'fixture.js'),"chrome.runtime.onInstalled.addListener(()=>{});\n");
@@ -130,6 +130,36 @@ async function toggleConsent(page,toggle){
  await toggleConsent(details,toggle);
  await control.reload();
  assert.equal(await capability(),true);
+ const httpsOrigin='https://docs.example.com';
+ const httpsCode=['// ==UserScript==','// @name HTTPS port fixture','// @match '+httpsOrigin+'/allowed/*',
+   '// @exclude-match '+httpsOrigin+'/allowed/private','// @grant GM_info','// @run-at document-end','// ==/UserScript==',
+   "if(GM_info.script.matches[0]==='https://docs.example.com:443/allowed/*' && GM_info.script.excludeMatches[0]==='https://docs.example.com:443/allowed/private') document.documentElement.dataset.nativeFixture='https-only';"].join('\n');
+ const requests=[];
+ await context.route(url=>url.protocol==='https:'&&url.hostname==='docs.example.com',route=>{
+   requests.push(route.request().url());
+   return route.fulfill({contentType:'text/html',body:'<!doctype html><title>HTTPS fixture without external network</title>'});
+ });
+ const httpsId=await control.evaluate(async ({code,origin})=>{
+   const {reviewNativeScript,activateReviewedNativeScript}=await import('/runner.mjs');
+   const bytes=new TextEncoder().encode(code).buffer;
+   const {digest}=await reviewNativeScript(bytes,origin,true);
+   const id=await activateReviewedNativeScript({api:chrome.userScripts,permissions:chrome.permissions,bytes,origin,
+     expectedDigest:digest,exactHttpsPort:true});
+   const [entry]=await chrome.userScripts.getScripts({ids:[id]});
+   if(entry.matches[0]!==origin+':443/allowed/*'||entry.excludeMatches[0]!==origin+':443/allowed/private')throw new Error('HTTPS scope changed');
+   return id;
+ },{code:httpsCode,origin:httpsOrigin});
+ await inert.goto(httpsOrigin+'/allowed/page');
+ await inert.locator('html[data-native-fixture=https-only]').waitFor({state:'attached',timeout:3500});
+ await negative(httpsOrigin+':8443/allowed/page');
+ await negative(httpsOrigin+'/allowed/private');
+ await negative(httpsOrigin+'/other/page');
+ await control.evaluate(async id=>{
+   const {deactivateReviewedNativeScript}=await import('/runner.mjs');
+   await deactivateReviewedNativeScript(chrome.userScripts,id);
+ },httpsId);
+ assert.deepEqual(requests,[httpsOrigin+'/allowed/page',httpsOrigin+':8443/allowed/page',httpsOrigin+'/allowed/private',httpsOrigin+'/other/page']);
+ console.log('Native companion HTTPS port scope: real registration ran at 443, never on the same host at 8443 or out-of-scope paths.');
  const reviewedWorld='mfgx-reviewed-'+expectedDigest;
  await control.evaluate(async worldId=>{
    // A more restrictive test override is still not the reviewed default.
