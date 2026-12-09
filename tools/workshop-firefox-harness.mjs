@@ -86,6 +86,7 @@ async function verify() {
   if(originals.length!==1 || originals[0].id!==id ||
     new TextDecoder().decode(restored)!==body || frame.contentWindow.workshopBackupExecuted ||
     JSON.parse(await library.exportInactiveBackup()).files[0]?.base64!==base64) throw Error('Inactive originals changed');
+  await acceptText('Backup download requested.',()=>doc.getElementById('backup-download').click());
   return {verified:true,settings:true,catalog:7,presetRows:3,inactiveBackup:phase==='update'?'retained':'restored'};
 }
 const report=await verify().catch(error=>({verified:false,reason:String(error).slice(0,200)}));
