@@ -1636,16 +1636,83 @@
     globalThis.__MFGX_FRAME_SNAPSHOT__ = frameSnapshot;
   }
 
+// First-party article extraction, invoked only by the Workshop user action.
+  // It never fetches a URL, interprets site rules, clones HTML or reads editors.
+  function reviewedReadableArticle() {
+    const excluded='script,style,template,noscript,nav,aside,footer,form,input,textarea,select,button,[contenteditable],[role="textbox"],[hidden],[inert],[aria-hidden="true"]';
+    const skipped=el=>{
+      if(el.matches(excluded))return true;
+      const css=getComputedStyle(el);
+      return css.display==='none' || css.visibility==='hidden' || css.visibility==='collapse' || css.contentVisibility==='hidden' || css.opacity==='0';
+    };
+    let examined=0;
+    const candidates=document.body && document.createTreeWalker(document.body,NodeFilter.SHOW_ELEMENT,{
+      acceptNode:el=>++examined<=4000 && el.matches(excluded) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    const articles=[];
+    for(let el=candidates?.nextNode();el;el=candidates.nextNode()){
+      if(examined>4000)return {ok:false,reason:'complex'};
+      if(el.localName!=='article' || el.parentElement?.closest('article') || !el.getClientRects().length)continue;
+      let blocked=false;
+      for(let parent=el;parent&&parent!==document.documentElement;parent=parent.parentElement){
+        if(skipped(parent)){blocked=true;break;}
+      }
+      if(blocked)continue;
+      articles.push(el);
+      if(articles.length>1)return {ok:false,reason:'ambiguous'};
+    }
+    if(!articles.length)return {ok:false,reason:'no-article'};
+    const article=articles[0];
+    const selector='h1,h2,h3,h4,h5,h6,p,blockquote,pre,li,dt,dd,figcaption';
+    let visited=0,tooMany=false,used=0,block=null,pending='';
+    const paragraphs=[];
+    function flush() {
+      const raw=pending.replace(/\r\n?/g,'\n');
+      const clean=(block?.localName==='pre'?raw:raw.replace(/[^\S\n]+/gu,' ').replace(/ *\n */gu,'\n')).trim();
+      if(clean)paragraphs.push(clean);
+      pending='';
+    }
+    const walker=document.createTreeWalker(article,NodeFilter.SHOW_ELEMENT|NodeFilter.SHOW_TEXT,{
+      acceptNode:node=>{
+        if(++visited>1600){tooMany=true;return NodeFilter.FILTER_ACCEPT;}
+        if(node.nodeType===Node.ELEMENT_NODE && skipped(node))return NodeFilter.FILTER_REJECT;
+        return NodeFilter.FILTER_ACCEPT;
+      },
+    });
+    for(let node=walker.nextNode();node;node=walker.nextNode()){
+      if(tooMany)return {ok:false,reason:'complex'};
+      const el=node.nodeType===Node.ELEMENT_NODE?node:node.parentElement;
+      const own=el?.closest(selector);
+      if(!own || !article.contains(own))continue;
+      if(own!==block){flush();block=own;}
+      if(node.nodeType!==Node.TEXT_NODE && el.localName!=='br')continue;
+      const chunk=node.nodeType===Node.TEXT_NODE?node.nodeValue:'\n';
+      used+=chunk.length;
+      if(used>32768)return {ok:false,reason:'too-long'};
+      pending+=node.nodeType===Node.TEXT_NODE && block.localName!=='pre'?chunk.replace(/\s+/gu,' '):chunk;
+    }
+    flush();
+    const text=paragraphs.join('\n\n');
+    if(!text)return {ok:false,reason:'no-article'};
+    if(text.length>32768)return {ok:false,reason:'too-long'};
+    return {ok:true,text,hostname:location.hostname,title:document.title.slice(0,160)};
+  }
+
   // ---- side panel bridge -------------------------------------------------
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
-    if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection') {
+    if (message.type==='mfgx:reviewedSearchSelection' || message.type==='mfgx:reviewedChapterSelection' || message.type==='mfgx:reviewedReadableArticle') {
       const chapter=message.type==='mfgx:reviewedChapterSelection';
       const limit=chapter ? 32768 : 240;
       const nodes=chapter ? 1024 : 192;
       if (_sender.id !== chrome.runtime.id || typeof _sender.url!=='string' ||
           _sender.url.split(/[?#]/u,1)[0]!==chrome.runtime.getURL('workshop.html') || window !== window.top || !/^https?:$/.test(location.protocol)) {
         sendResponse({ok:false,reason:'unavailable'});
+        return false;
+      }
+if(message.type==='mfgx:reviewedReadableArticle') {
+        try {sendResponse(reviewedReadableArticle());}
+        catch {sendResponse({ok:false,reason:'unavailable'});}
         return false;
       }
       const selection=window.getSelection();
