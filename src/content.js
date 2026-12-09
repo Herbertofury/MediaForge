@@ -1778,37 +1778,53 @@
   }
   function measurePageSample(token,sendResponse){
     if(activePageSample){sendResponse({ok:false,reason:'busy'});return false;}
-    if(!globalThis.PerformanceObserver?.supportedEntryTypes?.includes('longtask')){
-      sendResponse({ok:false,reason:'unsupported'});return false;
-    }
+    const supported=globalThis.PerformanceObserver?.supportedEntryTypes??[];
     const start=performance.now(),url=location.href;
-    let count=0,max=0,truncated=false,observer,timer;
-    function receive(entries){
+    let count=0,max=0,truncated=false,inputMax=0,taskObserver,inputObserver,timer;
+    const within=entry=>entry.startTime>=start&&entry.startTime<start+pageSampleMs&&Number.isFinite(entry.duration);
+    function receiveTasks(entries){
       for(const entry of entries){
         if(truncated)break;
-        if(entry.startTime<start||entry.startTime>=start+pageSampleMs||
-           !Number.isFinite(entry.duration)||entry.duration<50)continue;
+        if(!within(entry)||entry.duration<50)continue;
         if(count===pageTaskLimit){truncated=true;break;}
         count++;max=Math.max(max,entry.duration);
       }
+    }
+    function receiveInput(entries){
+      for(const entry of entries){
+        if(!within(entry)||entry.startTime+entry.duration>start+pageSampleMs||
+           !Number.isInteger(entry.interactionId)||entry.interactionId<=0||entry.duration<16)continue;
+        inputMax=Math.max(inputMax,entry.duration);
+      }
+    }
+    function observe(type,receive,options={}){
+      if(!supported.includes(type))return null;
+      let observer;
+      try {
+        observer=new PerformanceObserver(list=>receive(list.getEntries()));
+        observer.observe({type,...options});
+        return observer;
+      }catch {observer?.disconnect();return null;}
     }
     const finish=reason=>{
       if(activePageSample?.token!==token)return;
       activePageSample=null;clearTimeout(timer);
       window.removeEventListener('pagehide',leave);
       if(!reason&&url!==location.href)reason='changed';
-      if(!reason)receive(observer.takeRecords());
-      observer.disconnect();
-      sendResponse(reason?{ok:false,reason}:{ok:true,count,truncated,maxMs:Math.round(max)});
+      if(!reason){
+        if(taskObserver)receiveTasks(taskObserver.takeRecords());
+        if(inputObserver)receiveInput(inputObserver.takeRecords());
+      }
+      taskObserver?.disconnect();inputObserver?.disconnect();
+      sendResponse(reason?{ok:false,reason}:{ok:true,
+        tasks:taskObserver?{count,truncated,maxMs:Math.round(max)}:null,
+        inputMs:inputObserver?Math.round(inputMax):null});
     };
     const leave=()=>finish('changed');
-    try {
-      observer=new PerformanceObserver(list=>receive(list.getEntries()));
-      observer.observe({type:'longtask'});
-    } catch {
-      observer?.disconnect();
-      sendResponse({ok:false,reason:'unsupported'});
-      return false;
+    taskObserver=observe('longtask',receiveTasks);
+    inputObserver=observe('event',receiveInput,{durationThreshold:16});
+    if(!taskObserver&&!inputObserver){
+      sendResponse({ok:false,reason:'unsupported'});return false;
     }
     activePageSample={token,finish};
     window.addEventListener('pagehide',leave,{once:true});

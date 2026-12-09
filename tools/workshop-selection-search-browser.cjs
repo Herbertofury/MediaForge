@@ -89,15 +89,34 @@ async function main() {
         resolve();
       },220));
     });
-    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*Page-level only/).waitFor({timeout:6500})]);
+    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*No input event of 16 ms or longer was reported.*Page-level only/).waitFor({timeout:6500})]);
     await sample.click();
     await cancelSample.focus();
     await workshop.keyboard.press('Enter');
     await sampleState.getByText('Page sample canceled. Nothing was recorded.',{exact:true}).waitFor();
     assert.equal(await sample.evaluate(node=>node===document.activeElement),true);
+    await source.evaluate(()=>{
+      const button=document.createElement('button');
+      button.textContent='Slow fixture interaction';
+      button.addEventListener('click',event=>{
+        if(!event.isTrusted)return;
+        const end=performance.now()+130;
+        while(performance.now()<end){}
+        button.textContent='Interaction finished';
+      },{once:true});
+      document.body.prepend(button);
+    });
     await sample.click();
-    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed/).waitFor({timeout:6500})]);
+    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await source.bringToFront();
+    await source.getByRole('button',{name:'Slow fixture interaction',exact:true}).click();
+    await source.getByRole('button',{name:'Interaction finished',exact:true}).waitFor();
+    await sampleState.getByText(/Slowest observed input event: [1-9]\d{2,} ms/).waitFor({timeout:6500});
+    const sampleResult=await sampleState.textContent();
+    assert.equal(sampleResult.includes('Slow fixture interaction'),false);
+    await workshop.bringToFront();
     await workshop.getByText('Workshop performance',{exact:true}).click();
+    console.log('Workshop input timing: measured a trusted slow input but no input for a standalone task; stored no event details.');
     console.log('Workshop page sample: detected a real page-level long task, refused other extension pages, canceled and retried without script attribution.');
 
     await workshop.locator('#searchjumper-card').getByRole('link',{name:'Search selected text'}).click();
