@@ -37,6 +37,10 @@ const server=http.createServer((req,res)=>{
 });
 await new Promise((resolve,reject)=>server.once('error',reject).listen(0,'127.0.0.1',resolve));
 let context;
+// Opera GX exposes its real browser consent control as a switch; Chromium
+// exposes the same explicit action as a button.
+const scriptToggle=page=>page.getByRole('button',{name:/^Allow User Scripts/})
+  .or(page.getByRole('switch',{name:/^Allow User Scripts/}));
 try{
  context=await chromium.launchPersistentContext(path.join(fixture,'profile'),{
    headless:true,...(process.env.CHROMIUM?{executablePath:process.env.CHROMIUM}:{channel:'chromium'}),
@@ -51,7 +55,7 @@ try{
  assert.equal(await capability(),false,'Fresh browser profile must not enable userscripts by default');
  const details=await context.newPage();
  await details.goto('chrome://extensions/?id='+id);
- const toggle=details.getByRole('button',{name:/^Allow User Scripts/});
+ const toggle=scriptToggle(details);
  const inert=await context.newPage();
  const port=server.address().port;
  const target='http://127.0.0.1:'+port+'/allowed/page';
@@ -352,7 +356,7 @@ const packer=fileURLToPath(new URL('./package_workshop_companion.py',import.meta
  const optionId=new URL(optWorker.url()).host;
  const optionDetails=await context.newPage();
  await optionDetails.goto('chrome://extensions/?id='+optionId);
- await optionDetails.getByRole('button',{name:/^Allow User Scripts/}).click();
+ await scriptToggle(optionDetails).click();
  const optionPreview=await context.newPage();
  await optionPreview.goto('chrome-extension://'+optionId+'/preview.html');
  assert.equal(await optionPreview.locator('#scope-site').textContent(),'http://127.0.0.1');

@@ -92,10 +92,11 @@ browser's userscript API is off. Revoking the site removes registrations,
 verifies that site access is gone, and discards the saved copy. If you cannot
 verify revocation, remove the companion in the browser.
 
-The Windows Chromium loopback fixture exercises real native pause and resume,
-retains the original UTF-8 and line endings, rejects a changed copy, and
-keeps the existing excluded path inactive. This is not Firefox or live HTTPS
-acceptance of the pause flow.
+The Windows loopback fixture in Chromium and Opera GX 140.0.6074.73 exercises
+real native pause and resume, retains the original UTF-8 and line endings,
+rejects a changed copy, and keeps the existing excluded path inactive.
+Both runs used the browser's visible Allow User Scripts control in disposable
+profiles. This is not Firefox or live HTTPS acceptance of the pause flow.
 
 Windows Chromium verified the companion package had no required host
 grant and started a real optional request without enabling registration.
