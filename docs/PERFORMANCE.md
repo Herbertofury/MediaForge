@@ -18,6 +18,21 @@ Latency figures are diagnostic, not hard CI budgets: this deliberately
 bounded baseline is not field INP, an equivalent upstream userscript
 comparison, or proof of site/browser-wide responsiveness.
 
+### On-demand source-tab sample
+
+With Workshop opened from a web page, its performance panel can ask the
+browser for a single three-second sample of long tasks. It shows the number
+observed and the longest duration, or clearly reports unavailable browsers,
+cancellation and navigation. At 128 recorded tasks it reports a lower bound.
+There is no observer until you choose to measure; it disconnects when the
+sample finishes or is canceled, and no results, URLs, or task attribution
+are persisted or transmitted to a website.
+
+This is page-level activity, not per-script attribution, CPU use, an INP
+measurement, or a universal performance score. A zero result means no long
+task was observed during the sample, not that the page or a script is fast.
+A hidden or busy page may time out; Workshop does not silently retry.
+
 ## Zero idle tax on generic pages
 
 Generic pages do not run an eager deep scan and do not keep a full-document mutation observer alive. The live DOM is scanned cooperatively when the panel requests media. X/Twitter keeps only a targeted dirty-article observer because inline download buttons must follow its recycled post DOM.
