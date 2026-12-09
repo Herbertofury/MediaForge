@@ -12,6 +12,15 @@ function member(node,property){
     (node.computed ? node.property.type==='Literal'&&node.property.value===property : ident(node.property,property));
 }
 const layoutProperties = new Set(['offsetWidth','offsetHeight','clientWidth','clientHeight','scrollWidth','scrollHeight']);
+const layoutStyleProperties=new Set([
+  'width','height','minWidth','maxWidth','minHeight','maxHeight',
+  'padding','paddingTop','paddingRight','paddingBottom','paddingLeft',
+  'margin','marginTop','marginRight','marginBottom','marginLeft',
+  'borderWidth','fontSize','lineHeight','display','position','boxSizing',
+]);
+const propertyName=node=>node?.computed
+  ? node.property.type==='Literal'?node.property.value:null
+  : node?.property?.name;
 function documentElementRoot(node){
   return (member(node,'documentElement')||member(node,'body'))&&ident(node.object,'document');
 }
@@ -89,10 +98,39 @@ function markDirectSelfTimers(node,marked) {
   return marked;
 }
 
+function layoutReadRoot(node){
+  if(node?.type==='MemberExpression'&&layoutProperties.has(propertyName(node))&&documentElementRoot(node.object))
+    return node.object;
+  if(node?.type==='CallExpression'){
+    const {callee,arguments:args}=node;
+    if(member(callee,'getBoundingClientRect')&&documentElementRoot(callee.object))return callee.object;
+    if(globalCall(callee,'getComputedStyle')&&documentElementRoot(args[0]))return args[0];
+  }
+  return null;
+}
+
+function markAdjacentStyleReads(statements,marked){
+  // Only adjacent direct statements in a bounded repeat block. No scope,
+  // cascade, alias, function-call, or measured browser-layout inference.
+  if(statements.length>128)return marked;
+  for(let i=1;i<statements.length;i++){
+    const a=statements[i-1],b=statements[i];
+    const write=a.type==='ExpressionStatement'?a.expression:null;
+    if(write?.type!=='AssignmentExpression'||write.operator!=='='||
+       write.left.type!=='MemberExpression'||!layoutStyleProperties.has(propertyName(write.left))||
+       !member(write.left.object,'style')||!documentElementRoot(write.left.object.object))continue;
+    const read=b.type==='ExpressionStatement'?b.expression:
+      b.type==='VariableDeclaration'&&b.declarations.length===1?b.declarations[0].init:null;
+    const root=layoutReadRoot(read);
+    if(!root||propertyName(root)!==propertyName(write.left.object.object))continue;
+    marked??=new WeakSet();
+    marked.add(read);
+  }
+  return marked;
+}
+
 function shape(node,repeated,memberRead){
-  if(repeated && memberRead && node.type==='MemberExpression' && documentElementRoot(node.object) &&
-      layoutProperties.has(node.computed ? node.property.value : node.property.name))
-    return 'repeated-layout-read';
+  if(repeated&&memberRead&&layoutReadRoot(node))return 'repeated-layout-read';
   if((node.type==='WhileStatement'||node.type==='DoWhileStatement') &&
       node.test.type==='Literal'&&node.test.value===true ||
       node.type==='ForStatement'&&node.test===null) return 'open-loop';
@@ -100,9 +138,6 @@ function shape(node,repeated,memberRead){
   const {callee,arguments:args}=node;
   if(repeated&&eventTarget(callee)&&literalEvent(args[0])&&callback(args[1]))
     return 'repeated-inline-listener';
-  if(repeated&&((member(callee,'getBoundingClientRect')&&documentElementRoot(callee.object))||
-      (globalCall(callee,'getComputedStyle')&&documentElementRoot(args[0]))))
-    return 'repeated-layout-read';
   if(repeated&&globalCall(callee,'fetch')&&args.length===1&&args[0].type==='Literal'&&
       typeof args[0].value==='string'&&/^(?:https:\/\/|\/(?!\/)|\.{1,2}\/)/.test(args[0].value))
     return 'repeated-fetch';
@@ -120,13 +155,15 @@ function shape(node,repeated,memberRead){
 }
 export function inspectPerformanceShapes(tree) {
   const stack=[tree], findings=[];
-  let visited=0, count=0,selfTimers=null;
+  let visited=0,count=0,selfTimers=null,styleReads=null;
   while(stack.length && visited<visitLimit){
     const entry=stack.pop(), repeated=Array.isArray(entry), node=repeated?entry[0]:entry;
     const trigger=repeated?entry[2]:null;
     visited++;
     if(node.type==='FunctionDeclaration'||node.type==='FunctionExpression')selfTimers=markDirectSelfTimers(node,selfTimers);
-    const code=selfTimers?.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
+    if(repeated&&node.type==='BlockStatement')styleReads=markAdjacentStyleReads(node.body,styleReads);
+    const code=styleReads?.has(node)?'repeated-layout-write-read':
+      selfTimers?.has(node)?'self-scheduled-timeout':shape(node,repeated,!repeated||entry[1]);
     if(code){
       count++;
       if(findings.length<cap)findings.push({code,line:node.loc.start.line,column:node.loc.start.column+1,
