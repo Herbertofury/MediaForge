@@ -35,4 +35,19 @@ than collapsing them into one row. Packaged Chromium verified both directly
 against the live API; Opera GX verified the recorded response shape. The
 routine fixture never uses the external API. A revision ID is evidence that
 the provider published a separate revision, not that the source bytes differ.
-Nothing is followed, downloaded, activated, or checked in the background.
+Nothing is downloaded, activated, or checked in the background.
+
+## Follow a listing locally
+
+After checking a listing, select **Follow from revision …** to remember its
+latest listed revision. Find it under **Followed Greasy Fork scripts**. The
+record lives only in the current browser, separate from the inactive scripts
+library. Searching, opening the list, and remembering a revision do not
+contact Greasy Fork.
+
+**Check … for updates** requests the listing's history once. A new revision
+with the same version label is displayed as such, and the remembered
+revision does not change until you choose **Remember newer revision**. An
+older latest listing never silently rolls the baseline back. **Unfollow**
+removes the local baseline; it does not touch scripts, downloads or site
+permissions. Follows are limited to 48 and are not in userscript backups.
