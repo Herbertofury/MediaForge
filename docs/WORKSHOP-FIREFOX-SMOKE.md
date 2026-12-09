@@ -67,6 +67,16 @@ same-ID temporary update, then removes it using the actual shelf control.
 This verifies local shelf persistence and removal, not Firefox store
 distribution, network catalog search, or native script execution.
 
+On Firefox 162.0 the temporary install and its same-ID update also kept the
+exact saved link when filtering hid and showed it. Previewing a portable
+saved-listings file produced text, not a live link; discarding the preview
+left storage unchanged. This does not verify Firefox's final save or merge
+buttons for this format.
+
+On that same install and update, a repeated chapter read retained the edited
+title and exact pending text. Discarding the preview added no chapter; an
+explicit re-read then used the normal chapter export path.
+
 The smoke candidate must also reflow at 200% enlarged text at 320 and 1120
 CSS pixels with the catalog view profile, library, Studio and performance
 panes open. This reads the computed search text size and verifies that the
