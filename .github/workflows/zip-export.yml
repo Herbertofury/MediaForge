@@ -95,7 +95,20 @@ jobs:
           MFGX_EXTENSION_DIR="$runtime" node tools/media-response-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/zip-selection-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/settings-browser.cjs
-          MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
+          vm_fixture=$(mktemp -d)
+          python3 -B - "$vm_fixture/manager.zip" <<'PY'
+          import json, sys, zipfile
+          scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
+          manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
+          with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
+              for index, (name, namespace) in enumerate(scripts.items()):
+                  manifest["scripts"][name] = {"position": index, "config": {"enabled": index}}
+                  archive.writestr(name + ".user.js",
+                                   f"// ==UserScript==\n// @name {name}\n// @namespace {namespace}\n// ==/UserScript==\n")
+              archive.writestr("violentmonkey", json.dumps(manifest))
+          PY
+          python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
+          MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
           MFGX_EXTENSION_DIR="$runtime" node tools/viewer-instant-browser.cjs

@@ -202,7 +202,7 @@ async function main() {
       }
       assert.equal(await libraryRows.count(),1);
       assert.equal(attempts.length,networkBeforeBackup);
-      console.log('Workshop imported an actual Violentmonkey export as inactive bytes.');
+      console.log('Workshop restored converted Violentmonkey originals as exact inactive bytes.');
     }
     const otherTab = await context.newPage();
     await otherTab.goto(prefix+'/workshop.html');
