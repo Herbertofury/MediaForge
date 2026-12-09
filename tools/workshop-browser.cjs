@@ -282,17 +282,21 @@ async function main() {
     await directRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
-    if(process.env.MFGX_SC_DIRECT_BACKUP){
-      const source=await fs.readFile(process.env.MFGX_SC_DIRECT_BACKUP);
-      const expected=JSON.parse(await fs.readFile(process.env.MFGX_SC_CONVERTED_BACKUP,'utf8')).files;
-      const selectZip=buffer=>backupFile.setInputFiles({name:'scriptcat-backup.zip',mimeType:'application/zip',buffer});
+    for(const [manager,archive,converted] of [
+      ['ScriptCat',process.env.MFGX_SC_DIRECT_BACKUP,process.env.MFGX_SC_CONVERTED_BACKUP],
+      ['Violentmonkey',process.env.MFGX_VM_DIRECT_BACKUP,process.env.MFGX_VM_CONVERTED_BACKUP]
+    ]){
+      if(!archive)continue;
+      const source=await fs.readFile(archive);
+      const expected=JSON.parse(await fs.readFile(converted,'utf8')).files;
+      const selectZip=buffer=>backupFile.setInputFiles({name:'manager-backup.zip',mimeType:'application/zip',buffer});
       const damaged=Buffer.from(source);damaged[4]=0xff;damaged[6]=0x01;
       await selectZip(damaged);
       await page.getByText(/^Unsupported ZIP layout/).waitFor({timeout:3500}).catch(async e=>{console.error(await page.locator('#backup-status').textContent());throw e;});
       assert.equal(await backupRestore.isEnabled(),false);
       await expectedCount.fill(String(expected.length+1));
       await selectZip(source);
-      await page.getByText('ScriptCat local backup. Settings, values and permissions will not be restored.',{exact:true}).waitFor();
+      await page.getByText(manager+' local backup. Settings, values and permissions will not be restored.',{exact:true}).waitFor();
       assert.equal(await backupRestore.isEnabled(),false);
       await expectedCount.fill(String(expected.length));
       assert.equal(await backupRestore.isEnabled(),true);
@@ -307,7 +311,7 @@ async function main() {
       }
       assert.equal(await libraryRows.count(),1);
       assert.equal(attempts.length,networkBeforeBackup);
-      console.log('Workshop direct ScriptCat ZIP: damaged layout and wrong count refused; both original byte streams restored inactive.');
+      console.log('Workshop direct '+manager+' ZIP: damaged layout and wrong count refused; both original byte streams restored inactive.');
     }
     for(const [manager,backupPath] of [['Violentmonkey',process.env.MFGX_VM_CONVERTED_BACKUP],
       ['ScriptCat',process.env.MFGX_SC_CONVERTED_BACKUP],['Greasemonkey',process.env.MFGX_GM_CONVERTED_BACKUP],

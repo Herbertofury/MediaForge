@@ -89,18 +89,35 @@ async function readOriginal(bytes,{start,stop,plain,checksum,method}){
   return accepted.buffer;
 }
 
-export async function scriptCatZipOriginals(buffer,maxCopies){
+export async function managerZipOriginals(buffer,maxCopies,parseManifest){
   const {entries,bytes}=parseRootEntries(buffer);
-  if(!entries.has('scriptcat-config.json')||entries.has('violentmonkey'))
-    throw Error('Choose a ScriptCat local backup ZIP, or use the local converter for other ZIP formats.');
+  const sc=entries.has('scriptcat-config.json'),vm=entries.has('violentmonkey');
+  if(sc===vm)throw Error('Choose a ScriptCat or Violentmonkey local backup ZIP. Other ZIPs need conversion.');
   const names=[...entries.keys()].filter(name=>name.endsWith('.user.js')).sort();
-  if(!names.length||names.length>maxCopies)throw Error('Choose a ScriptCat backup with 1 to '+maxCopies+' originals.');
-  for(const name of names){
-    const prefix=name.slice(0,-8);
-    if(!prefix||!entries.has(prefix+'.options.json')||!entries.has(prefix+'.storage.json'))
-      throw Error('A ScriptCat script is missing its companion entries.');
+  if(!names.length||names.length>maxCopies)throw Error('Choose a manager backup with 1 to '+maxCopies+' originals.');
+  if(sc){
+    for(const name of names){
+      const prefix=name.slice(0,-8);
+      if(!prefix||!entries.has(prefix+'.options.json')||!entries.has(prefix+'.storage.json'))
+        throw Error('A ScriptCat script is missing its companion entries.');
+    }
+  }else{
+    const content=await readOriginal(bytes,entries.get('violentmonkey'));
+    const manifest=parseManifest(content),scripts=manifest?.scripts;
+    if(!scripts||typeof scripts!=='object'||Array.isArray(scripts)||
+       Object.keys(scripts).length!==names.length||
+       names.some(name=>name.length===8||!Object.hasOwn(scripts,name.slice(0,-8))))
+      throw Error('Violentmonkey script files do not match the manifest.');
+    for(const name of names){
+      const row=scripts[name.slice(0,-8)];
+      if(!Number.isSafeInteger(row?.position)||row.position<0||
+         (row.config?.enabled!==0&&row.config?.enabled!==1))
+        throw Error('A Violentmonkey manifest record is invalid.');
+    }
+    // The initial lexical sort is the stable tie order.
+    names.sort((a,b)=>scripts[a.slice(0,-8)].position-scripts[b.slice(0,-8)].position);
   }
   const originals=[];
   for(const name of names)originals.push(await readOriginal(bytes,entries.get(name)));
-  return originals;
+  return {originals,source:sc?'scriptcat':'violentmonkey'};
 }

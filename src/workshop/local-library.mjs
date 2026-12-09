@@ -163,6 +163,13 @@ function verifyBackupKeys(text){
     }
   }
 }
+function parseBackupJSON(bytes){
+  let data,text;
+  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
+  catch {throw Error('This is not a valid backup JSON document.');}
+  verifyBackupKeys(text);
+  return data;
+}
 function decodeOriginal(encoded){
   if(typeof encoded!=='string'||!encoded.length||encoded.length>4*Math.ceil(MAX_LIBRARY_BYTES/3))
     throw Error('Backup contains missing or oversized file data.');
@@ -193,13 +200,11 @@ export async function previewInactiveBackup(file) {
   const bytes=await file.arrayBuffer();
   if(bytes.byteLength!==file.size)throw Error('Could not read the complete backup.');
   if(bytes.byteLength>=4&&new DataView(bytes).getUint32(0,true)===0x04034b50){
-    const {scriptCatZipOriginals}=await import('./scriptcat-zip.mjs');
-    return reviewManagerOriginals(await scriptCatZipOriginals(bytes,MAX_COPIES),'scriptcat');
+    const {managerZipOriginals}=await import('./manager-backup-zip.mjs');
+    const {originals,source}=await managerZipOriginals(bytes,MAX_COPIES,parseBackupJSON);
+    return reviewManagerOriginals(originals,source);
   }
-  let data,text;
-  try {text=new TextDecoder('utf-8',{fatal:true}).decode(bytes);data=JSON.parse(text);}
-  catch {throw Error('This is not a valid Workshop backup.');}
-  verifyBackupKeys(text);
+  const data=parseBackupJSON(bytes);
   if(data&&Object.hasOwn(data,'scripts')&&!Object.hasOwn(data,'format')&&!Object.hasOwn(data,'files')){
     if(bytes.byteLength>4*1024*1024)throw Error('Choose a Tampermonkey JSON backup of at most 4 MiB.');
     return reviewTampermonkey(data);
