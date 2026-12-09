@@ -14,7 +14,13 @@
       "key": "parity",
       "acceptance": "Verify relevant Hoothin capabilities, rule sets and supported sites; record exclusions.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "538b49dc865a9c943d08728aeb8a0221594ce7a6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48227150278",
+          "scope": "Chromium fixture read a sole semantic main region, excluded hidden/editor/navigation text, and declined ambiguity. Independently tested the live Python 3.14 tutorial and one approved next link; no broad Pagetual/DownloadAllContent parity."
+        }
+      ]
     },
     {
       "key": "modes",
@@ -26,7 +32,13 @@
       "key": "marketplace",
       "acceptance": "Ship accessible, responsive discovery with real catalog providers, views, provenance and deduplication.",
       "status": "candidate",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "e248cdd56622bfdcf74674b1b746047e828edc22",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48228058387",
+          "scope": "Packaged Chromium verified one explicit GitHub repository request and canonical listed links without fetching script code. Live anonymous GitHub search also passed separately. Not gist search, installation or cross-provider script deduplication."
+        }
+      ]
     },
     {
       "key": "health",
@@ -49,6 +61,11 @@
           "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
           "scope": "Packaged Chromium gallery fixture bounded initial requests to six, left retired thumbnails idle, and loaded all 24 previews after completion. No arbitrary script scheduling or isolation verdict."
+        },
+        {
+          "commit": "e6cb496644ad6eda6903bc12c32490f56893a974",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48224060746",
+          "scope": "Packaged Chromium verified a stalled first-party backup worker terminates once, restores focus, leaves no partial import, and allows the same file to be retried. Not arbitrary userscript preemption."
         }
       ]
     },
@@ -79,6 +96,26 @@
           "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
           "scope": "Packaged Chromium gallery refresh kept the action, focus and updated metadata; the selected original remained byte-exact. Settings changes did not force discovery. Does not establish all media features or live site coverage."
+        },
+        {
+          "commit": "8f488f223e9256cf7d721cae0e80ca9603144927",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48222774274",
+          "scope": "Packaged Chromium ZIP completed with animation frames disabled and both test originals remained byte-exact. A denied media-manifest save reported failure; one retry verified the exact JSON. Broader media/site coverage remains open."
+        },
+        {
+          "commit": "5b666da4a1a1b506dc1268e2ec100e039efdc9d6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48223038142",
+          "scope": "Packaged Chromium verified a user-triggered bounded memory retry after browser storage refused, retaining the original 120 fps test video with 240 frames and audio. This does not establish live site or GIF performance."
+        },
+        {
+          "commit": "dcfa6a4a65e4fe84f7b255ad9fe76a2dbe9c8446",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48226870023",
+          "scope": "Packaged Chromium verified that refused chapter/backup saves preserve the draft/library and retry waits for the browser receipt and complete bytes. Existing media JSON completion was unchanged."
+        },
+        {
+          "commit": "297ed888b1be5c1fce0d88a9e29f3f8d6669310f",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229134137",
+          "scope": "Packaged Chromium found newly nested and reattached media once, removed detached sources from results, and did not fetch linked media. No site acceleration claim."
         }
       ]
     },
@@ -110,7 +147,18 @@
       "key": "migration",
       "acceptance": "Prove nondestructive import/export, recovery, profiles and cross-manager migration.",
       "status": "pending",
-      "evidence": []
+      "evidence": [
+        {
+          "commit": "a57381c0e02cbe37fa4016401965a0825b147985",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48225341763",
+          "scope": "Packaged Chromium verified two exact inactive originals from the Greasemonkey 4.14 layout. A pinned exporter replay also matched. No settings, activation, resources, values, or full Firefox UI migration qualified."
+        },
+        {
+          "commit": "a27e6fa1429c7e9783d82448a67c7ccc408fd0a8",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229363795",
+          "scope": "Packaged Chromium restored two exact inactive originals from a fixture for Tampermonkey File export version 1 JSON. Live Tampermonkey export, ZIP, values, dependencies and activation were not tested."
+        }
+      ]
     },
     {
       "key": "architecture",
