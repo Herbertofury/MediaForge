@@ -179,6 +179,11 @@
           "commit": "81335e119187eebc6942859b82b1fc13e7a8fc23",
           "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48235527692",
           "scope": "Local Windows Chromium used the official Violentmonkey 2.50.0 dashboard to export two synthetic originals. Exact UTF-8 bytes made it through the converter and packaged Workshop without activation. Hosted run checks ordinary packaging only; it does not run the upstream extension."
+        },
+        {
+          "commit": "8cb2a933d7662f578806b56de3e999f4a0c69ea4",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48243071997",
+          "scope": "Hosted Chromium restored original bytes from controlled root archives. Separate Windows Chromium, Opera GX and disposable Firefox 162 tests restored actual official ScriptCat and Violentmonkey dashboard exports without running scripts, refused count mismatches, and checked exact originals. No signed Firefox package, settings migration, or other-manager parity."
         }
       ]
     },

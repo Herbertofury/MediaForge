@@ -3,12 +3,28 @@ from pathlib import Path
 from zipfile import ZipFile, ZIP_DEFLATED
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
-import argparse, os, socket, subprocess, time, json, runpy
+import argparse, os, socket, subprocess, time, json, runpy, re
 
 p=argparse.ArgumentParser()
 for name in ('zip','out','driver','firefox'):
     p.add_argument(name,type=lambda s:Path(s).resolve())
+p.add_argument("--manager-backup", nargs=3, action="append", default=[],
+               metavar=("MANAGER", "ZIP", "EXPECTED_JSON"),
+               help="test synthetic manager archive restore instead of editor download")
 a=p.parse_args();a.out.mkdir()
+sources={}
+for manager, zip_path, expected_path in a.manager_backup:
+    if manager not in ("ScriptCat", "Violentmonkey") or manager in sources:
+        p.error("Choose unique ScriptCat or Violentmonkey test archives")
+    archive=Path(zip_path)
+    expected=Path(expected_path)
+    if archive.stat().st_size>4*1024*1024 or expected.stat().st_size>4*1024*1024:
+        p.error("Test archive or its expected receipt exceeds the limit")
+    hashes=sorted(row["sha256"] for row in json.loads(expected.read_bytes())["files"])
+    if not 1<=len(hashes)<=12 or len(hashes)!=len(set(hashes)) or not all(re.fullmatch(r"[a-f0-9]{64}",item) for item in hashes):
+        p.error("Provide 1 to 12 expected distinct script hashes")
+    sources[manager]=(archive,hashes)
+
 receipts=[]
 class Readback(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -39,7 +55,17 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
             if name=='workshop.html':
                 blob=blob.replace(b'</body>',b'<script type="module" src="editor-proof.mjs"></script></body>')
             out.writestr(name,blob)
-        out.writestr('editor-proof.mjs','const RECEIPT='+json.dumps(address)+';\n'+Path(__file__).with_name('workshop-firefox-editor-probe.mjs').read_text(encoding='utf-8'))
+        probe='workshop-firefox-editor-probe.mjs'
+        prefix='const RECEIPT='+json.dumps(address)+';\n'
+        if sources:
+            fixtures=[]
+            for manager,(archive,hashes) in sources.items():
+                name='proof-archives/'+manager.lower()+'.zip'
+                out.writestr(name,archive.read_bytes())
+                fixtures.append({'label':manager,'file':name,'hashes':hashes})
+            probe='workshop-firefox-backup-probe.mjs'
+            prefix+='const FIXTURES='+json.dumps(fixtures)+';\n'
+        out.writestr('editor-proof.mjs',prefix+Path(__file__).with_name(probe).read_text(encoding='utf-8'))
     with socket.socket() as s:
         s.bind(('127.0.0.1',0));port=s.getsockname()[1]
     base=f'http://127.0.0.1:{port}'
@@ -61,14 +87,19 @@ with HTTPServer(('127.0.0.1',0),Readback) as receiver:
             session='/session/'+launch['sessionId']
             assert raw(base,'POST',session+'/moz/addon/install',{'path':str(xpi),'temporary':True})==helper['ADDON']
             expected=b'\xef\xbb\xbf// ==UserScript==\r\n// @name Firefox editor\r\n// ==/UserScript==\r\nconst val=2;\r\n'
-            for _ in range(150):
+            for _ in range(250):
+                if any(r.get('stage')=='failed' for r in receipts):
+                    raise AssertionError(receipts)
+                if sources and {r['info'] for r in receipts if r.get('stage')=='archive-verified'}==set(sources):
+                    print(f"Firefox {launch['capabilities']['browserVersion']}: real {', '.join(sources)} archives restored exact originals; mismatched counts made no writes.",flush=True)
+                    break
                 files=list(downloads.glob('*.js'))
-                if any(f.read_bytes()==expected for f in files):
+                if not sources and any(f.read_bytes()==expected for f in files):
                     assert any(r.get('stage')=='performance-verified' for r in receipts), receipts
                     print(f"Firefox {launch['capabilities']['browserVersion']}: source performance hint cleared on edit and saved draft kept exact BOM and CRLF bytes.",flush=True)
                     break
                 time.sleep(.1)
-            else: raise AssertionError(f'No exact saved draft. Receipts: {receipts}; files: {list(downloads.iterdir())}')
+            else: raise AssertionError(f'No exact browser result. Receipts: {receipts}; files: {list(downloads.iterdir())}')
         finally:
             if session:
                 try: raw(base,'DELETE',session)

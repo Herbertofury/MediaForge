@@ -12,3 +12,13 @@ ScriptCat uses **Tools → Local Backup → Export File** and, in a headless bro
 The test requires the converter's decoded outputs to match both original UTF-8 sources, and the packaged Workshop to restore and re-download those same bytes as inactive copies. It does not qualify settings, values, dependencies, permissions, activation, a return migration into Violentmonkey, or other manager versions. It is a manual integration check, not a separate public-release approval.
 
 To reproduce the missing-file case in ScriptCat 1.5.2, run `node tools/workshop-manager-live-export.cjs scriptcat --same-title`. Two distinct installed scripts share a title; the upstream ZIP contains only one. The check must refuse conversion and leave no output.
+
+## Firefox package smoke
+
+To verify a synthetic archive in Firefox, run the disposable XPI harness with its Chromium WorkshopTest ZIP, a new output directory, geckodriver and Firefox binary, plus one or both **manager backup** arguments:
+
+```text
+python -B tools/workshop_firefox_editor_smoke.py WORKSHOP_ZIP NEW_OUTPUT GECKODRIVER FIREFOX --manager-backup ScriptCat UI_EXPORT_ZIP CONVERTED_JSON
+```
+
+Use only synthetic archives created for testing. The converted JSON supplies expected SHA-256 fingerprints, not data for the restore. The harness checks the preview mismatch and then verifies the bytes saved by the real browser UI. It uses a disposable Firefox profile and does not establish signed/public Firefox packaging.
