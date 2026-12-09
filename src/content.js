@@ -786,7 +786,7 @@
   async function discoverShadowRoots(start = document) {
     if (!start) return;
     const queue = [start];
-    let sliceStart = performance.now(), visited = 0;
+    let inspected = 0;
     for (let cursor = 0; cursor < queue.length; cursor++) {
       const root = queue[cursor];
       let walker;
@@ -800,12 +800,7 @@
           registerShadowRoot(shadow);
           queue.push(shadow);
         }
-        // Avoid many sub-millisecond yields, but keep both time and work bounds.
-        if (++visited % 64 === 0 && (visited >= 1024 || performance.now() - sliceStart >= 4)) {
-          await cooperativeYield();
-          sliceStart = performance.now();
-          visited = 0;
-        }
+        if (++inspected % 320 === 0) await cooperativeYield();
         el = walker.nextNode();
       }
     }
