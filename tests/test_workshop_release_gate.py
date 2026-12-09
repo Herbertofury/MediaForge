@@ -72,6 +72,17 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Invalid commit, run or scope"):
             gate.evaluate(self.policy, "0.5.71")
 
+    def test_partial_receipts_require_provenance_and_cannot_satisfy_the_gate(self):
+        row = self.policy["requirements"][0]
+        row.update(status="candidate", evidence=[{"commit": "a" * 40,
+            "run": "https://github.com/Herbertofury/MediaForge/actions/runs/12", "scope": "A tested fixture only."}])
+        self.assertEqual(gate.evaluate(self.policy, "0.5.71"), 20)
+        with self.assertRaisesRegex(ValueError, "20 acceptance rows open"):
+            gate.evaluate(self.policy, "0.5.71", public=True)
+        row["evidence"][0]["run"] = "https://example.invalid"
+        with self.assertRaisesRegex(ValueError, "Invalid commit, run or scope"):
+            gate.evaluate(self.policy, "0.5.71")
+
     def test_ready_cannot_ignore_candidate_only_rows(self):
         self.policy["state"] = "ready"
         self.policy["requirements"][-1]["status"] = "candidate"

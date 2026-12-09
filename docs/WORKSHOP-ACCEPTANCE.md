@@ -53,7 +53,7 @@ An unshipped first-party scheduling primitive preserves complete results and yie
 
 ## Next release contract
 
-The machine-readable [release rows](workshop-release-gate.json) track the full 20-section acceptance. A validated candidate may have local or CI proof but remains unverified until scope and receipt are reviewed. A fully verified row needs exact commit, hosted run, and a human-readable tested scope. Automated syntax checks cannot independently prove those external claims. The public package command supports an explicit preflight:
+The machine-readable [release rows](workshop-release-gate.json) track the full 20-section acceptance. A validated candidate may have local or CI proof but remains unverified until scope and receipt are reviewed. A fully verified row needs exact commit, hosted run, and a human-readable tested scope. Automated syntax checks cannot independently prove those external claims. Run `python3 -B tools/workshop_release_gate.py --report` to list open rows with scoped partial receipts. A partial receipt can show useful progress without satisfying the row. The public package command supports an explicit preflight:
 
 ```sh
 python3 -B tools/workshop_release_gate.py --public
