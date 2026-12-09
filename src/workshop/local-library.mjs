@@ -338,11 +338,25 @@ export function restoreInactiveBackup(copies) {
       const known=new Set(find.result);
       const additions=copies.filter(({entry})=>!known.has(entry.id));
       if(known.size+additions.length>MAX_COPIES) {done({full:true});return;}
-      for(const {entry,bytes} of additions) {
-        entries.add(entry);
-        files.add(bytes,entry.id);
-      }
-      done({added:additions.length,skipped:copies.length-additions.length});
+      // A metadata row is not proof that the original still exists. Check
+      // both stores within this transaction, without loading existing bodies.
+      const sourceKeys=files.getAllKeys(undefined,MAX_COPIES+1);
+      sourceKeys.onsuccess=()=>{
+        const existing=new Set(sourceKeys.result);
+        if(existing.size>MAX_COPIES||additions.some(({entry})=>existing.has(entry.id))){
+          done({inconsistent:true});return;
+        }
+        const recoveries=copies.filter(({entry})=>known.has(entry.id)&&!existing.has(entry.id));
+        for(const {entry,bytes} of additions) {
+          entries.add(entry);
+          files.add(bytes,entry.id);
+        }
+        // This is an explicit restore of already verified input bytes, not
+        // an overwrite: retain the exact metadata row and add only missing data.
+        for(const {entry,bytes} of recoveries)files.add(bytes,entry.id);
+        done({added:additions.length,recovered:recoveries.length,
+          skipped:copies.length-additions.length-recoveries.length});
+      };
     };
   });
 }

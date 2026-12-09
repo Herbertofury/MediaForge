@@ -1500,13 +1500,16 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
     const result=await restoreInactiveBackup(copies);
     if(result.full){
       sayBackup('Not enough room for the selected copies. Select fewer or free space, then retry. Nothing was restored.');
+    } else if(result.inconsistent) {
+      sayBackup('The library has source records without matching entries. No copies were restored or overwritten.');
     } else {
       setBackupRestorePreview();
       backupInput.value='';
       backupExpectedCount.value='';
       backupInventory.value='';
       await renderLocalCopies();
-      sayBackup(result.added+' restored inactive; '+result.skipped+' already saved. No scripts were installed.');
+      const recovered=result.recovered?result.recovered+' missing '+(result.recovered===1?'original recovered. ':'originals recovered. '):'';
+      sayBackup(result.added+' restored inactive; '+result.skipped+' already saved. '+recovered+'No scripts were installed.');
     }
   } catch(error) {
     sayBackup(error.message);
