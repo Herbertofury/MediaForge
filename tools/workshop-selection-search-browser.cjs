@@ -106,7 +106,10 @@ async function main() {
         resolve();
       },220));
     });
-    await Promise.all([runLongTask(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*No input event of 16 ms or longer was reported.*Page-level only/).waitFor({timeout:6500})]);
+    await Promise.all([(async()=>{await runLongTask();await runLongTask();})(),sampleState.getByText(/[1-9]\d* long tasks? observed.*Longest observed.*No input event of 16 ms or longer was reported.*Page-level only/).waitFor({timeout:6500})]);
+    const aggregate=(await sampleState.textContent()).match(/([0-9]+) ms beyond the first 50 ms of each task during the sample/);
+    assert.ok(aggregate&&Number(aggregate[1])>=110&&Number(aggregate[1])<=3000,'two real tasks should accumulate the portion above 50 ms');
+    console.log('Workshop sampled task budget: reports accumulated time over 50 ms per observed task within the requested window.');
     await sample.click();
     await cancelSample.focus();
     await workshop.keyboard.press('Enter');

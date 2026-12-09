@@ -18,5 +18,7 @@ test('Workshop measures only explicitly named first-party work and holds only ei
   assert.deepEqual(log.recent()[0],{kind:'source-diff',outcome:'complete',elapsedMs:12,workerMs:7});
   const canceled=log.begin('source-diff');clock+=6;canceled('canceled');
   assert.deepEqual(log.recent()[0],{kind:'source-diff',outcome:'canceled',elapsedMs:6,workerMs:null});
+  const syntax=log.begin('syntax'); clock+=10; syntax('refused',3);
+  assert.deepEqual(log.recent()[0],{kind:'syntax',outcome:'refused',elapsedMs:10,workerMs:3});
   log.clear(); assert.equal(log.recent().length,0);
 });
