@@ -303,3 +303,18 @@ position, median sort time changed from 7.8 to 2.1 ms in Chromium and
 12.2 to 11.3 ms respectively. Opera GX width sort was 5.7 versus 6.0 ms.
 These are controlled sidebar-sort timings, not page-load speed. Repeat with
 `MFGX_SORT_BENCH=1` and the exact packaged runtimes in tools/browser-scale.cjs.
+
+## Share a Workshop timing report
+
+In **Script Workshop > Workshop performance**, choose **Save timings as
+JSON** after running one or more tools. The report keeps at most eight recent
+first-party results in this tab. Each has an outcome, total elapsed time in
+milliseconds and worker processing time when available. Worker time is part
+of elapsed time, not an additional delay. A canceled or refused operation
+is identified as such instead of disappearing.
+
+The download is explicit and confirmed by the browser. You can retry a
+failed save; **Clear timings** clears the displayed log, not existing
+downloaded reports. The JSON includes no source-page sample, site or file
+names, scripts, account data, timestamps, profile identity or hardware data.
+It is not browser-wide telemetry or a claim about third-party script speed.

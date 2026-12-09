@@ -1000,13 +1000,14 @@ let emittedBackupFiles=0;
     await page.getByText('Timing report save denied. You can retry.',{exact:true}).waitFor();
     assert.ok(await timing.locator('li').count()>0);
     await page.evaluate(()=>window.restoreTimingSave());
+    const beforeTimingIds=await page.evaluate(async()=> (await chrome.downloads.search({})).map(row=>row.id));
     await saveTimings.focus();await page.keyboard.press('Enter');
     await page.getByText('Timing report saved. It includes only Workshop operation measurements.',{exact:true}).waitFor();
     const timingDir=path.join(owner,'playwright-downloads');
     // Playwright may assign its own disk filename, so cross-check the completed
     // browser-reported file by parsing only bounded JSON in the fixture folder.
-    const completedTiming=await page.evaluate(async()=> (await chrome.downloads.search({state:'complete'}))
-      .filter(row=>row.filename.replaceAll('\\','/').endsWith('/mediaforge-workshop-timings.json')));
+    const completedTiming=await page.evaluate(async before=>(await chrome.downloads.search({state:'complete'}))
+      .filter(row=>!before.includes(row.id)),beforeTimingIds);
     assert.equal(completedTiming.length,1);
     assert.ok(completedTiming[0].fileSize>0&&completedTiming[0].fileSize<4096);
     const reportCandidates=[];
