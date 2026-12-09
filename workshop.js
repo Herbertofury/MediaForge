@@ -1068,6 +1068,7 @@ backupInput.addEventListener('change',()=>{
     sayBackup(copies.length ? copies.length+' verified inactive '+(copies.length===1 ? 'copy' : 'copies')+'. Review below; nothing has been restored.' : 'This backup contains no copies.');
     if(result.source==='tampermonkey')backupStatus.append(element('p','Tampermonkey File export. Settings, values and permissions will not be restored.'));
     if(result.source==='scriptcat')backupStatus.append(element('p','ScriptCat local backup. Settings, values and permissions will not be restored.'));
+    if(result.source==='greasemonkey')backupStatus.append(element('p','Greasemonkey 4 local backup. Settings, values and permissions will not be restored.'));
     if(result.source==='violentmonkey')backupStatus.append(element('p','Violentmonkey local backup. Settings, values and permissions will not be restored.'));
     if(copies.length){
       const names=element('ul','');

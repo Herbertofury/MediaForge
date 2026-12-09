@@ -80,7 +80,13 @@ source bytes from that ZIP. See the [pinned ScriptCat exporter](https://github.c
 
 ## Greasemonkey 4 local backups
 
-Use Greasemonkey's export feature in Firefox, then convert the ZIP locally:
+For a bounded Greasemonkey 4 export, select the ZIP directly in Workshop.
+The previous converter remains available for offline review. The direct path
+requires the exact grouped export layout and never reads stored values or
+copies dependencies. Use Greasemonkey's own export feature and keep the
+original archive until you have reviewed the extracted copies.
+
+To use the local converter instead:
 
 ```text
 python -B tools/workshop_vm_backup.py backup.zip --manager greasemonkey --inactive-backup NEW-workshop-backup.json
