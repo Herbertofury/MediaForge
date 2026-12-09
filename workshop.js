@@ -977,7 +977,7 @@ chapterForm.addEventListener('submit',event=>{
 });
 
 const escapeOfflineText=text=>text.replace(/[&<>]/gu,character=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[character]));
-const chapterStyle=':root{color-scheme:light dark}body{margin:auto;padding:clamp(1rem,4vw,3rem);max-width:64rem;font:1rem/1.65 system-ui,sans-serif;background:Canvas;color:CanvasText}h1,h2{line-height:1.2}h1{font-size:clamp(1.85rem,6vw,3rem)}nav{border-block:1px solid;padding-block:1rem}ol{padding-inline-start:1.7rem}article{margin-block:3rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;tab-size:4}a{color:LinkText}a:focus-visible{outline:2px solid currentColor;outline-offset:4px}a:hover{text-decoration-thickness:.16em}a:visited{color:VisitedText}[id]{scroll-margin-block-start:1.25rem}small{display:block}';
+const chapterStyle=':root{color-scheme:light dark}body{margin:auto;padding:clamp(1rem,4vw,3rem);max-width:64rem;font:1rem/1.65 system-ui,sans-serif;overflow-wrap:anywhere;background:Canvas;color:CanvasText}h1,h2{line-height:1.2}h1{font-size:clamp(1.85rem,6vw,3rem)}nav{border-block:1px solid;padding-block:1rem}ol{padding-inline-start:1.7rem}article{margin-block:3rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;tab-size:4}a{color:LinkText}a:focus-visible{outline:2px solid currentColor;outline-offset:4px}a:hover{text-decoration-thickness:.16em}a:visited{color:VisitedText}[id]{scroll-margin-block-start:1.25rem}small{display:block}';
 function offlineChapters(draft){
   const links=[],chapters=[];
   for(const [i,chapter] of draft.entries()){
