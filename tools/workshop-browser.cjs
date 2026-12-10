@@ -1735,6 +1735,43 @@ let emittedBackupFiles=0;
     await editor.getByRole('button',{name:'Discard draft'}).click();
     console.log('Workshop scoped compatibility review: verified exact draft declarations offline and refused unsupported grants before any installation.');
     console.log('Workshop edited export: refused browser save is visible in Studio and retry saves exact edited bytes.');
+
+    const leavePage=await context.newPage();
+    await leavePage.goto(prefix+'/workshop.html');
+    const leaveEditor=leavePage.locator('#source-editor');
+    await leaveEditor.getByText('Edit a local script copy',{exact:true}).click();
+    const leaveSource=header+'const leaveFixture=1;\r\n';
+    await leaveEditor.getByLabel('Script file to edit',{exact:true})
+      .setInputFiles(input('leave-guard.user.js',leaveSource));
+    await leaveEditor.getByText('Draft opened locally. The original is unchanged.',{exact:true}).waitFor();
+    const leaveText=leaveEditor.getByLabel('Draft source text',{exact:true});
+    const leaveEdit=leaveSource.replaceAll('\r\n','\n').replace('leaveFixture=1','leaveFixture=2');
+    await leaveText.fill(leaveEdit);
+    assert.equal(await leavePage.evaluate(()=>navigator.userActivation.hasBeenActive),true);
+    const [leaveDialog]=await Promise.all([
+      leavePage.waitForEvent('dialog',{timeout:5000}),
+      leavePage.close({runBeforeUnload:true}),
+    ]);
+    const leaveDialogType=leaveDialog.type();
+    await leaveDialog.dismiss();
+    assert.equal(leaveDialogType,'beforeunload');
+    assert.equal(await leaveText.inputValue(),leaveEdit,'choosing to stay must preserve the draft');
+    const [savedLeaveFile]=await Promise.all([
+      leavePage.waitForEvent('download',{timeout:5000}),
+      leaveEditor.getByRole('button',{name:'Download edited copy',exact:true}).click(),
+    ]);
+    await leaveEditor.getByText('Script draft saved. The draft remains in this tab.',{exact:true}).waitFor();
+    assert.deepEqual(await fs.readFile(await savedLeaveFile.path()),Buffer.from(leaveSource.replace('leaveFixture=1','leaveFixture=2')));
+    let confirmedLeaveDialog;
+    leavePage.on('dialog',async dialog=>{confirmedLeaveDialog=dialog.type();await dialog.accept();});
+    await Promise.all([
+      leavePage.waitForEvent('close',{timeout:5000}),
+      leavePage.close({runBeforeUnload:true}),
+    ]);
+    assert.equal(confirmedLeaveDialog,undefined,'a confirmed exact save must not leave a stale close prompt');
+    assert.deepEqual(attempts,[],'the Studio leave guard must not contact a site');
+    console.log('Workshop Studio leave guard: native close warning preserved the unsaved draft, and exact confirmed export allowed a clean tab close.');
+
     const draftLibrarySaved=page.locator('#local-library');
     if(!await draftLibrarySaved.evaluate(node=>node.open))await draftLibrarySaved.locator('summary').click();
     const openSavedDraft=draftLibrarySaved.getByRole('button',{name:'Edit a copy of Diff fixture',exact:true});

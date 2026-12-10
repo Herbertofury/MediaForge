@@ -2761,11 +2761,12 @@ const editorStatus=document.getElementById('source-editor-status');
 const editorSave=document.getElementById('source-editor-save');
 const editorDiscard=document.getElementById('source-editor-discard');
 const editorDownload=document.getElementById('source-editor-download');
-let sourceDraft, lastSavedDraft, editorGeneration=0;
+let sourceDraft, lastSavedDraft, editorGeneration=0, draftLeaveGuardActive=false;
 const editorSummary=document.getElementById('source-editor');
 function showEditorDraft(draft,provenance){
   clearDraftReview();clearDraftSyntax();clearCompanionCheck();sourceDraft=draft;lastSavedDraft=undefined;
   editorText.value=draft.normalized;editorEndings.value='preserve';
+  syncDraftLeaveGuard();
   editorPanel.hidden=false;editorSummary.open=true;
   const mixed=draft.endings==='mixed'?' Mixed endings require a format choice after editing.':'';
   editorStatus.textContent=provenance+mixed;
@@ -2795,6 +2796,20 @@ function hasDraftEdits(){
   return Boolean(sourceDraft&&(editorText.value!==sourceDraft.normalized||editorEndings.value!=='preserve')&&
     (editorText.value!==lastSavedDraft?.text||editorEndings.value!==lastSavedDraft?.endings));
 }
+// No draft is persisted. Ask the browser to protect only actual unsaved edits.
+function warnUnsavedDraft(event){
+  event.preventDefault();
+  event.returnValue=true; // Legacy desktop browser support.
+}
+function syncDraftLeaveGuard(){
+  const needed=hasDraftEdits();
+  if(needed===draftLeaveGuardActive)return;
+  draftLeaveGuardActive=needed;
+  if(needed)window.addEventListener('beforeunload',warnUnsavedDraft);
+  else window.removeEventListener('beforeunload',warnUnsavedDraft);
+}
+editorText.addEventListener('input',syncDraftLeaveGuard);
+editorEndings.addEventListener('change',syncDraftLeaveGuard);
 function editorSnapshot(){
   return {text:editorText.value,endings:editorEndings.value};
 }
@@ -2803,7 +2818,8 @@ function setEditorSaving(busy){
 }
 function rememberEditorSave(snapshot){
   lastSavedDraft=snapshot;
-  if(hasDraftEdits())editorStatus.textContent+=' Newer edits are still unsaved.';
+  syncDraftLeaveGuard();
+  if(draftLeaveGuardActive)editorStatus.textContent+=' Newer edits are still unsaved.';
 }
 editorFile.addEventListener('change',async()=>{
   const selected=editorFile.files[0];
@@ -2822,6 +2838,7 @@ editorFile.addEventListener('change',async()=>{
 editorDiscard.addEventListener('click',()=>{
   clearDraftReview();clearDraftSyntax();clearCompanionCheck();++editorGeneration;sourceDraft=lastSavedDraft=undefined;
   editorText.value='';editorFile.value='';editorEndings.value='preserve';
+  syncDraftLeaveGuard();
   editorPanel.hidden=true;editorStatus.textContent='Draft discarded. No original was changed.';editorFile.focus();
 });
 editorDownload.addEventListener('click',async()=>{
