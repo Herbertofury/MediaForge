@@ -95,7 +95,7 @@ function isDownloadableUrl(raw) {
   }
 }
 
-const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:retryClosedGif','mfgx:queueZip','mfgx:openPanel']);
+const PANEL_COMMANDS = new Set(['mfgx:downloadMetOriginal','mfgx:download','mfgx:downloadBatch','mfgx:convertGif','mfgx:retryClosedGif','mfgx:openPanelGif','mfgx:queueZip','mfgx:openPanel']);
 const GIF_WORKER_MESSAGES = new Set(['mfgx:gifDone','mfgx:gifSaving','mfgx:gifRememberClip']);
 const GIF_LAST = 'mfgxGifLast';
 const GIF_CLOSED_RETRY = 'mfgxGifClosedRetry';
@@ -733,7 +733,7 @@ function gifError(value){
     .replace(/(?:https?|blob|data):\S+/gi,'[source]')
     .replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,400);
 }
-function publishGif(job,result,tabId){
+function publishGif(job,result,tabId,retiredKeys=[]){
   const area=chrome.storage.session||chrome.storage.local;
   const report={jobId:job.id,status:result.status,error:result.error||'',tabId,sourceTabId:job.sourceTabId??null};
   const {sourceWidth,sourceHeight,gifWidth,gifHeight,alternate}=result.videoSize||{};
@@ -741,6 +741,7 @@ function publishGif(job,result,tabId){
     report.videoSize={sourceWidth,sourceHeight,gifWidth,gifHeight,alternate};
   }
   const changed={[GIF_LAST]:report};
+  for(const key of retiredKeys)changed[key]=null;
   if(chrome.storage.session){
     const expiresAt=job.retryExpiresAt??(Date.now()+GIF_RETRY_TTL_MS);
     const retry=result.closedRetry===true&&expiresAt>Date.now();
@@ -758,23 +759,52 @@ function publishGif(job,result,tabId){
     return report;
   });
 }
-async function openSourceGif({jobId,converterTabId},sender){
-  const unavailable={ok:false,error:'That converter is no longer available. Check the GIF report in the MediaForge sidebar.'};
+function openSourceGif(message,sender){
   if(sender.id!==chrome.runtime.id||!sender.documentId||!Number.isInteger(sender.tab?.id)||
-     !Number.isInteger(sender.frameId)||!Number.isInteger(converterTabId)||converterTabId<0||
-     typeof jobId!=='string'||!/^[a-f0-9-]{1,100}$/u.test(jobId))return unavailable;
+     !Number.isInteger(sender.frameId))return Promise.resolve(unavailableGif());
+  return openTrackedGif(message,job=>job.sourceTabId===sender.tab.id&&job.sourceFrameId===sender.frameId&&
+    job.sourceDocumentId===sender.documentId);
+}
+
+function unavailableGif(){
+  return {ok:false,error:'That converter is no longer available. Check the GIF report in the MediaForge sidebar.'};
+}
+
+async function openTrackedGif({jobId,converterTabId},ownsSource){
+  if(!Number.isInteger(converterTabId)||converterTabId<0||
+     typeof jobId!=='string'||!/^[a-f0-9-]{1,100}$/u.test(jobId))return unavailableGif();
   return gifTransition(jobId,async()=>{
     const area=chrome.storage.session||chrome.storage.local;
-    const key='gifJob:'+jobId, worker='gifWorker:'+converterTabId;
-    const data=await area.get([key,worker]),job=data[key];
-    if(data[worker]!==jobId||job?.sourceTabId!==sender.tab.id||job.sourceFrameId!==sender.frameId||
-       job.sourceDocumentId!==sender.documentId)return unavailable;
-    try{
-      const tab=await chrome.tabs.get(converterTabId);
-      if(tab.url!==chrome.runtime.getURL('converter.html')+'#'+encodeURIComponent(jobId))return unavailable;
-      await chrome.tabs.update(converterTabId,{active:true});
-      return {ok:true};
-    }catch{return unavailable;}
+    const key='gifJob:'+jobId,worker='gifWorker:'+converterTabId;
+    const data=await area.get(ownsSource?[key,worker]:[key,worker,GIF_LAST]);
+    const job=data[key],panelReport=data[GIF_LAST];
+    if(data[worker]!==jobId||!job||(ownsSource?!ownsSource(job):
+      panelReport?.jobId!==jobId||panelReport.tabId!==converterTabId||panelReport.status!=='failed'))return unavailableGif();
+    let tab;
+    try{tab=await chrome.tabs.get(converterTabId);}catch{return unavailableGif();}
+    const page=chrome.runtime.getURL('converter.html'),expected=page+'#'+encodeURIComponent(jobId);
+    if(tab?.url===expected){
+      try{await chrome.tabs.update(converterTabId,{active:true});return {ok:true};}catch{return unavailableGif();}
+    }
+    // Only an explicitly inspected, fully committed replacement web document
+    // proves abandonment here. A fragment, pending URL or inaccessible tab
+    // does not. Tab closure is handled by the existing onRemoved path.
+    if(tab?.id!==converterTabId||tab.discarded===true||tab.status!=='complete'||tab.pendingUrl||
+       typeof tab.url!=='string'||tab.url.split('#')[0]===page||!/^https?:\/\//i.test(tab.url))
+      return unavailableGif();
+    const closedRetry=job.stage!=='saving'&&job.retryBlocked!==true;
+    const retryHint=closedRetry&&chrome.storage.session&&(job.retryExpiresAt??Infinity)>Date.now()?
+      ' Choose Retry last GIF in the MediaForge sidebar.':'';
+    const error=(job.stage==='saving'?'The converter was left while saving. Check Downloads before starting again.':
+      job.stage==='failed'&&job.error?gifError(job.error).slice(0,310)+' The converter was left.':
+      'The converter was left before a GIF was saved.')+retryHint;
+    // Retire the owned job in the same storage write as its reported outcome;
+    // a racing close or second click cannot emit a second terminal report.
+    const report=await publishGif(job,{
+      status:'failed',error,closedRetry
+    },null,[key,worker]);
+    await area.remove([key,worker]).catch(()=>{});
+    return {ok:false,reconciled:true,report,error};
   });
 }
 function settleGif(message,sender){
@@ -969,6 +999,12 @@ if (typeof chrome !== 'undefined' && chrome.runtime) {
 
     if (message.type === 'mfgx:openSourceGif') {
       openSourceGif(message,sender).then(sendResponse,()=>sendResponse({ok:false,error:'Could not reopen the converter. Check the GIF report in the MediaForge sidebar.'}));
+      return true;
+    }
+
+    if (message.type === 'mfgx:openPanelGif') {
+      if(!isReceiptSender(sender)){sendResponse(unavailableGif());return false;}
+      openTrackedGif(message,null).then(sendResponse,()=>sendResponse(unavailableGif()));
       return true;
     }
 
