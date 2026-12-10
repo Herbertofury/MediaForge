@@ -1764,10 +1764,15 @@ let emittedBackupFiles=0;
     assert.deepEqual(await fs.readFile(await savedLeaveFile.path()),Buffer.from(leaveSource.replace('leaveFixture=1','leaveFixture=2')));
     let confirmedLeaveDialog;
     leavePage.on('dialog',async dialog=>{confirmedLeaveDialog=dialog.type();await dialog.accept();});
+    assert.equal(await leavePage.evaluate(()=>navigator.userActivation.hasBeenActive),true);
+    // Playwright 1.56.1 can swallow the second page.close() after a dismissed
+    // beforeunload (upstream #37597). Send the same native TAB_CLOSE command.
+    const leaveCloseSession=await context.newCDPSession(leavePage);
     await Promise.all([
       leavePage.waitForEvent('close',{timeout:5000}),
-      leavePage.close({runBeforeUnload:true}),
+      leaveCloseSession.send('Page.close'),
     ]);
+    assert.equal(leavePage.isClosed(),true);
     assert.equal(confirmedLeaveDialog,undefined,'a confirmed exact save must not leave a stale close prompt');
     assert.deepEqual(attempts,[],'the Studio leave guard must not contact a site');
     console.log('Workshop Studio leave guard: native close warning preserved the unsaved draft, and exact confirmed export allowed a clean tab close.');
