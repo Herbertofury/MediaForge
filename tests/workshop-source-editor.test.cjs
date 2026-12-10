@@ -39,3 +39,127 @@ test('mixed endings require an explicit output policy after edit and unsupported
   assert.throws(()=>exportSourceDraft(draft,'\uD800','lf'),/Unicode/);
   assert.throws(()=>exportSourceDraft(draft,'😺'.repeat(DRAFT_LIMIT/2),'lf'),/256 KiB/);
 });
+
+function editorEventTarget(){
+  const handlers=new Map();
+  return {
+    value:'',files:[],textContent:'',disabled:false,hidden:true,open:false,focus(){},
+    addEventListener(type,listener){
+      if(!handlers.has(type))handlers.set(type,new Set());
+      handlers.get(type).add(listener);
+    },
+    removeEventListener(type,listener){handlers.get(type)?.delete(listener);},
+    listenerCount(type){return handlers.get(type)?.size??0;},
+    async fire(type,event={}){
+      for(const listener of [...handlers.get(type)??[]])await listener(event);
+    },
+  };
+}
+
+async function studioLifecycle(actions={}){
+  const {readFileSync}=require('node:fs');
+  const {join}=require('node:path');
+  const {runInNewContext}=require('node:vm');
+  const {openSourceDraft,exportSourceDraft}=await core;
+  const window=editorEventTarget(),nodes=new Map();
+  const node=id=>{
+    if(!nodes.has(id))nodes.set(id,editorEventTarget());
+    return nodes.get(id);
+  };
+  // Exercise the real Workshop editor event handlers without a browser or a profile.
+  const page=readFileSync(join(__dirname,'..','workshop.js'),'utf8');
+  const begin=page.indexOf("const editorFile=document.getElementById('source-editor-file');");
+  const end=page.indexOf('const draftReviewStatus=',begin);
+  assert.ok(begin>=0&&end>begin);
+  runInNewContext(page.slice(begin,end),{
+    window,document:{getElementById:node},ArrayBuffer,Blob,
+    DRAFT_LIMIT:256*1024,openSourceDraft,exportSourceDraft,
+    clearDraftReview(){},clearDraftSyntax(){},clearCompanionCheck(){},renderLocalCopies(){},
+    chapterSaving:false,downloadLocalChapters:actions.download??(async()=>true),
+    previewLibraryFile:async bytes=>({bytes,entry:{id:'authored-test-fixture'}}),
+    saveLocalCopy:actions.save??(async()=>'saved'),
+  },{filename:'workshop.js#source-editor'});
+  const file=node('source-editor-file'),draft=node('source-editor-text'),endings=node('source-editor-endings');
+  async function open(source){
+    const bytes=blob(source);
+    file.files=[{size:bytes.byteLength,arrayBuffer:async()=>bytes}];
+    await file.fire('change');
+  }
+  async function edit(value){draft.value=value;await draft.fire('input');}
+  async function format(value){endings.value=value;await endings.fire('change');}
+  async function guarded(expected){
+    assert.equal(window.listenerCount('beforeunload'),expected?1:0);
+    let prevented=false;
+    const event={preventDefault(){prevented=true;}};
+    await window.fire('beforeunload',event);
+    assert.equal(prevented,expected);
+    assert.equal(event.returnValue,expected?true:undefined);
+  }
+  return {open,edit,format,guarded,node};
+}
+
+test('Studio blocks an ordinary leave only while draft text is unsaved',async()=>{
+  const studio=await studioLifecycle();
+  await studio.guarded(false);
+  await studio.open('const authored = 1;\r\n');
+  await studio.guarded(false);
+  await studio.edit('const authored = 2;\n');
+  await studio.guarded(true);
+  await studio.edit('const authored = 3;\n');
+  await studio.guarded(true);
+  await studio.edit('const authored = 1;\n');
+  await studio.guarded(false);
+});
+
+test('a format-only edit is protected through a refused export, then a confirmed export clears it',async()=>{
+  let confirm=false;
+  const studio=await studioLifecycle({download:async bytes=>{
+    assert.equal(text(bytes),'const authored = 1;\r\n');
+    return confirm;
+  }});
+  await studio.open('const authored = 1;\n');
+  await studio.format('crlf');
+  await studio.guarded(true);
+  const download=studio.node('source-editor-download');
+  await download.fire('click');
+  await studio.guarded(true);
+  confirm=true;
+  await download.fire('click');
+  await studio.guarded(false);
+});
+
+test('success with an older snapshot leaves later edits protected until discard',async()=>{
+  let confirm;
+  const studio=await studioLifecycle({download:bytes=>{
+    assert.equal(text(bytes),'const authored = 2;\n');
+    return new Promise(resolve=>{confirm=resolve;});
+  }});
+  await studio.open('const authored = 1;\n');
+  await studio.edit('const authored = 2;\n');
+  const pending=studio.node('source-editor-download').fire('click');
+  assert.equal(typeof confirm,'function');
+  await studio.edit('const authored = 3;\n');
+  await studio.guarded(true);
+  confirm(true);
+  await pending;
+  assert.match(studio.node('source-editor-status').textContent,/Newer edits are still unsaved/);
+  await studio.guarded(true);
+  await studio.node('source-editor-discard').fire('click');
+  await studio.guarded(false);
+});
+
+test('inactive library refusal protects the draft; confirmed storage clears the guard',async()=>{
+  let result='full';
+  const studio=await studioLifecycle({save:async snapshot=>{
+    assert.equal(await snapshot.bytes.text(),'const authored = 2;\n');
+    return result;
+  }});
+  await studio.open('const authored = 1;\n');
+  await studio.edit('const authored = 2;\n');
+  const save=studio.node('source-editor-save');
+  await save.fire('click');
+  await studio.guarded(true);
+  result='saved';
+  await save.fire('click');
+  await studio.guarded(false);
+});
