@@ -1200,16 +1200,18 @@ function showGifResult(result){
   gifOpen.hidden=Boolean(saved)||!Number.isInteger(result.tabId);
   gifRetry.hidden=Boolean(saved)||!(result.closedRetryUntil>Date.now());
 }
-gifOpen?.addEventListener('click',async()=>{
-  if(!Number.isInteger(lastGifReport?.tabId))return;
+gifOpen?.addEventListener('click',async event=>{
+  if(!event.isTrusted||gifOpen.disabled||!Number.isInteger(lastGifReport?.tabId))return;
+  const previous=lastGifReport;
+  gifOpen.disabled=true;
   try{
-    const tab=await chrome.tabs.get(lastGifReport.tabId);
-    if(tab?.url!==chrome.runtime.getURL('converter.html#'+encodeURIComponent(lastGifReport.jobId)))throw new Error('Converter closed');
-    await chrome.tabs.update(tab.id,{active:true});
+    const result=await sendRuntime({type:'mfgx:openPanelGif',jobId:previous.jobId,converterTabId:previous.tabId});
+    if(lastGifReport?.jobId!==previous.jobId||result?.ok)return;
+    if(result?.reconciled&&result.report?.jobId===previous.jobId){showGifResult(result.report);return;}
+    gifMessage.textContent=String(result?.error||'The converter could not be reopened. Check Downloads before retrying.').slice(0,400);
   }catch{
-    gifOpen.hidden=true;
-    gifMessage.textContent+=' The converter is closed. Check Downloads before starting again.';
-  }
+    if(lastGifReport?.jobId===previous.jobId)gifMessage.textContent='The converter could not be reopened. Check Downloads before retrying.';
+  }finally{gifOpen.disabled=false;}
 });
 gifRetry?.addEventListener('click',async event=>{
   if(!event.isTrusted||gifRetry.disabled||!(lastGifReport?.closedRetryUntil>Date.now()))return;

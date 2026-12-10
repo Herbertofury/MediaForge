@@ -10,10 +10,33 @@ const {timing}=require('./gif-file-timing.cjs');
  let browser,server,held=[],requests=0,closedRetryRequests=0,deniedReads=0,verifyResponse,sourceReads=0,sourceRecovered=false;
  let problemReads=0,problemClosed=false;
  const sourceRequests=[];
+ const navigationReads={source:0,panel:0,saving:0},navigationReplies={source:[],saving:[]};
+ let navigationReplacementReads=0;
  try{
   // Synthetic 15-frame clip: ffmpeg -f lavfi -i testsrc2=s=64x48:r=30:d=0.5 -c:v libvpx-vp9 -lossless 1 gif-recovery-motion.webm
   const input=await fs.readFile(path.join(__dirname,'../tests/fixtures/gif-recovery-motion.webm'));
   server=http.createServer((req,res)=>{
+    if(req.url==='/navigation-replacement'){
+      return res.writeHead(200,{'Content-Type':'text/html'}).end(
+        '<!doctype html><title>Unrelated authored page</title><video preload="none" width="200" height="90" src="/navigation-replacement.webm"></video>');
+    }
+    const navPage=/^\/navigation\/(source|panel|saving)$/.exec(req.url);
+    if(navPage)return res.writeHead(200,{'Content-Type':'text/html'}).end(
+      '<!doctype html><title>Authored navigation source</title><video preload="none" width="300" height="140" src="/navigation/'+navPage[1]+'.webm"></video>');
+    const navMedia=/^\/navigation\/(source|panel|saving)\.webm$/.exec(req.url);
+    const isNavConversion=req.method==='GET'&&req.headers['sec-fetch-dest']!=='video'&&!req.headers.range;
+    if(req.url==='/navigation-replacement.webm'){
+      if(isNavConversion)navigationReplacementReads++;
+      return res.writeHead(403).end();
+    }
+    if(navMedia){
+      if(!isNavConversion)return res.writeHead(503).end();
+      const mode=navMedia[1];
+      navigationReads[mode]++;
+      if(mode==='panel')return res.writeHead(503).end();
+      navigationReplies[mode].push(res);
+      held.push(res);return;
+    }
     if(req.url==='/source-gif'||req.url==='/source-other')return res.writeHead(200,{'Content-Type':'text/html'})
       .end('<!doctype html><title>Page media fixture</title><video preload="none" width="300" height="140" src="/source-gif.webm"></video>');
     if(req.url==='/source-gif.webm'){
@@ -256,7 +279,7 @@ const {timing}=require('./gif-file-timing.cjs');
   const converterURL=pageConverter.url(), id=new URL(converterURL).hash.slice(1);
   const converterTabId=await panel.evaluate(async url=>(await chrome.tabs.query({})).find(tab=>tab.url===url)?.id,converterURL);
   assert(Number.isInteger(converterTabId));
-  const tryFrom=async(page,url)=>{
+  const tryFrom=async(page,url,jobId=id,workerTab=converterTabId)=>{
     const cdp=await browser.newCDPSession(page);
     let world;
     cdp.on('Runtime.executionContextCreated',({context})=>{
@@ -266,7 +289,7 @@ const {timing}=require('./gif-file-timing.cjs');
       await cdp.send('Runtime.enable');await page.goto(url);await page.waitForLoadState();
       assert(Number.isInteger(world),'the calling content script must be initialized');
       const {result,exceptionDetails}=await cdp.send('Runtime.evaluate',{contextId:world,returnByValue:true,awaitPromise:true,
-        expression:'chrome.runtime.sendMessage('+JSON.stringify({type:'mfgx:openSourceGif',jobId:id,converterTabId})+')'});
+        expression:'chrome.runtime.sendMessage('+JSON.stringify({type:'mfgx:openSourceGif',jobId,converterTabId:workerTab})+')'});
       assert.equal(exceptionDetails,undefined);
       return result.value;
     }finally{await cdp.detach();}
@@ -286,6 +309,165 @@ const {timing}=require('./gif-file-timing.cjs');
   await pageConverter.getByText('GIF saved.',{exact:true}).waitFor({timeout:25000});
   assert.equal(sourceReads,3,'one explicit retry of the same original');
   console.log('GIF source recovery: keyboard opened the existing failed converter; synthetic, unrelated and navigated pages were refused; one explicit retry saved.');
+  // Navigation recovery runs inside this exact packaged extension and existing
+  // disposable browser, not in a mock worker or a user session. The only
+  // sources added here are the authored loopback routes above.
+  const replacement=root+'/navigation-replacement';
+  const navStatus=panel.locator('#gif-result-message');
+  const navRetry=panel.getByRole('button',{name:'Retry last GIF',exact:true});
+  const navOpen=panel.locator('#gif-result-open');
+  const navWait=async(fn,what)=>{
+    for(let i=0;i<250;i++){
+      const value=await fn();
+      if(value)return value;
+      await new Promise(r=>setTimeout(r,30));
+    }
+    throw Error('Authored conversion did not reach '+what);
+  };
+  const readJob=(jobId)=>panel.evaluate(async id=>{
+    const jobKey='gifJob:'+id;
+    const state=await chrome.storage.session.get([jobKey,'mfgxGifLast','mfgxGifClosedRetry']);
+    return {job:state[jobKey],last:state.mfgxGifLast,retry:state.mfgxGifClosedRetry};
+  },jobId);
+  const completeIds=()=>panel.evaluate(async()=> (await chrome.downloads.search({state:'complete'})).map(x=>x.id));
+  async function startNavigation(mode,saveAs=false){
+    await panel.evaluate(opts=>chrome.storage.local.set(opts),
+      {saveAs,gifFps:50,gifMaxWidth:32,gifQuality:'maximum'});
+    const source=await browser.newPage();
+    await source.goto(root+'/navigation/'+mode);
+    await source.bringToFront();
+    await source.locator('video').hover();
+    const [converter]=await Promise.all([
+      browser.waitForEvent('page',{timeout:8000}),
+      source.locator('#mfgx-hoverbar.mfgx-visible button[data-action="gif"]').click()
+    ]);
+    const url=await navWait(()=>converter.url().startsWith(prefix+'/converter.html#')&&converter.url(),'worker URL');
+    const jobId=new URL(url).hash.slice(1);
+    const workerTab=await navWait(()=>panel.evaluate(async target=>(await chrome.tabs.query({})).find(tab=>tab.url===target)?.id,url),'worker tab ID');
+    const info=await navWait(async()=> (await readJob(jobId)).job,'stored original request');
+    assert.equal(info.sourceUrl,root+'/navigation/'+mode+'.webm');
+    assert.deepEqual([info.saveAs,info.fps,info.maxWidth,info.quality],[saveAs,50,32,'maximum']);
+    assert.equal(info.sourceFrameId,0);
+    assert.equal(typeof info.sourceDocumentId,'string');
+    const open=source.getByRole('button',{name:'Open GIF converter',exact:true});
+    await open.waitFor({timeout:8000});
+    return {source,converter,jobId,workerTab,info,open};
+  }
+  async function navigateTracked(task){
+    await task.converter.goto(replacement);
+    await navWait(()=>panel.evaluate(async({expected,id})=>{
+      const tab=await chrome.tabs.get(id);
+      return tab.url===expected&&tab.status==='complete'&&!tab.pendingUrl;
+    },{expected:replacement,id:task.workerTab}),'committed unrelated web document');
+    assert.equal(task.converter.url(),replacement);
+  }
+  async function sourceOpenNavigation(task){
+    await task.source.bringToFront();
+    await task.open.focus();
+    await task.source.keyboard.press('Enter');
+  }
+  function releaseNavigation(mode,number){
+    const response=navigationReplies[mode][number-1];
+    assert(response&&!response.destroyed,'exact in-flight authored conversion response');
+    response.writeHead(200,{'Content-Type':'video/webm','Content-Length':input.length}).end(input);
+  }
+  const preNavigation=await completeIds();
+  const local=await startNavigation('source');
+  await navWait(()=>navigationReads.source===1,'first authored conversion request');
+  const wrongSource=await browser.newPage();
+  try{
+    assert.equal((await tryFrom(wrongSource,replacement,local.jobId,local.workerTab)).ok,false,
+      'a foreign document must not gain recovery when the original worker is active');
+  }finally{await wrongSource.close();}
+  assert.ok((await readJob(local.jobId)).job,'foreign request may not clear the original payload');
+  await panel.evaluate(id=>{
+    globalThis.mfgxNavigationAuthoredOutcomes=0;
+    chrome.storage.onChanged.addListener((changes,area)=>{
+      const report=changes.mfgxGifLast?.newValue;
+      if(area==='session'&&report?.jobId===id&&report.status==='failed')globalThis.mfgxNavigationAuthoredOutcomes++;
+    });
+  },local.jobId);
+  await navigateTracked(local);
+  await sourceOpenNavigation(local);
+  await navStatus.getByText(/converter was left before a GIF was saved/i).waitFor({timeout:12000});
+  await navWait(()=>panel.evaluate(()=>globalThis.mfgxNavigationAuthoredOutcomes===1),'one durable abandoned receipt');
+  await panel.reload();
+  await navRetry.waitFor();
+  const left=await readJob(local.jobId);
+  assert.equal(left.last.jobId,local.jobId);
+  assert.equal(left.last.tabId,null);
+  assert(left.job==null,'retired job may leave only its atomic tombstone');
+  for(const key of ['sourceUrl','filename','saveAs','quality','fps','maxWidth']){
+    assert.equal(left.retry.job[key],local.info[key],'retry must keep original '+key);
+  }
+  assert.equal(navigationReads.source,1,'no automatic retry');
+  assert.deepEqual(await completeIds(),preNavigation);
+  const [recovered]=await Promise.all([browser.waitForEvent('page',{timeout:8000}),navRetry.click()]);
+  const reopenedUrl=await navWait(()=>recovered.url().startsWith(prefix+'/converter.html#')&&recovered.url(),'one new retry converter');
+  assert.notEqual(new URL(reopenedUrl).hash.slice(1),local.jobId);
+  const secondClick=await panel.evaluate(jobId=>chrome.runtime.sendMessage({type:'mfgx:retryClosedGif',jobId}),local.jobId);
+  assert.equal(secondClick.ok,false,'a stale retry cannot schedule another attempt');
+  await navWait(()=>navigationReads.source===2,'one retry of original');
+  releaseNavigation('source',2);
+  await recovered.getByText('GIF saved.',{exact:true}).waitFor({timeout:25000});
+  const onlyNew=await panel.evaluate(async ids=>(await chrome.downloads.search({state:'complete'}))
+    .filter(row=>!ids.includes(row.id)),preNavigation);
+  assert.equal(onlyNew.length,1);
+  const savedPath=await fs.realpath(onlyNew[0].filename);
+  const scope=path.relative(dir,savedPath);
+  assert(scope&&!scope.startsWith('..')&&!path.isAbsolute(scope),'read only fixture-owned download');
+  const newGif=await fs.readFile(savedPath);
+  assert.equal(newGif.length,onlyNew[0].fileSize);
+  assert.deepEqual([newGif.readUInt16LE(6),newGif.readUInt16LE(8)],[32,24]);
+  const newTiming=timing(newGif);
+  assert.ok(newTiming.frames>1&&newTiming.delays.every(x=>x>=2));
+  assert.equal(newTiming.durationMs,500);
+  assert.equal(local.converter.url(),replacement,'no focus, refetch or navigation back of unrelated tab');
+  assert.equal(navigationReads.source,2);
+  assert.equal(navigationReplacementReads,0);
+  console.log('GIF converter navigation: original keyboard recovery stored one failure; one explicit retry verified 32x24 GIF with exactly 500 ms. Unrelated page media not requested.');
+
+  const activePanel=await startNavigation('panel');
+  await navStatus.getByText(/503/).waitFor({timeout:12000});
+  await navWait(async()=> (await readJob(activePanel.jobId)).last?.jobId===activePanel.jobId,'current sidebar failure');
+  await navigateTracked(activePanel);
+  await navOpen.click();
+  await navStatus.getByText(/503.*converter was left/i).waitFor({timeout:12000});
+  await navRetry.waitFor();
+  const closedPanel=await readJob(activePanel.jobId);
+  assert.equal(closedPanel.retry.job.sourceUrl,activePanel.info.sourceUrl);
+  assert.equal(await navOpen.isVisible(),false);
+  assert.equal(navigationReads.panel,2,'reconciling an already-failed converter cannot refetch it');
+  assert.equal(activePanel.converter.url(),replacement);
+
+  // Separate saving-state test: touch only this disposable converter's final
+  // download API call. It observes the real Save As option without a dialog or
+  // file write, and lets the worker report that it was interrupted while saving.
+  const saveCount=await completeIds();
+  const saving=await startNavigation('saving',true);
+  await navWait(()=>navigationReads.saving===1,'held Save As input');
+  await saving.converter.evaluate(()=>{
+    const hold=options=>{
+      globalThis.mfgxAuthoredSaveAsCalled=options.saveAs===true;
+      return new Promise(()=>{});
+    };
+    chrome.downloads.download=hold;
+    if(chrome.downloads.download!==hold)throw Error('The authored save hold could not be installed.');
+  });
+  releaseNavigation('saving',1);
+  await navWait(async()=> (await readJob(saving.jobId)).job?.stage==='saving'&&
+    await saving.converter.evaluate(()=>globalThis.mfgxAuthoredSaveAsCalled===true),'saving stage acknowledged');
+  await navigateTracked(saving);
+  await sourceOpenNavigation(saving);
+  await navStatus.getByText(/converter was left while saving.*Check Downloads/i).waitFor({timeout:12000});
+  assert.equal(await navRetry.isVisible(),false);
+  const uncertain=await readJob(saving.jobId);
+  assert.equal(uncertain.last.jobId,saving.jobId);
+  assert.equal(uncertain.retry,null);
+  assert.deepEqual(await completeIds(),saveCount);
+  assert.equal(navigationReads.saving,1);
+  assert.equal(navigationReplacementReads,0);
+  console.log('GIF converter navigation: sidebar recovered a known failed worker; Save As uncertainty did not offer duplicate retry or save.');
   console.log(JSON.stringify({gifLengthMismatchNotReportedSaved:true,extension:true,repeatReadOnce:true,failedAfter503:true,persistentAcrossSidebarReload:true,retryDownloadBytes:gif.length,unplannedClosureReported:true,alternateAfterReload:true}));
  }finally{
    for(const h of held)h.destroy();
