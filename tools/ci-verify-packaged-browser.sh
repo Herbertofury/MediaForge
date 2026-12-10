@@ -11,7 +11,7 @@ unzip -q artifacts/release/*-Chromium.zip -d "$runtime"
 case "$lane" in
   streams)
 node tools/zip-worker-browser.mjs
-node tools/gif-recovery-browser.cjs
+MFGX_GIF_RECOVERY_MODE=packaged MFGX_EXTENSION_DIR="$runtime" node tools/gif-recovery-browser.cjs
 node tools/creator-selection-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/gif-tail-browser.cjs
 MFGX_FPS_TEXTURED=1 MFGX_FPS_TARGETS=50 MFGX_EXTENSION_DIR="$runtime" node tools/gif-fps-browser.cjs
