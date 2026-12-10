@@ -1,11 +1,12 @@
 'use strict';
 const assert=require('node:assert/strict'),fs=require('node:fs/promises'),path=require('node:path'),os=require('node:os'),http=require('node:http');
-const {chromium}=require('playwright');
+const {resolveGifRecoveryExtensionDir}=require('./gif-recovery-extension-dir.cjs');
 const {timing}=require('./gif-file-timing.cjs');
 (async()=>{
+ const extension=await resolveGifRecoveryExtensionDir(path.resolve(__dirname,'..'));
+ const {chromium}=require('playwright');
  const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||os.tmpdir());
  const dir=await fs.mkdtemp(path.join(parent,'mfgx-recovery-'));
- const extension=process.env.MFGX_EXTENSION_DIR||path.resolve(__dirname,'..');
  let browser,server,held=[],requests=0,closedRetryRequests=0,deniedReads=0,verifyResponse,sourceReads=0,sourceRecovered=false;
  let problemReads=0,problemClosed=false;
  const sourceRequests=[];
