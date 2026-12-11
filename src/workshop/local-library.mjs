@@ -167,12 +167,12 @@ export const MAX_BACKUP_BYTES=4*1024*1024+4096;
 export const MAX_LIBRARY_BACKUP_BYTES=MAX_COPIES*(4*Math.ceil(MAX_LIBRARY_BYTES/3)+96)+4096;
 const largeBackupPrefix='{"format":"mediaforge-inactive-library","version":2,"files":[';
 
-async function readBackupSnapshot(selected) {
+async function readBackupSnapshot(selected,{includeStorage=false}={}) {
   const ids=Array.isArray(selected)&&selected.length<=MAX_BACKUP_COPIES?Array.from(selected):null;
   if(selected!==undefined&&(!ids?.length||ids.some(id=>typeof id!=='string'||!/^[a-f0-9]{64}$/u.test(id))||
      new Set(ids).size!==ids.length))
     throw Error('Choose 1 to 12 different saved originals for this backup.');
-  const {copies,overLimit}=await transaction([metadata,originals],'readonly',(tx,done)=>{
+  const snapshot=await transaction([metadata,originals],'readonly',(tx,done)=>{
     const entries=tx.objectStore(metadata),files=tx.objectStore(originals);
     if(ids){
       const result=ids.map(id=>({id}));
@@ -192,14 +192,23 @@ async function readBackupSnapshot(selected) {
         const request=files.get(copy.entry.id);
         request.onsuccess=()=>{copy.bytes=request.result;};
       }
-      done({copies:result});
+      const snapshot={copies:result};
+      if(includeStorage){
+        // Unlisted keys still occupy capacity. Never read their contents.
+        const listed=new Set(result.map(({entry})=>entry.id));
+        const keys=files.getAllKeys(undefined,MAX_COPIES+1);
+        keys.onsuccess=()=>{
+          snapshot.storage={occupied:keys.result.length,unmatched:keys.result.filter(key=>!listed.has(key)).length};
+        };
+      }
+      done(snapshot);
     };
   });
-  if(overLimit)throw Error('This library exceeds the local capacity limit. Nothing was downloaded.');
-  return copies;
+  if(snapshot.overLimit)throw Error('This library exceeds the local capacity limit. Nothing was downloaded.');
+  return snapshot;
 }
 async function readBackupCopies(selected) {
-  const copies=await readBackupSnapshot(selected);
+  const {copies}=await readBackupSnapshot(selected);
   if(copies.some(({entry,bytes})=>!entry||!(bytes instanceof ArrayBuffer)))
     throw Error('A selected original is missing. Refresh the library and try again. Nothing was downloaded.');
   copies.sort((a,b)=>a.entry.id.localeCompare(b.entry.id));
@@ -218,13 +227,13 @@ export async function localOriginalIssue(entry,bytes){
 }
 
 export async function auditInactiveLibrary(){
-  const copies=await readBackupSnapshot();
+  const {copies,storage}=await readBackupSnapshot(undefined,{includeStorage:true});
   const issues=[];
   for(const {entry,bytes} of copies){
     const state=await localOriginalIssue(entry,bytes);
     if(state)issues.push({state,id:String(entry.id).slice(0,64),name:String(entry.name??'').slice(0,160)});
   }
-  return {count:copies.length,issues};
+  return {count:copies.length,issues,storage};
 }
 
 export async function exportSourceArchive(selected) {

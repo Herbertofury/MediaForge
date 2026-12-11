@@ -228,6 +228,11 @@ const {chromium}=require('playwright');
         await probe.goto(page.url());
         await probe.getByText('My inactive scripts',{exact:true}).click();
         await probe.getByText('Back up or restore inactive copies',{exact:true}).click();
+        await probe.getByRole('button',{name:'Check saved originals',exact:true}).click();
+        const expectedAudit='119 of 119 originals matched their saved fingerprints. 1 stored original has no library entry. Original storage: 120 of 120 slots used. Nothing changed.';
+        await probe.getByText(expectedAudit,{exact:true}).waitFor();
+        assert.doesNotMatch(await probe.locator('#library-audit-status').textContent(),new RegExp(orphan.id.slice(0,12),'u'));
+        await verifyNoNewCopy();
         const localBackup=Buffer.from(JSON.stringify({format:'mediaforge-inactive-library',version:1,
           files:[{sha256:novelId,base64:novel.toString('base64')}]}));
         await probe.getByLabel('Choose a Workshop backup',{exact:true}).setInputFiles({name:'orphan-capacity.json',mimeType:'application/json',buffer:localBackup});

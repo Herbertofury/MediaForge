@@ -1343,15 +1343,29 @@ libraryAudit.addEventListener('click',async()=>{
   if(state==='canceled'){libraryAuditStatus.textContent='Integrity check canceled. Nothing changed.';return;}
   if(state==='deadline'){libraryAuditStatus.textContent='The integrity check timed out. Nothing changed.';return;}
   const report=data?.ok===true?data.audit:null;
+  const storage=report?.storage;
   if(!report||!Number.isInteger(report.count)||report.count<0||report.count>MAX_COPIES||
-     !Array.isArray(report.issues)||report.issues.length>report.count){
+     !Array.isArray(report.issues)||report.issues.length>report.count||
+     !Number.isInteger(storage?.occupied)||storage.occupied<0||storage.occupied>MAX_COPIES+1||
+     !Number.isInteger(storage.unmatched)||storage.unmatched<0||storage.unmatched>storage.occupied){
     libraryAuditStatus.textContent='Could not verify the library. Nothing changed.';return;
   }
   const issues=report.issues;
-  if(!report.count){libraryAuditStatus.textContent='No inactive originals to check.';return;}
+  if(!report.count&&!storage.unmatched){libraryAuditStatus.textContent='No inactive originals to check.';return;}
   const count=report.count-issues.length;
-  libraryAuditStatus.textContent=count+' of '+report.count+' originals matched their saved fingerprints.'+
-    (issues.length?' See the affected copies below. Nothing changed.':'');
+  let summary=report.count?count+' of '+report.count+' originals matched their saved fingerprints.':'No listed originals to check.';
+  if(issues.length)summary+=' See the affected copies below.';
+  if(storage.unmatched){
+    if(storage.occupied>MAX_COPIES){
+      summary+=' At least '+storage.unmatched+' stored original'+(storage.unmatched===1?' has':'s have')+
+        ' no library entry. Original storage: at least '+storage.occupied+' records; limit '+MAX_COPIES+'.';
+    }else{
+      summary+=' '+storage.unmatched+' stored original'+(storage.unmatched===1?' has':'s have')+
+        ' no library entry. Original storage: '+storage.occupied+' of '+MAX_COPIES+' slots used.';
+    }
+  }
+  if(issues.length||storage.unmatched)summary+=' Nothing changed.';
+  libraryAuditStatus.textContent=summary;
   for(const {name,id,state} of issues){
     const hint=state==='missing'?'Original file missing. Restore a verified backup.':
       'Stored bytes do not match. Export unaffected copies and review this entry before removing it.';
