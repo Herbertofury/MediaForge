@@ -117,3 +117,71 @@ test('ambiguous, foreign, oversized or over-capacity backups cannot partially re
  assert.equal(target.value,before);
  assert.equal(target.writes,MAX_SAVED-1);
 });
+
+
+test('GitHub case aliases share one saved identity without changing the displayed URL or label',async()=>{
+ const {readSaved,setSaved}=await core;
+ const store=memory();
+ const first=entry('github','https://github.com/Example-Team/Reader.One','My label');
+ const alias=entry('github','https://github.com/example-team/reader.one','Different label');
+ assert.equal(setSaved(store,first,true).changed,true);
+ assert.equal(setSaved(store,alias,true).changed,false);
+ assert.deepEqual(readSaved(store),[first]);
+ assert.equal(store.writes,1);
+ const distinct=entry('github','https://github.com/example-team/reader.two');
+ assert.equal(setSaved(store,distinct,true).changed,true);
+ assert.equal(setSaved(store,alias,false).changed,true);
+ assert.deepEqual(readSaved(store),[distinct]);
+ assert.equal(store.writes,3);
+});
+
+test('legacy GitHub aliases keep the first shelf entry without rewriting stored data',async()=>{
+ const {buildSavedBackup,previewSavedBackup,readSaved}=await core;
+ const store=memory();
+ const first=entry('github','https://github.com/EXAMPLE/Reader','First on shelf');
+ const alias=entry('github','https://github.com/example/reader','Second name');
+ const other=entry('gitlab','https://gitlab.com/example/reader');
+ store.value=JSON.stringify([first,other,alias]);
+ const original=store.value;
+ assert.deepEqual(readSaved(store),[first,other]);
+ assert.deepEqual(previewSavedBackup(Buffer.from(buildSavedBackup(store))),[first,other]);
+ assert.equal(store.value,original);
+ assert.equal(store.writes,0);
+ store.value=JSON.stringify([first,alias,{...alias,name:'Exact repeat'}]);
+ assert.throws(()=>readSaved(store),/could not be read/);
+ assert.equal(store.writes,0);
+});
+
+test('restore does not spend shelf capacity on a GitHub alias already saved',async()=>{
+ const {MAX_SAVED,restoreSavedBackup,previewSavedBackup,setSaved}=await core;
+ const store=memory();
+ const first=entry('github','https://github.com/Example/Toolkit','Local name');
+ const alias=entry('github','https://github.com/example/toolkit','Backup name');
+ setSaved(store,first,true);
+ for(let i=1;i<MAX_SAVED;i++)setSaved(store,entry('greasyfork','https://greasyfork.org/en/scripts/'+i),true);
+ const original=store.value;
+ const reviewed=previewSavedBackup(Buffer.from(JSON.stringify({format:'mediaforge-saved-listings',version:1,listings:[alias]})));
+ const result=restoreSavedBackup(store,reviewed);
+ assert.equal(result.added,0);
+ assert.equal(result.skipped,1);
+ assert.equal(result.rows.at(-1).name,'Local name');
+ assert.equal(store.value,original);
+ assert.equal(store.writes,MAX_SAVED);
+});
+
+test('restore accepts old mixed-case backups while keeping distinct providers and repositories',async()=>{
+ const {previewSavedBackup,restoreSavedBackup,setSaved}=await core;
+ const store=memory();
+ const first=entry('github','https://github.com/Example/Toolkit','First');
+ const alias=entry('github','https://github.com/example/toolkit','Alias');
+ const other=entry('github','https://github.com/Example/Different');
+ const gitlab1=entry('gitlab','https://gitlab.com/Example/Toolkit');
+ const gitlab2=entry('gitlab','https://gitlab.com/example/toolkit');
+ const encode=listings=>Buffer.from(JSON.stringify({format:'mediaforge-saved-listings',version:1,listings}));
+ const reviewed=previewSavedBackup(encode([first,alias,other,gitlab1,gitlab2]));
+ assert.deepEqual(restoreSavedBackup(store,reviewed),{rows:[first,other,gitlab1,gitlab2],added:4,skipped:1});
+ assert.equal(store.writes,1);
+ assert.throws(()=>previewSavedBackup(encode([first,first])),/invalid or repeated/);
+ assert.throws(()=>setSaved(store,{...alias,url:alias.url+'?raw=1'},true),/could not be verified/);
+ assert.equal(store.writes,1);
+});

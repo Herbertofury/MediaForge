@@ -1866,7 +1866,7 @@ projectAdd.addEventListener('click',()=>{
   }catch(error){projectStatus.textContent=error.message;}
 });
 
-import {SAVED_KEY,SAVED_BACKUP_BYTES,readSaved,setSaved,manualSavedListing,buildSavedBackup,previewSavedBackup,restoreSavedBackup} from './src/workshop/catalog-saved.mjs';
+import {SAVED_KEY,SAVED_BACKUP_BYTES,readSaved,setSaved,savedListingKey,manualSavedListing,buildSavedBackup,previewSavedBackup,restoreSavedBackup} from './src/workshop/catalog-saved.mjs';
 const remoteForm=document.getElementById('catalog-remote-form');
 const remoteProvider=document.getElementById('catalog-remote-provider');
 const catalogProviders=Object.freeze({greasyfork:'Greasy Fork',scriptcat:'ScriptCat',github:'GitHub',gitlab:'GitLab',codeberg:'Codeberg',openuserjs:'OpenUserJS',gist:'GitHub Gists',both:'Greasy Fork and ScriptCat',all:'all five catalogs'});
@@ -1959,8 +1959,9 @@ function refreshSaved(rows,readFailed=false){
   savedReadFailed=readFailed;
   savedBackupDownload.disabled=savedBackupWriting||savedReadFailed||rows.length===0;
   const urls=new Set(rows.map(row=>row.url));
+  const keys=new Set(rows.map(row=>savedListingKey(row.url)));
   for(const button of remoteRows.querySelectorAll('[data-save-url]')){
-    const saved=urls.has(button.dataset.saveUrl);
+    const saved=keys.has(savedListingKey(button.dataset.saveUrl));
     button.setAttribute('aria-pressed',String(saved));
     button.textContent=saved?'Saved':'Save listing';
   }
@@ -2173,7 +2174,8 @@ function appendCatalogRows(source,rows){
       const byline=element('p',provider+(row.authors.length?' · '+row.authors.join(', '):'')+(row.version?' · '+row.version:''));
       const review=element('a',(isRepository(source)?'Review repository on ':'Review listing on ')+provider);
       review.href=row.url;review.target='_blank';review.rel='noopener noreferrer';
-      const saved=savedCache.some(entry=>entry.url===row.url);
+      const key=savedListingKey(row.url);
+      const saved=savedCache.some(entry=>savedListingKey(entry.url)===key);
       const save=element('button',saved?'Saved':'Save listing');
       save.type='button';save.className='button button-quiet';save.dataset.saveUrl=row.url;
       save.setAttribute('aria-label','Save '+row.name);save.setAttribute('aria-pressed',String(saved));
