@@ -136,6 +136,33 @@ const {chromium}=require('playwright');
     const changed=Buffer.from(mismatched.base64,'base64');
     changed[changed.length-1]^=1;
     await changeFixtureBody({id:mismatched.sha256,base64:changed.toString('base64')});
+    let refusedDownloads=0;
+    const sawRefusedDownload=()=>{refusedDownloads++;};
+    page.on('download',sawRefusedDownload);
+    await page.evaluate(()=>{
+      const original=URL.createObjectURL;
+      const probe=globalThis.__workshopCopyProbe={original,count:0};
+      URL.createObjectURL=function(...args){probe.count++;return Reflect.apply(original,this,args);};
+    });
+    const filter=page.locator('#local-library-query');
+    try{
+      for(const [id,message] of [[missing,'Original file is missing. Nothing was downloaded. Restore a verified backup.'],
+        [mismatched.sha256,'Stored bytes do not match the saved fingerprint. Nothing was downloaded. Check saved originals.']]){
+        await filter.fill(id.slice(0,12));
+        const row=page.locator('#local-library-rows').getByText('SHA-256 '+id,{exact:true}).locator('xpath=..');
+        await row.getByRole('button',{name:/^Download copy of /}).click();
+        await page.locator('#local-library-status').filter({hasText:message}).waitFor();
+      }
+      assert.equal(await page.evaluate(()=>globalThis.__workshopCopyProbe.count),0);
+      assert.equal(refusedDownloads,0);
+    }finally{
+      page.off('download',sawRefusedDownload);
+      await page.evaluate(()=>{
+        URL.createObjectURL=globalThis.__workshopCopyProbe.original;
+        delete globalThis.__workshopCopyProbe;
+      });
+      await filter.fill('');
+    }
     const audit=page.getByRole('button',{name:'Check saved originals',exact:true});
     await audit.click();
     await page.getByText('118 of 120 originals matched their saved fingerprints. See the affected copies below. Nothing changed.',{exact:true}).waitFor();
