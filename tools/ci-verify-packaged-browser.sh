@@ -25,8 +25,9 @@ MFGX_GIF_QUALITY=fast MFGX_EXTENSION_DIR="$runtime" node tools/gif-rust-browser.
 MFGX_TEMP_ROOT="$work_root" node tools/workshop-native-userscripts-browser.mjs
 vm_fixture="$work_root/manager-fixture"
 mkdir "$vm_fixture"
-python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" "$vm_fixture/tampermonkey-export.json" <<'PY'
+python3 -B - "$vm_fixture/manager.zip" "$vm_fixture/scriptcat.zip" "$vm_fixture/greasemonkey.zip" "$vm_fixture/tampermonkey-export.json" "$vm_fixture/greasemonkey-full.zip" "$vm_fixture/greasemonkey-full.sha256" <<'PY'
 import base64, json, sys, zipfile
+from hashlib import sha256
 scripts = {"Fixture one": "alpha", "Fixture two": "beta"}
 manifest = {"scripts": {}, "values": {}, "settings": {"not": "transferred"}}
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
@@ -62,15 +63,38 @@ for i, (_, namespace) in enumerate(scripts.items()):
                  "requires": [{"source": "private fixture is not an original"}]})
 with open(sys.argv[4], "x", encoding="utf-8") as export:
     json.dump({"version": "1", "scripts": twin, "settings": {"ignored": "fixture"}}, export)
+
+# Authored Greasemonkey archive shape, not an official export.
+fingerprints = []
+with zipfile.ZipFile(sys.argv[5], "x", zipfile.ZIP_DEFLATED) as archive:
+    for i in range(120):
+        name = f"GM full {i:03}"
+        filename = name + ".user.js"
+        url = "https://example.invalid/" + filename.replace(" ", "%20") if i % 2 else None
+        if url:
+            filename = filename.replace(" ", "%20")
+        body = (f"// ==UserScript==\r\n// @name {name}\r\n// @namespace gm-fixture-{i:03}\r\n"
+                f"// ==/UserScript==\r\n// caf\u00e9 {i}\r\n"
+                "globalThis.managerBackupExecuted=true;\r\n").encode("utf-8")
+        if i % 3 == 0:
+            body = b"\xef\xbb\xbf" + body
+        fingerprints.append(sha256(body).hexdigest())
+        archive.mkdir(name)
+        archive.writestr(f"{name}/{filename}", body)
+        archive.writestr(f"{name}/.gm.json", json.dumps({"downloadUrl": url, "enabled": bool(i % 2)}))
+        archive.writestr(f"{name}/.stored.json", '{"notTransferred":"synthetic"}')
+with open(sys.argv[6], "x", encoding="ascii", newline="\n") as inventory:
+    inventory.write("\n".join(fingerprints) + "\n")
 PY
 python3 -B tools/workshop_vm_backup.py "$vm_fixture/manager.zip" --inactive-backup "$vm_fixture/workshop.json"
 python3 -B tools/workshop_vm_backup.py "$vm_fixture/scriptcat.zip" --manager scriptcat --inactive-backup "$vm_fixture/scriptcat.json"
 python3 -B tools/workshop_vm_backup.py "$vm_fixture/greasemonkey.zip" --manager greasemonkey --inactive-backup "$vm_fixture/greasemonkey.json"
+python3 -B tools/workshop_vm_backup.py "$vm_fixture/greasemonkey-full.zip" --manager greasemonkey --expected-count 120 --expected-sha256 "$vm_fixture/greasemonkey-full.sha256" --inactive-backup "$vm_fixture/greasemonkey-full.json"
 python3 -B tools/workshop_vm_backup.py "$vm_fixture/tampermonkey-export.json" --manager tampermonkey-json --inactive-backup "$vm_fixture/tampermonkey.json"
 MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_VM_DIRECT_BACKUP="$vm_fixture/manager.zip" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_SC_DIRECT_BACKUP="$vm_fixture/scriptcat.zip" MFGX_GM_DIRECT_BACKUP="$vm_fixture/greasemonkey.zip" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_TM_CONVERTED_BACKUP="$vm_fixture/tampermonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-playback-sample-browser.cjs
-MFGX_FULL_MANAGER=1 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-complete-backup-browser.cjs
+MFGX_SYNTHETIC_GM_FIXTURE_DIR="$vm_fixture" MFGX_FULL_MANAGER=1 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-complete-backup-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-permissions-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
 MFGX_WORKSHOP_PAGE_CPU_RATE=4 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs

@@ -304,15 +304,20 @@ const {chromium}=require('playwright');
       console.log('Workshop manager full count: loaded 120 exact inactive originals each from Violentmonkey and Tampermonkey fixtures; refused a 121-copy backup.');
       console.log('Workshop CLI backup: 120 originals converted without modifying the ZIP and restored with exact digests in the packaged browser.');
     }
-    if(process.env.MFGX_VENDOR_ARCHIVE){
-      const label={scriptcat:'ScriptCat',violentmonkey:'Violentmonkey'}[process.env.MFGX_VENDOR_MANAGER];
-      assert.ok(label,'Supported official archive fixture only');
-      const archive=await fs.readFile(process.env.MFGX_VENDOR_ARCHIVE);
-      const converted=await fs.readFile(process.env.MFGX_VENDOR_CONVERTED);
+    const syntheticDir=process.env.MFGX_SYNTHETIC_GM_FIXTURE_DIR;
+    if(process.env.MFGX_VENDOR_ARCHIVE||syntheticDir){
+      assert.ok(!(syntheticDir&&process.env.MFGX_VENDOR_ARCHIVE),'Select either authored or official archive evidence.');
+      const label=syntheticDir?'Greasemonkey':{scriptcat:'ScriptCat',violentmonkey:'Violentmonkey'}[process.env.MFGX_VENDOR_MANAGER];
+      assert.ok(label,'Supported archive fixture only');
+      const evidence=syntheticDir?'synthetic Greasemonkey 4.14-shaped':'real '+label;
+      const archive=await fs.readFile(syntheticDir?path.join(syntheticDir,'greasemonkey-full.zip'):process.env.MFGX_VENDOR_ARCHIVE);
+      const converted=await fs.readFile(syntheticDir?path.join(syntheticDir,'greasemonkey-full.json'):process.env.MFGX_VENDOR_CONVERTED);
+      const inventoryPath=syntheticDir?path.join(syntheticDir,'greasemonkey-full.sha256'):process.env.MFGX_VENDOR_EXPECTED_INVENTORY;
       const review=JSON.parse(converted);
       const count=review.files.length;
       assert.equal(review.version,2);
       assert.ok(count>=13&&count<=120);
+      if(syntheticDir)assert.equal(count,120);
       const hashes=review.files.map(f=>[f.sha256,digest(Buffer.from(f.base64,'base64'))]);
       assert.ok(hashes.every(([recorded,actual])=>recorded===actual));
       const expected=hashes.map(([hash])=>hash).sort();
@@ -323,20 +328,21 @@ const {chromium}=require('playwright');
       await clear();
       const countInput=page.getByLabel('Expected originals (optional)',{exact:true});
       let fingerprints,inventory;
-      if(process.env.MFGX_VENDOR_EXPECTED_INVENTORY){
-        inventory=(await fs.readFile(process.env.MFGX_VENDOR_EXPECTED_INVENTORY,'utf8')).trimEnd().split(/\r?\n/u);
+      if(inventoryPath){
+        inventory=(await fs.readFile(inventoryPath,'utf8')).trimEnd().split(/\r?\n/u);
         assert.deepEqual([...inventory].sort(),expected,'independent originals must agree with the converter');
         await page.getByText('Verify exact originals (optional)',{exact:true}).click();
         fingerprints=page.getByLabel('Expected SHA-256 fingerprints',{exact:true});
       }
       for(const [file,buffer,detect] of [
-        ['official.zip',archive,label+' local backup.'],
+        [syntheticDir?'synthetic-gm-full.zip':'official.zip',archive,syntheticDir?'Greasemonkey 4 local backup.':label+' local backup.'],
         ['converted.json',converted,null],
       ]){
         await countInput.fill(String(count-1));
         await picker.setInputFiles({name:file,mimeType:'application/octet-stream',buffer});
         await page.getByText(count+' verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
         if(detect)await page.getByText(detect,{exact:false}).waitFor();
+        if(syntheticDir)assert.match(await page.locator('#backup-count-status').innerText(),/Expected 119 originals, but this backup contains 120\. Nothing was restored\./u);
         assert.equal(await restore.isEnabled(),false);
         await countInput.fill(String(count));
         if(fingerprints){
@@ -360,10 +366,11 @@ const {chromium}=require('playwright');
           }));
         });
         assert.deepEqual(restored.sort(),expected);
+        if(syntheticDir)assert.equal(await page.evaluate(()=>Boolean(globalThis.managerBackupExecuted)),false);
         await clear();
       }
-      console.log('Workshop real '+label+' archive: '+count+' inactive originals matched through direct ZIP and CLI conversion; wrong counts wrote nothing.');
-      if(fingerprints)console.log('Workshop real '+label+' inventory: '+count+' independent fingerprints; same-count substitution refused, corrected inventory restored exact bytes.');
+      console.log('Workshop '+evidence+' archive: '+count+' inactive originals matched through direct ZIP and CLI conversion; wrong counts wrote nothing.');
+      if(fingerprints)console.log('Workshop '+evidence+' inventory: '+count+' independent fingerprints; same-count substitution refused, corrected inventory restored exact bytes.');
     }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');
