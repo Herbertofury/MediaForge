@@ -71,7 +71,12 @@ async function studioLifecycle(actions={}){
   const begin=page.indexOf("const editorFile=document.getElementById('source-editor-file');");
   const end=page.indexOf('const draftReviewStatus=',begin);
   assert.ok(begin>=0&&end>begin);
-  runInNewContext(page.slice(begin,end),{
+  // Evaluate the real shared receipt definitions before the editor save block.
+  const receiptsBegin=page.indexOf('const recoveredLibraryCopy=');
+  const conflictReceipt=page.indexOf('const conflictedLibraryCopy=',receiptsBegin);
+  const receiptsEnd=page.indexOf('\n',conflictReceipt);
+  assert.ok(receiptsBegin>=0&&conflictReceipt>receiptsBegin&&receiptsEnd>conflictReceipt&&receiptsEnd<begin);
+  runInNewContext(page.slice(receiptsBegin,receiptsEnd)+'\n'+page.slice(begin,end),{
     window,document:{getElementById:node},ArrayBuffer,Blob,
     DRAFT_LIMIT:256*1024,openSourceDraft,exportSourceDraft,
     clearDraftReview(){},clearDraftSyntax(){},clearCompanionCheck(){},renderLocalCopies(){},
@@ -162,4 +167,28 @@ test('inactive library refusal protects the draft; confirmed storage clears the 
   result='saved';
   await save.fire('click');
   await studio.guarded(false);
+});
+
+test('a conflicting stored copy keeps the edited bytes open; recovery clears the leave guard',async()=>{
+  let result='integrity-conflict',calls=0;
+  const studio=await studioLifecycle({save:async snapshot=>{
+    calls++;
+    assert.equal(text(await snapshot.bytes.arrayBuffer()),'\uFEFFconst authored = 2;\r\n');
+    return result;
+  }});
+  await studio.open('\uFEFFconst authored = 1;\r\n');
+  await studio.edit('const authored = 2;\n');
+  const save=studio.node('source-editor-save'),status=studio.node('source-editor-status');
+  await save.fire('click');
+  assert.equal(status.textContent,'The saved copy does not match these bytes. Nothing was overwritten. Check saved originals.');
+  assert.equal(studio.node('source-editor-draft').hidden,false);
+  assert.equal(studio.node('source-editor-text').value,'const authored = 2;\n');
+  assert.equal(save.disabled,false);
+  await studio.guarded(true);
+  result='recovered';
+  await save.fire('click');
+  assert.equal(status.textContent,'Missing original recovered from the selected bytes. Nothing was installed or run.');
+  assert.equal(studio.node('source-editor-text').value,'const authored = 2;\n');
+  await studio.guarded(false);
+  assert.equal(calls,2);
 });
