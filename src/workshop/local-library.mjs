@@ -205,15 +205,18 @@ async function readBackupCopies(selected) {
   return copies;
 }
 
+export async function localOriginalIssue(entry,bytes){
+  if(bytes===undefined)return 'missing';
+  if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>MAX_LIBRARY_BYTES||bytes.byteLength!==entry.size)
+    return 'mismatch';
+  return (await fingerprintLocalBytes(bytes)).id===entry.id?null:'mismatch';
+}
+
 export async function auditInactiveLibrary(){
   const copies=await readBackupSnapshot();
   const issues=[];
   for(const {entry,bytes} of copies){
-    let state=null;
-    if(bytes===undefined)state='missing';
-    else if(!(bytes instanceof ArrayBuffer)||!bytes.byteLength||bytes.byteLength>MAX_LIBRARY_BYTES||bytes.byteLength!==entry.size)
-      state='mismatch';
-    else if((await fingerprintLocalBytes(bytes)).id!==entry.id)state='mismatch';
+    const state=await localOriginalIssue(entry,bytes);
     if(state)issues.push({state,id:String(entry.id).slice(0,64),name:String(entry.name??'').slice(0,160)});
   }
   return {count:copies.length,issues};

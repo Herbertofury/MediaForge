@@ -5,7 +5,7 @@ import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-p
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, parseBackupInventory, compareBackupInventory, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, parseBackupInventory, compareBackupInventory, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, localOriginalIssue, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
@@ -1195,7 +1195,14 @@ function drawLocalCopies(){
         recover.disabled=true;
         try {
           const bytes=await readLocalCopy(entry.id);
-          if (!(bytes instanceof ArrayBuffer)) throw Error('Copy no longer exists');
+          const issue=await localOriginalIssue(entry,bytes);
+          if (!recover.isConnected) return;
+          if (issue) {
+            sayLocal(issue==='missing'
+              ?'Original file is missing. Nothing was downloaded. Restore a verified backup.'
+              :'Stored bytes do not match the saved fingerprint. Nothing was downloaded. Check saved originals.');
+            return;
+          }
           const href=URL.createObjectURL(new Blob([bytes],{type:'application/octet-stream'}));
           const link=element('a','');
           link.href=href;
