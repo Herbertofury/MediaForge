@@ -36,6 +36,54 @@ main
         self.assertIn("booted with runner libraries", out.stdout)
         self.assertNotIn("install-deps", out.stdout)
         self.assertNotIn("unexpected privileged install", out.stdout)
+        self.assertIn("ffmpeg-ready", out.stdout)
+        self.assertIn("ffprobe-ready", out.stdout)
+
+    def test_missing_media_tool_scopes_apt_and_fails_closed(self):
+        fixture = r'''
+export GITHUB_ACTIONS=true RUNNER_OS=Linux
+npx(){ :; }
+verify_chromium(){ :; }
+use_official_archive(){ printf 'normalize %s\n' "$*"; }
+retry_apt(){ "$@"; }
+command(){
+  if [[ "$*" == '-v ffprobe' ]]; then return 1; fi
+  builtin command "$@"
+}
+test(){
+  if [[ "$*" == '-s /etc/apt/sources.list.d/ubuntu.sources' ]]; then
+    [[ "$FAKE_UBUNTU_SOURCES" == 1 ]]; return
+  fi
+  builtin test "$@"
+}
+sudo(){
+  printf '%s\n' "$*"
+  if [[ "${@: -1}" == update ]]; then return "$FAKE_UPDATE_RC"; fi
+}
+ffmpeg(){ echo ffmpeg-ready; }
+ffprobe(){ echo ffprobe-ready; }
+'''
+        sources = "/etc/apt/sources.list.d/ubuntu.sources"
+        apt = f"apt-get -o Dir::Etc::sourcelist={sources} -o Dir::Etc::sourceparts=/dev/null"
+        update = apt + " -q -o APT::Update::Error-Mode=any --no-list-cleanup update"
+        install = apt + " install -y --no-install-recommends ffmpeg"
+        for have_sources, update_rc, expected_rc, calls in (
+                (1, 0, 0, [update, install]),
+                (1, 100, 100, [update]),
+                (0, 0, 1, [])):
+            with self.subTest(have_sources=have_sources, update_rc=update_rc):
+                out = self.invoke(fixture + f"\nFAKE_UBUNTU_SOURCES={have_sources} "
+                                  f"FAKE_UPDATE_RC={update_rc} main\n")
+                self.assertEqual(out.returncode, expected_rc, out.stderr)
+                self.assertEqual([line for line in out.stdout.splitlines()
+                                  if line.startswith("apt-get ")], calls)
+                self.assertEqual([line for line in out.stdout.splitlines()
+                                  if line.startswith("normalize ")],
+                                 [f"normalize {sources}"] if have_sources else [])
+                self.assertEqual("ffmpeg-ready" in out.stdout, expected_rc == 0)
+                self.assertEqual("ffprobe-ready" in out.stdout, expected_rc == 0)
+                if not have_sources:
+                    self.assertIn("Official Ubuntu APT sources are unavailable", out.stderr)
 
     def test_missing_browser_dependency_runs_official_fallback_then_rechecks(self):
         out = self.invoke(r'''

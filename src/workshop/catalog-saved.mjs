@@ -31,6 +31,13 @@ const allowed=(record)=>{
   if((source==='gist'||source==='openuserjs')&&!manual)return null;
   return {source,name,url,...(manual?{manual:true}:{})};
 };
+// Validation stays literal; only GitHub's accepted owner/repository names
+// are case-insensitive. Keep the original URL for display and backups.
+export function savedListingKey(url){
+  const {origin,path}=providers.github;
+  return typeof url==='string'&&url.startsWith(origin+'/')&&path.test(url.slice(origin.length))?
+    url.toLowerCase():url;
+}
 export function manualSavedListing(name,url){
   if(typeof name!=='string'||name.length>160||typeof url!=='string'||url.length>512)
     throw Error('Enter a listing name and a supported HTTPS listing page.');
@@ -47,18 +54,27 @@ export function readSaved(storage){
   const rows=JSON.parse(raw);
   if(!Array.isArray(rows)||rows.length>MAX_SAVED)throw Error('Saved list could not be read.');
   const seen=new Set();
-  return rows.map(row=>{
+  const identities=new Set(),listings=[];
+  for(const row of rows){
     const listing=allowed(row);
     if(!listing||seen.has(listing.url))throw Error('Saved list could not be read.');
     seen.add(listing.url);
-    return listing;
-  });
+    // Older versions allowed aliases. Retain the first shelf entry without
+    // rewriting storage on read. Invalid rows or exact repeats still fail.
+    const key=savedListingKey(listing.url);
+    if(!identities.has(key)){
+      identities.add(key);
+      listings.push(listing);
+    }
+  }
+  return listings;
 }
 export function setSaved(storage,record,save){
   const listing=allowed(record);
   if(!listing)throw Error('This catalog link could not be verified.');
   const rows=readSaved(storage);
-  const index=rows.findIndex(row=>row.url===listing.url);
+  const key=savedListingKey(listing.url);
+  const index=rows.findIndex(row=>savedListingKey(row.url)===key);
   const changed=save?index===-1:index!==-1;
   if(changed){
     if(save){
@@ -108,8 +124,13 @@ export function previewSavedBackup(bytes){
 
 export function restoreSavedBackup(storage,reviewed){
   const incoming=verifiedBackupRows(reviewed);
-  const rows=readSaved(storage),existing=new Set(rows.map(row=>row.url));
-  const newRows=incoming.filter(row=>!existing.has(row.url));
+  const rows=readSaved(storage),existing=new Set(rows.map(row=>savedListingKey(row.url)));
+  const newRows=incoming.filter(row=>{
+    const key=savedListingKey(row.url);
+    if(existing.has(key))return false;
+    existing.add(key);
+    return true;
+  });
   if(rows.length+newRows.length>MAX_SAVED)
     throw Error('This backup would exceed 48 saved listings. Nothing was added.');
   const merged=[...rows,...newRows];

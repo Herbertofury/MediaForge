@@ -30,7 +30,11 @@ retry_apt() {
 }
 
 use_official_archive() {
-  for source in /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources; do
+  local source
+  if (($# == 0)); then
+    set -- /etc/apt/sources.list /etc/apt/sources.list.d/ubuntu.sources
+  fi
+  for source in "$@"; do
     if test -f "$source"; then
       sudo sed -Ei '/^(URIs:|deb )/s@(mirror\+file:/etc/apt/apt-mirrors\.txt|https?://[a-z0-9-]+\.ec2\.archive\.ubuntu\.com/ubuntu/?)([[:space:]]|$)@https://archive.ubuntu.com/ubuntu/\2@g' "$source"
     fi
@@ -69,9 +73,16 @@ main() {
   fi
 
   if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
-    use_official_archive
-    retry_apt sudo apt-get -q -o APT::Update::Error-Mode=any update
-    retry_apt sudo apt-get install -y --no-install-recommends ffmpeg
+    local ubuntu_sources=/etc/apt/sources.list.d/ubuntu.sources
+    if ! test -s "$ubuntu_sources"; then
+      echo 'Official Ubuntu APT sources are unavailable on this runner.' >&2
+      return 1
+    fi
+    # FFmpeg comes from Ubuntu. Do not refresh unrelated vendor repositories.
+    local -a ubuntu_apt=(-o "Dir::Etc::sourcelist=$ubuntu_sources" -o Dir::Etc::sourceparts=/dev/null)
+    use_official_archive "$ubuntu_sources"
+    retry_apt sudo apt-get "${ubuntu_apt[@]}" -q -o APT::Update::Error-Mode=any --no-list-cleanup update
+    retry_apt sudo apt-get "${ubuntu_apt[@]}" install -y --no-install-recommends ffmpeg
   fi
   ffmpeg -version | sed -n '1p'
   ffprobe -version | sed -n '1p'
