@@ -62,6 +62,22 @@ test('same-identity updates disclose changed @require integrity declarations onl
   assert.equal(compareUserscriptMetadata(current,proposed('@require '+target)).requireFragmentReview,undefined);
  }
  const mixed=header('@namespace synthetic-update','@version 2','@require '+url,oldDecl);
- assert.deepEqual(compareUserscriptMetadata(current,mixed).requireFragmentReview,{count:1,rows:[{current:1,proposed:1}]});
+ assert.equal(compareUserscriptMetadata(current,mixed).requireFragmentReview,undefined);
+ assert.equal(globalThis.neverRun,undefined);
+});
+
+test('opaque same-script fragment changes cannot hide a recognized change after the preview cap',async()=>{
+ const {compareUserscriptMetadata}=await import('../src/workshop/script-metadata.js');
+ const opaque=(suffix)=>Array.from({length:13},(_,i)=>'@require https://example.invalid/lib'+i+'.js#'+suffix);
+ const addr='https://example.invalid/pin.js';
+ const current=header('@namespace synthetic-update','@version 1',...opaque('before'),'@require '+addr);
+ const next=header('@namespace synthetic-update','@version 2',...opaque('after'),'@require '+addr+'#sha256='+'ef'.repeat(32));
+ const same=compareUserscriptMetadata(current,next);
+ assert.deepEqual(same.requireFragmentReview,{count:1,rows:[{current:14,proposed:14,checksum:'current-no-fragment'}]});
+ const different=compareUserscriptMetadata(current,next.replace('@namespace synthetic-update','@namespace independent'));
+ assert.equal(different.requireFragmentReview.count,14);
+ assert.equal(different.requireFragmentReview.rows.length,12);
+ assert.deepEqual(different.requireFragmentReview.rows[0],{current:1,proposed:1});
+ assert.doesNotMatch(JSON.stringify(same.requireFragmentReview),/https:|efefef/);
  assert.equal(globalThis.neverRun,undefined);
 });

@@ -262,7 +262,7 @@ function sha256Comparison(current,proposed){
   if(after&&current.size===1&&current.has(null))return 'current-no-fragment';
   return null;
 }
-function compareRequireFragments(before,after){
+function compareRequireFragments(before,after,includeOpaque){
   const index=values=>{
     const entries=new Map();
     for(const [offset,value] of values.entries()){
@@ -284,9 +284,10 @@ function compareRequireFragments(before,after){
     const proposed=later.get(literal);
     if(!proposed||current.fragments.size===proposed.fragments.size&&
        [...current.fragments].every(item=>proposed.fragments.has(item)))continue;
+    const checksum=(!includeOpaque||rows.length<12)?sha256Comparison(current.fragments,proposed.fragments):null;
+    if(!includeOpaque&&!checksum)continue;
     count++;
     if(rows.length<12){
-      const checksum=sha256Comparison(current.fragments,proposed.fragments);
       rows.push({current:current.ordinal,proposed:proposed.ordinal,...(checksum?{checksum}:{})});
     }
   }
@@ -316,9 +317,9 @@ export function compareUserscriptMetadata(current, proposed, reviewUrl=null) {
     return [key,count];
   })):null;
   const report={status:'compared',changes,unknown,identityChanged,sharedDeclarations};
-  // Compare declarations for ordinary updates too. No dependency is fetched or verified.
+  // Ordinary updates show only supported SHA-256 changes. Opaque fragments stay in the literal diff.
   if(changes.some(change=>change.key==='require')){
-    const audit=compareRequireFragments(old.fields.require??[],next.fields.require??[]);
+    const audit=compareRequireFragments(old.fields.require??[],next.fields.require??[],identityChanged);
     if(audit)report.requireFragmentReview=audit;
   }
   if(reviewUrl!==null){
