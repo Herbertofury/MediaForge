@@ -128,6 +128,6 @@ test('full count manager exports recover the same 120 inactive originals',async(
     {name:'violentmonkey',data:bytes(JSON.stringify({scripts:manifest}))}]);
   await assert.rejects(previewInactiveBackup(new Blob([tooManyZip])),/1 to 120/);
   const tooManyEntries=await fixture([...base,...Array.from({length:509},(_,i)=>({name:'resource'+i,data:bytes('x')}))]);
-  await assert.rejects(previewInactiveBackup(new Blob([tooManyEntries])),/Unsupported ZIP layout/);
+  await assert.rejects(previewInactiveBackup(new Blob([tooManyEntries])),/ZIP exceeds the 512-entry limit/);
   await assert.rejects(previewInactiveBackup(new Blob([bytes('x'.repeat(4*1024*1024+4097))])),/Large backup files/);
 });
