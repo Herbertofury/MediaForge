@@ -7,6 +7,51 @@ const cap=12;
 const className=/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/u;
 const prop=(node,name)=>node?.type==='MemberExpression'&&!node.optional&&!node.computed&&node.property.name===name;
 
+function bindingIsDocument(pattern){
+  const pending=[pattern];
+  while(pending.length){
+    const next=pending.pop();
+    if(!next)continue;
+    if(next.type==='Identifier'&&next.name==='document')return true;
+    if(next.type==='AssignmentPattern')pending.push(next.left);
+    else if(next.type==='RestElement')pending.push(next.argument);
+    else if(next.type==='ArrayPattern'){
+      for(const child of next.elements)pending.push(child);
+    }else if(next.type==='ObjectPattern'){
+      for(const property of next.properties)
+        pending.push(property.type==='RestElement'?property.argument:property.value);
+    }
+  }
+  return false;
+}
+function hasAmbiguousDocument(program){
+  const top=new Set(program.body),pending=[...program.body];
+  let visited=0;
+  while(pending.length){
+    if(++visited>12000)return true;
+    const node=pending.pop();
+    if(node.type==='FunctionDeclaration'){
+      // A classic block function may also declare a program-scoped binding.
+      if(node.id?.name==='document')return true;
+      continue;
+    }
+    if(node.type==='ClassDeclaration'){
+      if(top.has(node)&&node.id?.name==='document')return true;
+      continue;
+    }
+    if(node.type==='FunctionExpression'||node.type==='ArrowFunctionExpression'||node.type==='ClassExpression')
+      continue; // Independent scopes do not bind a top-level direct reference.
+    if(node.type==='VariableDeclaration'&&(top.has(node)||node.kind==='var')&&
+       node.declarations.some(({id})=>bindingIsDocument(id)))return true;
+    for(const value of Object.values(node)){
+      if(Array.isArray(value)){
+        for(const child of value)if(typeof child?.type==='string')pending.push(child);
+      }else if(typeof value?.type==='string')pending.push(value);
+    }
+  }
+  return false;
+}
+
 function directClassWrites(text){
   let program;
   try{program=parse(text,{ecmaVersion:'latest',sourceType:'script',locations:true});}
@@ -30,7 +75,7 @@ function directClassWrites(text){
     entry[method]??=call.loc.start.line;
     writes.set(key,entry);
   }
-  return writes;
+  return writes.size&&hasAmbiguousDocument(program)?null:writes;
 }
 
 /** Static, local clues for different scripts which declare the same page. */

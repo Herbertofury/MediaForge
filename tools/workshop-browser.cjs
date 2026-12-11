@@ -1369,6 +1369,17 @@ let emittedBackupFiles=0;
     await compareSource.click();
     await classPanel.getByText('documentElement class wide: current line 5 add; proposed line 5 remove.',{exact:true}).waitFor();
     await classPanel.getByText(/^Static clue only/).waitFor();
+    const shadowed=twoScripts('Widen','add').replace(
+      'document.documentElement.classList.add',
+      'const document={documentElement:{classList:{add(){}}}};\ndocument.documentElement.classList.add',
+    )+'\nglobalThis.classShadowFixtureRan=true;';
+    await oldFile.setInputFiles(input('shadowed.user.js',shadowed));
+    await compareSource.click();
+    await classPanel.getByText(/^Class-overlap check unavailable\./).waitFor();
+    assert.equal(await classPanel.getByText(/class wide/).count(),0,'a local document binding cannot imply a page class write');
+    assert.equal(await page.evaluate(()=>globalThis.classShadowFixtureRan),undefined,'the reviewed source did not execute');
+    assert.deepEqual(attempts,[],'the ambiguous source was compared locally');
+    await oldFile.setInputFiles(input('widen.user.js',twoScripts('Widen','add')));
     await scopePage.fill('https://example.test/private/page');
     assert.equal(await classPanel.getByText(/class wide/).count(),0,'editing URL drops stale findings');
     await compareSource.click();

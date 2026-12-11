@@ -29,3 +29,22 @@ test('caps detailed results, skips arbitrary methods and makes no verdict for ov
   assert.deepEqual(check(fixture('One',' '.repeat(65536)),fixture('Two',''),page),{state:'large'});
   assert.deepEqual(check(fixture('One',"document.body.classList['add']('wide');"),fixture('Two',"document.body.classList.remove('wide');"),page),{state:'checked',total:0,rows:[]});
 });
+test('does not infer page class operations from an ambiguous document binding',async()=>{
+  const {compareDeclaredClassWrites:check}=await import('../src/workshop/source-class-review.mjs');
+  const add="document.documentElement.classList.add('wide');";
+  const remove=fixture('Narrow',"document.documentElement.classList.remove('wide');");
+  for(const prefix of ['const document={documentElement:{classList:{add(){}}}};',
+    'const {fake:document}={};','if(false){var document;}','class document{}',
+    'function document(){}','{function document(){}}','const [...document]=[];']){
+    assert.deepEqual(check(fixture('Widen',prefix+'\n'+add+'\nglobalThis.classShadowFixtureRan=true;'),remove,page),{state:'unknown'});
+  }
+  for(const prefix of ['', 'const {document:alias}={};','function helper(){const document={};}',
+    'class Helper {static {const document={};}}','{let document;}']){
+    const result=check(fixture('Widen',prefix+'\n'+add),remove,page);
+    assert.equal(result.state,'checked');
+    assert.equal(result.total,1);
+  }
+  const dense='const dense=['+Array(12500).fill('0').join(',')+'];';
+  assert.deepEqual(check(fixture('Widen',dense+'\n'+add),remove,page),{state:'unknown'});
+  assert.equal(globalThis.classShadowFixtureRan,undefined);
+});
