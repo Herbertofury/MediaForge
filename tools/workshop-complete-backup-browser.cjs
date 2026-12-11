@@ -277,10 +277,44 @@ const {chromium}=require('playwright');
       const converted=await fs.readFile(cliOutput);
       assert.equal(JSON.parse(converted).version,2);
       assert.deepEqual(await fs.readFile(cliInput),zip);
-      for(const [name,buffer,marker] of [
+      const fireSources=originals.map(({name,bytes},i)=>{
+        const js=(i%3===0?'\uFEFF':'')+bytes.toString('utf8')+'// caf\u00e9 '+i+'\r\n';
+        return {name,js,id:digest(Buffer.from(js,'utf8'))};
+      });
+      const fireSettings=(rows,withStyle=false)=>Buffer.from(JSON.stringify({
+        autoUpdateInterval:0,sync:false,counter:true,globalExclude:'',cspExclude:'',
+        template:{js:'not an original',css:''},
+        ...Object.fromEntries(rows.map(({name,js},i)=>['_'+name,
+          {name,js,css:'',enabled:i%2===0,storage:{fixture:'must not be restored'}}])),
+        ...(withStyle?{_SkippedStyle:{name:'SkippedStyle',enabled:true,css:'body { --firemonkey-fixture: red; }'}}:{})
+      }));
+      const fireFull=fireSettings(fireSources);
+      const fireMixed=fireSettings(fireSources.slice(0,119),true);
+      const fireMarker='FireMonkey Settings export. Settings, values and permissions will not be restored.';
+      const fireExpected=fireSources.map(row=>row.id).sort();
+      await picker.setInputFiles({name:'firemonkey-mixed.json',buffer:fireMixed,mimeType:'application/json'});
+      await page.getByText('119 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
+      await page.getByText('1 userstyle was skipped.',{exact:false}).waitFor();
+      await picker.setInputFiles({name:'firemonkey-over-capacity.json',buffer:fireSettings(fireSources,true),mimeType:'application/json'});
+      await page.getByText('Choose a FireMonkey Settings export with 1 to 120 entries.',{exact:true}).waitFor();
+      assert.equal(await restore.isEnabled(),false);
+      assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
+      const fireInput=path.join(owned,'firemonkey-full-settings.json'),fireInventory=path.join(owned,'firemonkey.sha256'),
+        fireOutput=path.join(owned,'firemonkey-reviewed.json');
+      await fs.writeFile(fireInput,fireFull,{flag:'wx'});
+      await fs.writeFile(fireInventory,fireExpected.join('\n')+'\n',{flag:'wx'});
+      execFileSync(python,['-B',path.join(__dirname,'workshop_vm_backup.py'),fireInput,'--manager','firemonkey-json',
+        '--expected-count','120','--expected-sha256',fireInventory,'--inactive-backup',fireOutput],{timeout:20000});
+      const fireConverted=await fs.readFile(fireOutput);
+      assert.equal(JSON.parse(fireConverted).version,2);
+      assert.deepEqual(await fs.readFile(fireInput),fireFull);
+      const baseExpected=originals.map(row=>row.id).sort();
+      for(const [name,buffer,marker,expected=baseExpected] of [
         ['manager.zip',zip,'Violentmonkey local backup.'],
         ['manager.json',makeJson(originals),'Tampermonkey File export.'],
         ['cli-reviewed.json',converted,null],
+        ['firemonkey-full.json',fireFull,fireMarker,fireExpected],
+        ['firemonkey-reviewed.json',fireConverted,null,fireExpected],
       ]){
         await picker.setInputFiles({name,buffer,mimeType:'application/octet-stream'});
         await page.getByText('120 verified inactive copies. Review below; nothing has been restored.',{exact:false}).waitFor();
@@ -297,12 +331,13 @@ const {chromium}=require('playwright');
           }
           return ids.sort();
         });
-        assert.deepEqual(output,originals.map(row=>row.id).sort());
+        assert.deepEqual(output,expected);
         assert.equal(await page.evaluate(()=>Boolean(window.managerBackupExecuted)),false);
         await clearLibrary();
       }
       console.log('Workshop manager full count: loaded 120 exact inactive originals each from Violentmonkey and Tampermonkey fixtures; refused a 121-copy backup.');
       console.log('Workshop CLI backup: 120 originals converted without modifying the ZIP and restored with exact digests in the packaged browser.');
+      console.log('Workshop synthetic FireMonkey 3.12-shaped backup: 120 exact originals restored through both Settings JSON and CLI conversion; mixed userstyle skipped and over-capacity input refused.');
     }
     const syntheticDir=process.env.MFGX_SYNTHETIC_GM_FIXTURE_DIR;
     if(process.env.MFGX_VENDOR_ARCHIVE||syntheticDir){
