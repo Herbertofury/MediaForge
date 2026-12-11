@@ -208,7 +208,7 @@ const {chromium}=require('playwright');
           tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
           const meta=tx.objectStore('metadata');
           if(teardown){
-            meta.add(orphan);
+            meta.put(orphan);
             meta.delete(novelId);
             tx.objectStore('originals').delete(novelId);
           }else meta.delete(orphan.id);
@@ -245,6 +245,45 @@ const {chromium}=require('playwright');
         await probe.locator('#local-library-save').click();
         await probe.getByText('The library holds up to 120 copies. Remove one, then retry.',{exact:true}).waitFor();
         await verifyNoNewCopy();
+
+        const orphanSource=exportRow.files.find(({sha256})=>sha256===orphan.id);
+        const missingSource=exportRow.files.find(({sha256})=>sha256!==orphan.id);
+        assert.ok(orphanSource&&missingSource);
+        const corrupted=Buffer.from(orphanSource.base64,'base64');
+        corrupted[corrupted.length-1]^=1;
+        const mixedBackup=Buffer.from(JSON.stringify({format:'mediaforge-inactive-library',version:1,
+          files:[orphanSource,missingSource]}));
+        const readEntries=()=>page.evaluate(async()=>
+          (await import('/src/workshop/local-library.mjs')).listLocalCopies());
+        const withoutOrphan=metadataBefore.filter(entry=>entry.id!==orphan.id);
+        const restoreMixed=async name=>{
+          await probe.getByLabel('Choose a Workshop backup',{exact:true}).setInputFiles({
+            name,buffer:mixedBackup,mimeType:'application/json'});
+          await probe.getByText('2 verified inactive copies. Review below; nothing has been restored.',{exact:true}).waitFor();
+          await probe.getByRole('button',{name:'Restore inactive copies',exact:true}).click();
+        };
+        try{
+          await changeFixtureBody({id:missingSource.sha256});
+          await changeFixtureBody({id:orphan.id,base64:corrupted.toString('base64')});
+          await restoreMixed('orphan-mixed-conflict.json');
+          await probe.getByText('The library has source records without matching entries. No copies were restored or overwritten.',{exact:true}).waitFor();
+          assert.equal(await stored(orphan.id),digest(corrupted));
+          assert.equal(await stored(missingSource.sha256),null);
+          assert.deepEqual(await readEntries(),withoutOrphan);
+
+          await changeFixtureBody({id:orphan.id,base64:orphanSource.base64});
+          await restoreMixed('orphan-mixed-exact.json');
+          await probe.getByText('1 restored inactive; 0 already saved. 1 missing original recovered. No scripts were installed.',{exact:true}).waitFor();
+          assert.equal(await stored(orphan.id),orphan.id);
+          assert.equal(await stored(missingSource.sha256),missingSource.sha256);
+          const restored=await readEntries();
+          assert.equal(restored.length,120);
+          assert.deepEqual(restored.filter(entry=>entry.id!==orphan.id),withoutOrphan);
+        }finally{
+          await changeFixtureBody({id:orphan.id,base64:orphanSource.base64});
+          await changeFixtureBody({id:missingSource.sha256,base64:missingSource.base64});
+        }
+        console.log('Workshop exact orphan relink: retained original bytes, recovered a missing body, and refused the mixed batch atomically on mismatch.');
       }finally{await probe.close();}
     }finally{await toggleFixtureOrphan(true);}
     assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);

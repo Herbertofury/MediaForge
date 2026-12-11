@@ -385,6 +385,13 @@ export async function previewInactiveBackup(file) {
   return {copies,source:'workshop'};
 }
 
+function sameOriginalBytes(left,right){
+  if(!(left instanceof ArrayBuffer)||!(right instanceof ArrayBuffer)||
+     !left.byteLength||left.byteLength>MAX_LIBRARY_BYTES||left.byteLength!==right.byteLength)return false;
+  const expected=new Uint8Array(right);
+  return new Uint8Array(left).every((byte,index)=>byte===expected[index]);
+}
+
 export function restoreInactiveBackup(copies) {
   if(!Array.isArray(copies)||copies.length>MAX_COPIES)
     return Promise.reject(Error('Restore no more than 120 originals in one backup.'));
@@ -395,25 +402,33 @@ export function restoreInactiveBackup(copies) {
       const known=new Set(find.result);
       const additions=copies.filter(({entry})=>!known.has(entry.id));
       if(known.size+additions.length>MAX_COPIES) {done({full:true});return;}
-      // A metadata row is not proof that the original still exists. Check
-      // both stores within this transaction, without loading existing bodies.
       const sourceKeys=files.getAllKeys(undefined,MAX_COPIES+1);
       sourceKeys.onsuccess=()=>{
         const existing=new Set(sourceKeys.result);
-        if(existing.size>MAX_COPIES||additions.some(({entry})=>existing.has(entry.id))){
-          done({inconsistent:true});return;
-        }
+        if(existing.size>MAX_COPIES){done({inconsistent:true});return;}
+        const relinks=additions.filter(({entry})=>existing.has(entry.id));
         const recoveries=copies.filter(({entry})=>known.has(entry.id)&&!existing.has(entry.id));
-        if(existing.size+additions.length+recoveries.length>MAX_COPIES){done({full:true});return;}
-        for(const {entry,bytes} of additions) {
-          entries.add(entry);
-          files.add(bytes,entry.id);
+        if(existing.size+additions.length-relinks.length+recoveries.length>MAX_COPIES){done({full:true});return;}
+        function restoreVerified(){
+          for(const {entry,bytes} of additions){
+            entries.add(entry);
+            if(!existing.has(entry.id))files.add(bytes,entry.id);
+          }
+          for(const {entry,bytes} of recoveries)files.add(bytes,entry.id);
+          done({added:additions.length,recovered:recoveries.length,
+            skipped:copies.length-additions.length-recoveries.length});
         }
-        // This is an explicit restore of already verified input bytes, not
-        // an overwrite: retain the exact metadata row and add only missing data.
-        for(const {entry,bytes} of recoveries)files.add(bytes,entry.id);
-        done({added:additions.length,recovered:recoveries.length,
-          skipped:copies.length-additions.length-recoveries.length});
+        // Read only selected orphan originals; verify every match before making any writes.
+        function verifyRelink(index){
+          if(index===relinks.length){restoreVerified();return;}
+          const {entry,bytes}=relinks[index];
+          const original=files.get(entry.id);
+          original.onsuccess=()=>{
+            if(!sameOriginalBytes(original.result,bytes)){done({inconsistent:true});return;}
+            verifyRelink(index+1);
+          };
+        }
+        verifyRelink(0);
       };
     };
   });
