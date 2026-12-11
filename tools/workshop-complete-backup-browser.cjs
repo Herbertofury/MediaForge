@@ -193,6 +193,57 @@ const {chromium}=require('playwright');
     assert.equal(await page.locator('#library-audit-issues').isVisible(),false);
     console.log('Workshop library integrity: missing and same-size modified originals identified off-thread; audit made no writes; restored library all matched.');
     console.log('Workshop full library recovery: capacity refusal made no writes; a verified backup recovered only the missing exact source and preserved all metadata.');
+    const orphan=metadataBefore[0];
+    const novel=Buffer.from('// ==UserScript==\n// @name Orphan capacity candidate\n// ==/UserScript==\n');
+    const novelId=digest(novel);
+    assert.ok(!ids.includes(novelId));
+    const toggleFixtureOrphan=(teardown)=>page.evaluate(async ({orphan,novelId,teardown})=>{
+      const db=await new Promise((resolve,reject)=>{
+        const open=indexedDB.open('mediaforge-workshop-inactive-v1',1);
+        open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error);
+      });
+      try{
+        await new Promise((resolve,reject)=>{
+          const tx=db.transaction(['metadata','originals'],'readwrite');
+          tx.oncomplete=()=>resolve();tx.onabort=()=>reject(tx.error);
+          const meta=tx.objectStore('metadata');
+          if(teardown){
+            meta.add(orphan);
+            meta.delete(novelId);
+            tx.objectStore('originals').delete(novelId);
+          }else meta.delete(orphan.id);
+        });
+      }finally{db.close();}
+    },{orphan,novelId,teardown});
+    const verifyNoNewCopy=async()=>{
+      assert.equal(await stored(novelId),null);
+      assert.equal(await stored(orphan.id),orphan.id);
+      const current=await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()));
+      assert.deepEqual(current,metadataBefore.filter(entry=>entry.id!==orphan.id));
+    };
+    await toggleFixtureOrphan(false);
+    try{
+      const probe=await context.newPage();
+      try{
+        await probe.goto(page.url());
+        await probe.getByText('My inactive scripts',{exact:true}).click();
+        await probe.getByText('Back up or restore inactive copies',{exact:true}).click();
+        const localBackup=Buffer.from(JSON.stringify({format:'mediaforge-inactive-library',version:1,
+          files:[{sha256:novelId,base64:novel.toString('base64')}]}));
+        await probe.getByLabel('Choose a Workshop backup',{exact:true}).setInputFiles({name:'orphan-capacity.json',mimeType:'application/json',buffer:localBackup});
+        await probe.getByText('1 verified inactive copy. Review below; nothing has been restored.',{exact:true}).waitFor();
+        await probe.getByRole('button',{name:'Restore inactive copies',exact:true}).click();
+        await probe.getByText('Not enough room for the selected copies. Select fewer or free space, then retry. Nothing was restored.',{exact:true}).waitFor();
+        await verifyNoNewCopy();
+        await probe.getByLabel('Local userscript file',{exact:true}).setInputFiles({name:'orphan-capacity.user.js',mimeType:'text/javascript',buffer:novel});
+        await probe.getByText('Ready to save an inactive copy. Nothing has been installed.',{exact:true}).waitFor();
+        await probe.locator('#local-library-save').click();
+        await probe.getByText('The library holds up to 120 copies. Remove one, then retry.',{exact:true}).waitFor();
+        await verifyNoNewCopy();
+      }finally{await probe.close();}
+    }finally{await toggleFixtureOrphan(true);}
+    assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);
+    console.log('Workshop physical capacity: both save and restore refused a new original while an unmatched original still occupied a slot.');
     if(process.env.MFGX_FULL_MANAGER==='1'){
       const {buildStoredZip}=require('../src/zip-core.js');
       const originals=Array.from({length:120},(_,i)=>{
