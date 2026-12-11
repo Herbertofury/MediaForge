@@ -316,7 +316,8 @@ export function compareUserscriptMetadata(current, proposed, reviewUrl=null) {
     return [key,count];
   })):null;
   const report={status:'compared',changes,unknown,identityChanged,sharedDeclarations};
-  if(identityChanged){
+  // Compare declarations for ordinary updates too. No dependency is fetched or verified.
+  if(changes.some(change=>change.key==='require')){
     const audit=compareRequireFragments(old.fields.require??[],next.fields.require??[]);
     if(audit)report.requireFragmentReview=audit;
   }
