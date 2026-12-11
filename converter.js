@@ -305,6 +305,11 @@ async function run(explicitRetry,signal,allowAlternate){
           throw new MediaReadError('Could not determine video duration or dimensions.');
         }
         opened=true;
+        // A reviewed trim may not fit this rendition. Explicit alternate recovery
+        // can try the next candidate, but must never shorten the selected range.
+        if(allowAlternate&&index>0&&retryClip&&retryClip.end>video.duration){
+          throw new MediaReadError('This rendition ends before the selected clip ends. The original range was kept.');
+        }
         // Each attempt has fresh sampling, palette and encoder state.
         result=await renderGif(job,quality,signal);
         if(result)result.videoSize.alternate=index>0;
