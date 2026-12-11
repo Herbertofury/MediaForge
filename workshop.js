@@ -45,6 +45,8 @@ window.addEventListener('storage',event=>{
     if(accentValue!==document.activeElement)syncAccentField();
   }catch {}
 });
+const recoveredLibraryCopy='Missing original recovered from the selected bytes. Nothing was installed or run.';
+const conflictedLibraryCopy='The saved copy does not match these bytes. Nothing was overwritten. Check saved originals.';
 const modeKey = 'mediaforge.workshop.layout.v1';
 const search = document.getElementById('catalog-search');
 import { entries, findEntries } from './src/workshop/source-catalog.mjs';
@@ -835,10 +837,12 @@ function keepReviewedCopyButton(currentFile, proposedCopy) {
       if (isCurrent()) result.textContent={
         saved:'Both copies are saved separately. Nothing was installed or run.',
         duplicate:'This exact copy is already saved. Nothing was changed.',
+         recovered:recoveredLibraryCopy,
+         'integrity-conflict':conflictedLibraryCopy,
         full:'Your inactive library is full. Download or remove a copy to make room.',
         'baseline-missing':'The current saved copy is no longer available. Review again before saving.',
       }[outcome];
-      if (outcome==='saved' && document.getElementById('local-library').open) void renderLocalCopies();
+      if ((outcome==='saved'||outcome==='recovered') && document.getElementById('local-library').open) void renderLocalCopies();
     } catch {
       if (isCurrent()) result.textContent='Could not keep this copy. The original file was not changed.';
     } finally {
@@ -1282,12 +1286,15 @@ localForm.addEventListener('submit',async event=>{
     if(outcome==='full') {
       sayLocal('The library holds up to '+MAX_COPIES+' copies. Remove one, then retry.');
       localSave.disabled=false;
+    } else if(outcome==='integrity-conflict') {
+      sayLocal(conflictedLibraryCopy);
+      localSave.disabled=false;
     } else {
       localGeneration++;
       localPending=undefined;
       localFile.value='';
       localPreview.textContent='';
-      sayLocal(outcome==='duplicate' ? 'These exact bytes are already saved.' : 'Saved inactive copy in this browser.');
+      sayLocal(outcome==='recovered' ? recoveredLibraryCopy : outcome==='duplicate' ? 'These exact bytes are already saved.' : 'Saved inactive copy in this browser.');
     }
     localStatus.focus();
   } catch {
@@ -2897,10 +2904,12 @@ editorSave.addEventListener('click',async()=>{
     editorStatus.textContent={
       saved:'Saved a separate inactive copy. Nothing was installed or run.',
       duplicate:'This exact inactive copy already exists. Nothing was overwritten.',
+       recovered:recoveredLibraryCopy,
+       'integrity-conflict':conflictedLibraryCopy,
       full:'The inactive library is full. Download a copy or remove an unused one first.'
     }[result]||'The inactive copy could not be saved.';
-    if(result==='saved'||result==='duplicate')rememberEditorSave(draft);
-    if(result==='saved'&&document.getElementById('local-library').open)void renderLocalCopies();
+    if(result==='saved'||result==='duplicate'||result==='recovered')rememberEditorSave(draft);
+    if((result==='saved'||result==='recovered')&&document.getElementById('local-library').open)void renderLocalCopies();
   } catch(error){if(generation===editorGeneration)editorStatus.textContent=error.message;}
   finally {setEditorSaving(false);}
 });
