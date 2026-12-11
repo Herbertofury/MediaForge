@@ -428,6 +428,18 @@ const {chromium}=require('playwright');
         for(const {id} of await lib.listLocalCopies())await lib.removeLocalCopy(id);
       });
       await clear();
+      if(syntheticDir){
+        const over=await fs.readFile(path.join(syntheticDir,'greasemonkey-over-entries.zip'));
+        // Authored ZIPs have no archive comment; inspect EOCD counts to prove the boundary.
+        assert.equal(archive.readUInt32LE(archive.length-22),0x06054b50);
+        assert.equal(over.readUInt32LE(over.length-22),0x06054b50);
+        assert.equal(archive.readUInt16LE(archive.length-12),512);
+        assert.equal(over.readUInt16LE(over.length-12),514);
+        await picker.setInputFiles({name:'synthetic-gm-over-entries.zip',buffer:over,mimeType:'application/zip'});
+        await page.getByText('ZIP exceeds the 512-entry limit (folders and companion files count). The local converter has the same limit. Use a smaller backup if available. Nothing was restored.',{exact:true}).waitFor();
+        assert.equal(await restore.isEnabled(),false);
+        assert.equal(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies()).length),0);
+      }
       const countInput=page.getByLabel('Expected originals (optional)',{exact:true});
       let fingerprints,inventory;
       if(inventoryPath){
@@ -473,6 +485,7 @@ const {chromium}=require('playwright');
       }
       console.log('Workshop '+evidence+' archive: '+count+' inactive originals matched through direct ZIP and CLI conversion; wrong counts wrote nothing.');
       if(fingerprints)console.log('Workshop '+evidence+' inventory: '+count+' independent fingerprints; same-count substitution refused, corrected inventory restored exact bytes.');
+      if(syntheticDir)console.log('Workshop synthetic Greasemonkey ZIP entries: 512 retained all 120 exact originals; 514 refused without output or restore.');
     }
     assert.deepEqual(requests,[]);
     console.log('Workshop full library backup: saved and restored 120 exact inactive originals; a large foreign file and corrupt native backup left the library untouched.');

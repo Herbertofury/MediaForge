@@ -18,7 +18,8 @@ function parseZipEntries(buffer){
   }
   if(end<Math.max(0,size-22-65535)||u16(end+4)||u16(end+6))throw refuse();
   const count=u16(end+10),central=u32(end+16),centralSize=u32(end+12);
-  if(count<2||count>MAX_ENTRIES||u16(end+8)!==count||central+centralSize!==end)throw refuse();
+  if(count<2||u16(end+8)!==count||central+centralSize!==end)throw refuse();
+  if(count>MAX_ENTRIES)throw Error(`ZIP exceeds the ${MAX_ENTRIES}-entry limit (folders and companion files count). The local converter has the same limit. Use a smaller backup if available. Nothing was restored.`);
 
   let offset=central,total=0;
   const entries=new Map(),folders=new Set(),folded=new Set(),ranges=[];

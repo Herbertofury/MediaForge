@@ -80,8 +80,11 @@ def reviewed_archive(path, *, grouped=False):
         raise ValueError("Backup must be at most 4 MiB")
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         infos = archive.infolist()
-        if not 2 <= len(infos) <= MAX_ENTRIES:
+        if len(infos) < 2:
             raise ValueError("Backup entry count outside the dry-run budget")
+        if len(infos) > MAX_ENTRIES:
+            raise ValueError(f"ZIP exceeds the {MAX_ENTRIES}-entry limit (folders and companion files count). "
+                             "Workshop has the same limit. Use a smaller backup if available. No output was written.")
         index, normalized = {}, set()
         total = 0
         for item in infos:
