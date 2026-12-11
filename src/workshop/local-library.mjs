@@ -125,9 +125,14 @@ export function saveLocalCopy(snapshot, {preserveId} = {}) {
         const count=entries.count();
         count.onsuccess=()=>{
           if (count.result>=MAX_COPIES) { done('full'); return; }
-          entries.add(snapshot.entry);
-          files.add(snapshot.bytes,snapshot.entry.id);
-          done('saved');
+          // Detached original bodies still occupy space when their metadata is missing.
+          const sourceCount=files.count();
+          sourceCount.onsuccess=()=>{
+            if (sourceCount.result>=MAX_COPIES) { done('full'); return; }
+            entries.add(snapshot.entry);
+            files.add(snapshot.bytes,snapshot.entry.id);
+            done('saved');
+          };
         };
       };
     }
@@ -368,6 +373,7 @@ export function restoreInactiveBackup(copies) {
           done({inconsistent:true});return;
         }
         const recoveries=copies.filter(({entry})=>known.has(entry.id)&&!existing.has(entry.id));
+        if(existing.size+additions.length+recoveries.length>MAX_COPIES){done({full:true});return;}
         for(const {entry,bytes} of additions) {
           entries.add(entry);
           files.add(bytes,entry.id);
