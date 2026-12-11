@@ -249,6 +249,34 @@ const {chromium}=require('playwright');
     }finally{await toggleFixtureOrphan(true);}
     assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);
     console.log('Workshop physical capacity: both save and restore refused a new original while an unmatched original still occupied a slot.');
+    const repair=exportRow.files[2];
+    const originalBody=Buffer.from(repair.base64,'base64'), damaged=Buffer.from(originalBody);
+    damaged[damaged.length-1]^=1;
+    await changeFixtureBody({id:repair.sha256});
+    let recoveryProbe;
+    try{
+      recoveryProbe=await context.newPage();
+      await recoveryProbe.goto(page.url());
+      await recoveryProbe.getByText('My inactive scripts',{exact:true}).click();
+      const saveFromDisk=async()=>{
+        await recoveryProbe.getByLabel('Local userscript file',{exact:true}).setInputFiles({
+          name:'repair-source.user.js',mimeType:'text/javascript',buffer:originalBody});
+        await recoveryProbe.getByText('Ready to save an inactive copy. Nothing has been installed.',{exact:true}).waitFor();
+        await recoveryProbe.locator('#local-library-save').click();
+      };
+      await saveFromDisk();
+      await recoveryProbe.getByText('Missing original recovered from the selected bytes. Nothing was installed or run.',{exact:true}).waitFor();
+      assert.equal(await stored(repair.sha256),repair.sha256);
+      await changeFixtureBody({id:repair.sha256,base64:damaged.toString('base64')});
+      await saveFromDisk();
+      await recoveryProbe.getByText('The saved copy does not match these bytes. Nothing was overwritten. Check saved originals.',{exact:true}).waitFor();
+      assert.equal(await stored(repair.sha256),digest(damaged));
+      assert.deepEqual(await page.evaluate(async()=> (await (await import('/src/workshop/local-library.mjs')).listLocalCopies())),metadataBefore);
+    }finally{
+      await changeFixtureBody({id:repair.sha256,base64:repair.base64});
+      await recoveryProbe?.close();
+    }
+    console.log('Workshop explicit original recovery: restored an exact missing body at 120 entries and refused to overwrite existing altered bytes.');
     if(process.env.MFGX_FULL_MANAGER==='1'){
       const {buildStoredZip}=require('../src/zip-core.js');
       const originals=Array.from({length:120},(_,i)=>{

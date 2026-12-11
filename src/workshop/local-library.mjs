@@ -118,21 +118,43 @@ export function saveLocalCopy(snapshot, {preserveId} = {}) {
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata);
     const files=tx.objectStore(originals);
+    function whenOriginalSlotIsFree(write) {
+      // Detached bodies and retained entries have independent capacity limits.
+      const count=files.count();
+      count.onsuccess=()=>count.result>=MAX_COPIES ? done('full') : write();
+    }
     function addNewCopy() {
-      const existing=entries.getKey(snapshot.entry.id);
+      const id=snapshot.entry.id;
+      const existing=entries.get(id);
       existing.onsuccess=()=>{
-        if (existing.result) { done('duplicate'); return; }
+        if(existing.result!==undefined){
+          if(existing.result?.size!==snapshot.entry.size){done('integrity-conflict');return;}
+          const known=files.openCursor(id);
+          known.onsuccess=()=>{
+            if(known.result){
+              const value=known.result.value;
+              if(!(value instanceof ArrayBuffer)||value.byteLength!==snapshot.entry.size){
+                done('integrity-conflict');return;
+              }
+              const requested=new Uint8Array(snapshot.bytes);
+              const identical=new Uint8Array(value).every((byte,index)=>byte===requested[index]);
+              done(identical?'duplicate':'integrity-conflict');
+            }else whenOriginalSlotIsFree(()=>{
+              // Restore only the exact absent body; never change its saved metadata.
+              files.add(snapshot.bytes,id);
+              done('recovered');
+            });
+          };
+          return;
+        }
         const count=entries.count();
         count.onsuccess=()=>{
-          if (count.result>=MAX_COPIES) { done('full'); return; }
-          // Detached original bodies still occupy space when their metadata is missing.
-          const sourceCount=files.count();
-          sourceCount.onsuccess=()=>{
-            if (sourceCount.result>=MAX_COPIES) { done('full'); return; }
+          if(count.result>=MAX_COPIES){done('full');return;}
+          whenOriginalSlotIsFree(()=>{
             entries.add(snapshot.entry);
-            files.add(snapshot.bytes,snapshot.entry.id);
+            files.add(snapshot.bytes,id);
             done('saved');
-          };
+          });
         };
       };
     }
