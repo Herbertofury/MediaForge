@@ -55,10 +55,11 @@ const {chromium}=require('playwright');
     await page.getByText('Workshop performance',{exact:true}).click();
     const start=page.getByRole('button',{name:'Measure the source tab',exact:true});
     const status=page.locator('#page-sample-status');
+    await page.getByLabel('Give me time to switch to the source tab',{exact:true}).check();
     const begin=async()=>{
       await page.bringToFront();
       await start.click();
-      await status.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+      await status.getByText(/^Switch back now to sample a visible tab/).waitFor();
       await source.bringToFront();
     };
     const totalFrames=()=>source.evaluate(()=>document.querySelector('video').getVideoPlaybackQuality().totalVideoFrames);
@@ -83,7 +84,7 @@ const {chromium}=require('playwright');
     await page.getByText('Comparison saved. No site or browsing details included.',{exact:true}).waitFor();
     const bytes=await fs.readFile(path.join(downloads,'mediaforge-page-comparison.json'),'utf8');
     const saved=JSON.parse(bytes);
-    assert.deepEqual(Object.keys(saved),['format','version','scope','sampleDurationMs','metrics']);
+    assert.deepEqual(Object.keys(saved),['format','version','scope','sampleDurationMs','visibility','metrics']);
     assert.deepEqual(saved.metrics.find(row=>row.metric==='playbackDropsPer1000'),{
       metric:'playbackDropsPer1000',unit:'drops-per-1000-frames',
       previous:Math.round(+shown[1]/+shown[2]*1000),current:Math.round(+latest[1]/+latest[2]*1000),

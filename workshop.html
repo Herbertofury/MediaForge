@@ -530,12 +530,13 @@
       <p id="save-operation-timing-status" class="hint" role="status"></p>
       <section aria-labelledby="page-sample-heading">
         <h4 id="page-sample-heading">Source tab sample</h4>
-        <p class="hint">Sample browser-reported long tasks, input delays, completed network loads, and unexpected layout shifts for three seconds. Switch back immediately to measure input or one continuously playing video. If you navigate to another page, reopen Workshop from that page. Counts are not an FPS, INP or CLS score and do not identify a script. Comparisons stay in this view until it closes unless you save a local report. Nothing is sent to a website.</p>
+        <p class="hint">Sample browser-reported long tasks, input delays, completed network loads, and unexpected layout shifts for three seconds. Choose the switch-back pause if you want to measure a visible source tab. Comparisons require the same tab visibility throughout both samples. If you navigate to another page, reopen Workshop from that page. Counts are not an FPS, INP or CLS score and do not identify a script. Comparisons stay in this view until it closes unless you save a local report. Nothing is sent to a website.</p>
         <div class="inspect-actions">
           <button type="button" class="button button-quiet" id="start-page-sample" aria-describedby="page-sample-target" hidden>Measure the source tab</button>
           <button type="button" class="button button-quiet" id="cancel-page-sample" hidden>Cancel page sample</button>
           <button type="button" class="button button-quiet" id="pin-page-sample" aria-pressed="false" hidden>Keep a baseline</button>
         </div>
+        <label><input type="checkbox" id="prepare-page-sample"> Give me time to switch to the source tab</label>
         <p id="page-sample-target" class="hint"></p>
         <p id="page-sample-status" class="hint" role="status"></p>
         <p id="page-baseline-status" class="hint" role="status"></p>

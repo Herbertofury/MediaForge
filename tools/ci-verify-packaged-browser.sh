@@ -112,6 +112,7 @@ python3 -B tools/workshop_vm_backup.py "$vm_fixture/tampermonkey-export.json" --
 MFGX_VM_CONVERTED_BACKUP="$vm_fixture/workshop.json" MFGX_VM_DIRECT_BACKUP="$vm_fixture/manager.zip" MFGX_SC_CONVERTED_BACKUP="$vm_fixture/scriptcat.json" MFGX_SC_DIRECT_BACKUP="$vm_fixture/scriptcat.zip" MFGX_GM_DIRECT_BACKUP="$vm_fixture/greasemonkey.zip" MFGX_GM_CONVERTED_BACKUP="$vm_fixture/greasemonkey.json" MFGX_TM_CONVERTED_BACKUP="$vm_fixture/tampermonkey.json" MFGX_EXTENSION_DIR="$runtime" node tools/workshop-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-selection-search-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-playback-sample-browser.cjs
+MFGX_VISIBILITY_FIXTURE=1 node tools/workshop-visibility-acceptance-browser.cjs "$runtime" "$work_root" candidate
 MFGX_SYNTHETIC_GM_FIXTURE_DIR="$vm_fixture" MFGX_FULL_MANAGER=1 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-complete-backup-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-permissions-browser.cjs
 MFGX_EXTENSION_DIR="$runtime" node tools/workshop-page-performance-browser.cjs
