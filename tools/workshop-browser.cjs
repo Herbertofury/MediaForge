@@ -732,10 +732,23 @@ async function main() {
     await importCopy('too-large.user.js',Buffer.alloc(256*1024+1,65));
     await page.getByText('Choose between 1 byte and 256 KiB.',{exact:true}).waitFor();
     assert.equal(await saveCopy.isEnabled(),false);
-    await page.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
-    await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
+    // The other tab removed and re-added these same bytes above. The row
+    // still represents the preceding saved entry, not the new record.
+    const removeStoredExample=page.getByRole('button',{name:'Remove saved copy of Stored example',exact:true});
+    const confirmStoredRemoval=page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true});
+    await removeStoredExample.click();
+    await confirmStoredRemoval.click();
+    await page.getByText('The saved copy changed or was already removed. Nothing else was changed.',{exact:true}).waitFor();
+    const storedBeforeNewReview=await page.evaluate(async id=>{
+      const library=await import('/src/workshop/local-library.mjs');
+      return [...new Uint8Array(await library.readLocalCopy(id))];
+    },digest(original));
+    assert.deepEqual(Buffer.from(storedBeforeNewReview),original,'stale removal must leave the recreated copy unchanged');
+    await removeStoredExample.click();
+    await confirmStoredRemoval.click();
     await page.getByText('Saved copy removed. The original file was not changed.',{exact:true}).waitFor();
     assert.equal(await page.locator('#local-library-rows li').count(),0);
+    console.log('Workshop removal review: stale row could not remove the recreated copy; a refreshed review could.');
     assert.deepEqual(await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       const make=async n=>lib.previewLibraryFile(new Blob(['// ==UserScript==\n// @name Copy '+n+'\n// ==/UserScript==\n']));
