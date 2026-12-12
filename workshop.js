@@ -2821,18 +2821,22 @@ const siteStatus=document.getElementById('workshop-site-status');
 const engineStatus=document.getElementById('workshop-engine-status');
 let siteGeneration=0;
 function resetSiteCheck(){++siteGeneration;siteStatus.textContent='';}
-function displayEngineCapability(){
+function readEngineCapability(){
   try{
     const manifest=chrome.runtime.getManifest();
     let visible=false;
     try{visible=typeof chrome.userScripts?.getScripts==='function';}catch{}
-    const state=workshopEngineState(manifest,visible);
-    engineStatus.textContent={
+    return workshopEngineState(manifest,visible);
+  }catch{return 'unavailable';}
+}
+function displayEngineCapability(){
+  const state=readEngineCapability();
+  engineStatus.textContent={
       'not-declared':'Script execution is not part of this build, so it cannot ask to run userscripts. A separately installed reviewed companion has its own browser controls and site grants. Workshop cannot check that companion here.',
       'api-unavailable':'Script capability is declared, but the browser API is unavailable here. Check this extension’s browser controls and support for User Scripts. No access has been requested.',
       'api-visible':'The browser exposes a userscript API here. That does not confirm a site grant, registration, or running script.',
-    }[state];
-  }catch{engineStatus.textContent='This browser could not report script capability for the extension.';}
+    unavailable:'This browser could not report script capability for the extension.',
+  }[state];
 }
 function discardSiteCheck(){resetSiteCheck();siteOrigin.value='';}
 for(const panel of [capabilityPanel,permissionPanel]){
@@ -3045,14 +3049,35 @@ const companionOrigin=document.getElementById('source-editor-companion-origin');
 const companionCheck=document.getElementById('source-editor-companion-check');
 const companionStatus=document.getElementById('source-editor-companion-status');
 const companionRows=document.getElementById('source-editor-companion-rows');
-let companionJob=null;
+const companionReceiptButton=document.getElementById('source-editor-companion-receipt');
+const companionSaveStatus=document.getElementById('source-editor-companion-save-status');
+let companionJob=null, companionReceipt=null, companionSaving=false;
 function clearCompanionCheck(){
-  companionJob?.cancel();companionJob=null;
+  companionJob?.cancel();companionJob=null;companionReceipt=null;
   companionStatus.textContent='';companionRows.replaceChildren();companionCheck.disabled=false;
+  companionReceiptButton.hidden=true;companionSaveStatus.textContent='';
 }
+companionReceiptButton.addEventListener('click',async event=>{
+  const receipt=companionReceipt;
+  if(!event.isTrusted||!receipt||companionSaving||!companionPane.open||!editorSummary.open)return;
+  companionSaving=true;companionReceiptButton.disabled=true;
+  companionSaveStatus.textContent='Waiting for the browser to confirm the receipt save.';
+  try{
+    const body=new Blob([JSON.stringify(receipt,null,2)+'\n'],{type:'application/json'});
+    await saveLocalBlob(body,'mediaforge-workshop-review.json','Review receipt');
+    if(companionReceipt===receipt)companionSaveStatus.textContent='Review receipt saved. No script or site address is included.';
+  }catch{
+    if(companionReceipt===receipt)companionSaveStatus.textContent='Review receipt save not confirmed. You can retry.';
+  }finally{companionSaving=false;companionReceiptButton.disabled=false;}
+});
 editorText.addEventListener('input',clearCompanionCheck);
 editorEndings.addEventListener('change',clearCompanionCheck);
 companionOrigin.addEventListener('input',clearCompanionCheck);
+for(const panel of [companionPane,editorSummary]){
+  panel.querySelector(':scope > summary').addEventListener('click',event=>{
+    if(event.isTrusted&&panel.open)clearCompanionCheck();
+  });
+}
 companionPane.addEventListener('toggle',()=>{if(!companionPane.open)clearCompanionCheck();});
 editorSummary.addEventListener('toggle',()=>{if(!editorSummary.open)clearCompanionCheck();});
 window.addEventListener('pagehide',clearCompanionCheck);
@@ -3086,6 +3111,27 @@ companionCheck.addEventListener('click',async()=>{
     return;
   }
   const {grants,timing,matches,excluded,fingerprint}=result.data;
+  if(!/^[a-f0-9]{64}$/u.test(fingerprint)||!Array.isArray(grants)||grants.length>16||
+     grants.some(grant=>typeof grant!=='string'||!/^(?:none|GM[_.][A-Za-z0-9_]{1,35})$/u.test(grant))||
+     !['document-start','document-end','document-idle'].includes(timing)||
+     ![matches,excluded].every(count=>Number.isSafeInteger(count)&&count>=0)){
+    companionStatus.textContent='The local check returned an unsupported result. No receipt was made.';
+    return;
+  }
+  const engine=readEngineCapability();
+  companionReceipt={
+    format:'mediaforge-workshop-local-review',version:1,draftSha256:fingerprint,draftBytes:bytes.byteLength,
+    scopedCompanionCheck:'declarations-and-classic-syntax-passed',
+    matchingPathCount:matches,excludedPathCount:excluded,declaredGrants:grants,timing,
+    mediaForgeScriptEngine:engine,externalManager:'not-inspected',hybridExecution:'not-coordinated',
+    scriptSafety:'not-assessed',executedByReview:false,
+  };
+  const engineText={
+    'not-declared':'MediaForge userscript engine: not included in this build.',
+    'api-unavailable':'MediaForge userscript engine: declared; browser API unavailable.',
+    'api-visible':'MediaForge userscript engine: API visible; no site grant or registration checked.',
+    unavailable:'MediaForge userscript engine: status unavailable.',
+  }[engine];
   companionStatus.textContent='This draft passes local declaration and classic syntax checks. Browser access, runtime behavior, and script safety are not verified.';
   const digestRow=element('li',''),digestLabel=element('label','Draft SHA-256'),digestField=document.createElement('input');
   digestField.id='source-companion-digest';digestField.value=fingerprint;digestField.readOnly=true;
@@ -3094,7 +3140,10 @@ companionCheck.addEventListener('click',async()=>{
   digestRow.append(digestLabel,digestField);
   companionRows.append(element('li','Matching paths: '+matches+'; exclusions: '+excluded),
     element('li','Timing: '+timing),element('li','Declared grants: '+grants.join(', ')),
-    digestRow);
+    digestRow,element('li',engineText),
+    element('li','External userscript manager: not inspected. Use its own review and permission controls.'),
+    element('li','Hybrid execution: not coordinated. This check does not rule out duplicate execution.'));
+  companionReceiptButton.hidden=false;
 });
 
 const draftSyntaxStatus=document.getElementById('source-editor-syntax-status');

@@ -1693,11 +1693,32 @@ let emittedBackupFiles=0;
     await compatibility.getByText('Declared grants: GM_log',{exact:true}).waitFor();
     assert.equal(await compatibility.getByLabel('Draft SHA-256',{exact:true}).inputValue(),digest(Buffer.from(compatSource)));
     assert.doesNotMatch(await compatibility.locator('#source-editor-companion-rows').textContent(),/private-example|private-token|window\./);
+    await compatibility.getByText('MediaForge userscript engine: not included in this build.',{exact:true}).waitFor();
+    await compatibility.getByText(/^External userscript manager: not inspected/).waitFor();
+    await compatibility.getByText(/^Hybrid execution: not coordinated/).waitFor();
+    const reviewReceipt=compatibility.getByRole('button',{name:'Download local review receipt',exact:true});
+    const [modeDownload]=await Promise.all([page.waitForEvent('download'),reviewReceipt.click()]);
+    const reviewJson=await fs.readFile(await modeDownload.path(),'utf8');
+    assert.doesNotMatch(reviewJson,/private-example|private-token|workshopParserFixture|Scoped syntax fixture/);
+    assert.deepEqual(JSON.parse(reviewJson),{
+      format:'mediaforge-workshop-local-review',version:1,draftSha256:digest(Buffer.from(compatSource)),
+      draftBytes:Buffer.byteLength(compatSource),scopedCompanionCheck:'declarations-and-classic-syntax-passed',
+      matchingPathCount:1,excludedPathCount:1,declaredGrants:['GM_log'],timing:'document-start',
+      mediaForgeScriptEngine:'not-declared',externalManager:'not-inspected',hybridExecution:'not-coordinated',
+      scriptSafety:'not-assessed',executedByReview:false,
+    });
+    await compatibility.getByText('Review receipt saved. No script or site address is included.',{exact:true}).waitFor();
+    await compatOrigin.fill('https://private-example.invalid/changed-origin');
+    assert.equal(await reviewReceipt.count(),0);
+    await compatOrigin.fill('https://private-example.invalid');
+    await compatCheck.click();
+    await reviewReceipt.waitFor();
     assert.deepEqual(attempts,[],'a compatibility check cannot contact the stated site');
     assert.equal(await page.evaluate(()=>window.workshopParserFixture),undefined,'a compatibility check does not run reviewed code');
     const initialText=await editorText.inputValue();
     const malformed=initialText.replace('window.workshopParserFixture=true;','const privateDraftMarker = ;');
     await editorText.fill(malformed);
+    assert.equal(await reviewReceipt.count(),0);
     await compatCheck.click();
     await compatibility.getByText(/classic JavaScript syntax error/).waitFor();
     const jump=compatibility.getByRole('button',{name:'Go to syntax error at line 8, column 28',exact:true});
