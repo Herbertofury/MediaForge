@@ -26,6 +26,9 @@ counts and SHA-256 fingerprints match, even when the declarations did not
 change. Fingerprints describe the complete files; they do not say which code
 changed, whether a difference is meaningful, or whether the script is safe.
 Editing a header clears its file association rather than comparing stale bytes.
+Choosing another file also clears the old file association, even if the new
+file cannot be read. The previous header remains as editable text; choose a
+valid file again before reviewing fingerprints or saving a proposed copy.
 For a changed file with the same declared identity, **Keep proposed copy
 inactive** adds a separate exact copy without overwriting the saved baseline or
 activating an update. Both versions remain independently downloadable. If the
