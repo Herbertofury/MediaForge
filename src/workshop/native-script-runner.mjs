@@ -22,7 +22,7 @@ export async function verifyReviewedNativeWorld(api,id) {
 // permission from an explicit gesture. This function never requests access,
 // expands scope, silently replaces an existing registration, or uses another
 // injection API if browser User Scripts is unavailable.
-export async function activateReviewedNativeScript({api, permissions, bytes, expectedDigest, origin,exactHttpsPort=false}) {
+export async function activateReviewedNativeScript({api, permissions, bytes, expectedDigest, origin,exactHttpsPort=false,assertCurrentApproval}) {
   const plan = await reviewNativeScript(bytes, origin,exactHttpsPort);
   if (expectedDigest !== plan.digest) throw Error('The reviewed script bytes changed');
   if (!await permissions.contains({origins:[plan.origin + '/*']})) throw Error('Site access has not been granted');
@@ -37,6 +37,8 @@ export async function activateReviewedNativeScript({api, permissions, bytes, exp
   const before=await api.getScripts({ids:[id]});
   if(!Array.isArray(before))throw Error('The requested script slot could not be checked. Nothing was registered.');
   if(before.length)throw Error('This script already has a registration. Review it before replacing it.');
+  // No async step between the caller's final approval check and admission.
+  assertCurrentApproval?.();
   let acknowledged=false;
   try {
     await api.register([plan.registration]);
@@ -102,7 +104,7 @@ export async function inspectReviewedNativeRegistration(current,origin,exactHttp
   return old;
 }
 
-export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes,beforeUpdate,exactHttpsPort=false}) {
+export async function replaceReviewedNativeScript({api,permissions,id,origin,expectedCurrentDigest,expectedDigest,bytes,beforeUpdate,exactHttpsPort=false,assertCurrentApproval}) {
   if(typeof id!=='string' || !/^mfgx-reviewed-[0-9a-f]{64}$/u.test(id)) throw Error('A reviewed script ID is required');
   const next=await reviewNativeScript(bytes,origin,exactHttpsPort);
   if(next.digest!==expectedDigest) throw Error('The reviewed script bytes changed');
@@ -111,6 +113,7 @@ export async function replaceReviewedNativeScript({api,permissions,id,origin,exp
   if(!sameScope(current.registration,next.registration)||current.grants.join(',')!==next.grants.join(','))
     throw Error('This update changes the approved scope, startup timing or script APIs');
   if(!await permissions.contains({origins:[next.origin+'/*']})) throw Error('Site access has not been granted');
+  assertCurrentApproval?.();
   if(next.digest===current.digest) return {id,digest:next.digest,changed:false};
   // Local recovery storage can fail. Save the previous version after all
   // authorization checks, but before making the first browser mutation.
