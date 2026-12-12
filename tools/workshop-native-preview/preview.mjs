@@ -8,7 +8,8 @@ const browserApi=globalThis.browser??globalThis.chrome;
 const gecko=target==='firefox';
 const exactHttpsPort=target==='chromium';
 const permission={origins:[origin+'/*']};
-const serial=action=>navigator.locks.request('mfgx-native-rehearsal',action);
+const lockName='mfgx-native-rehearsal';
+const serial=action=>navigator.locks.request(lockName,action);
 const ui=id=>document.getElementById(id);
 const safeKey='mfgx-native-emergency-stop-v1';
 function safetyLocked(){
@@ -37,7 +38,7 @@ function rememberPrevious({currentDigest,nextDigest,code}){
     ...(stillUsable?[stillUsable]:[])
   ]));
 }
-let syntaxJob;
+let syntaxJob, activationWait;
 let generation=0, pending=null, ready=false, siteGranted=false, busy=false, registered=0, active=null, paused=false;
 const status=(id,value)=>{ui(id).textContent=value;};
 status('scope-site',origin);
@@ -86,7 +87,13 @@ async function checkCandidate(bytes,turn){
     throw Error('Classic JavaScript syntax error at line '+line+', column '+column+'. Nothing was registered.');
   throw Error('The local syntax check did not finish. Nothing was registered.');
 }
-window.addEventListener('pagehide',()=>{generation++;syntaxJob?.cancel();});
+window.addEventListener('pagehide',()=>{
+  // Do not leave a queued admission or an approval in a restored document.
+  activationWait?.abort();
+  clearReview();
+  ui('source').value='';
+  status('review-status','Choose and review the local file again.');
+});
 function showReview(plan,bytes,prior,pausedRecord=null,rollback=null) {
   pending={bytes,digest:plan.digest,prior,pausedRecord,rollback};
   status('name',plan.name);
@@ -381,9 +388,15 @@ ui('source').addEventListener('change',async()=>{
 ui('activate').addEventListener('click',async()=>{
   if(ui('activate').disabled)return;
   busy=true;state();
-  const approved=pending;
+  const approved=pending, turn=generation, wait=new AbortController();
+  activationWait=wait;
+  const approvalExpired='Review it again before registering. The pending approval expired.';
+  const assertCurrentApproval=()=>{
+    if(wait.signal.aborted||pending!==approved||turn!==generation)throw Error(approvalExpired);
+  };
   try {
-    await serial(async()=>{
+    await navigator.locks.request(lockName,{signal:wait.signal},async()=>{
+      assertCurrentApproval();
       if(safetyLocked())throw Error('Safe mode blocks registration. No script was activated.');
       if((pauseRecord()||null)!==approved.pausedRecord)throw Error('The paused copy changed. Check browser access and review again.');
       if(approved.rollback!==null && localStorage.getItem(restoreKey)!==approved.rollback)
@@ -391,14 +404,14 @@ ui('activate').addEventListener('click',async()=>{
       if(approved.prior) {
         await replaceReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
           bytes:approved.bytes,expectedDigest:approved.digest,origin,exactHttpsPort,id:approved.prior.id,expectedCurrentDigest:approved.prior.digest,
-          beforeUpdate:rememberPrevious});
+          beforeUpdate:rememberPrevious,assertCurrentApproval});
         return;
       }
       if ((await browserApi.userScripts.getScripts()).some(entry=>entry.id.startsWith(prefix))) {
         throw Error('Remove the existing registration first');
       }
       await activateReviewedNativeScript({api:browserApi.userScripts,permissions:browserApi.permissions,
-        bytes:approved.bytes,expectedDigest:approved.digest,origin,exactHttpsPort});
+        bytes:approved.bytes,expectedDigest:approved.digest,origin,exactHttpsPort,assertCurrentApproval});
       if(approved.pausedRecord)localStorage.removeItem(pauseKey);
     });
     ui('source').value='';
@@ -408,7 +421,12 @@ ui('activate').addEventListener('click',async()=>{
       approved.rollback?'Previous reviewed version restored. Only new page loads will run it.':
       approved.prior?'Reviewed replacement applied. Only new page loads will run it.':
       'Registered for the approved paths. Only new page loads will run it.');
-  } catch(error) {status('outcome',error.message||'Registration could not be confirmed.');}
-  finally {await refresh();busy=false;state();}
+  } catch(error) {
+    status('outcome',wait.signal.aborted&&error?.name==='AbortError'?approvalExpired:
+      error.message||'Registration could not be confirmed.');
+  } finally {
+    if(activationWait===wait)activationWait=null;
+    await refresh();busy=false;state();
+  }
 });
 void refresh();

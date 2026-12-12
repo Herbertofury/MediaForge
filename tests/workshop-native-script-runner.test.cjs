@@ -416,3 +416,22 @@ test('native console API is explicit, local, and bound to the original bytes',as
   assert.equal((await inspectReviewedNativeRegistration(plan.registration,origin)).digest,plan.digest);
   await assert.rejects(reviewNativeScript(new TextEncoder().encode(userSource.replace('GM_log','GM.log')).buffer,origin),/supported/);
 });
+
+test('expired approval cannot register or update despite successful browser readback',async()=>{
+ const {reviewNativeScript,activateReviewedNativeScript,replaceReviewedNativeScript}=await engine;
+ const source=bytes(),next=bytes('// @description Edited');
+ const old=await reviewNativeScript(source,origin),edited=await reviewNativeScript(next,origin);
+ let slots=[], checks=0, writes=0, rollbacks=0;
+ const api={getWorldConfigurations:async()=>[],getScripts:async()=>slots,
+   register:async()=>{writes++;},update:async()=>{writes++;},unregister:async()=>{writes++;}};
+ const permissions={contains:async()=>true};
+ const assertCurrentApproval=()=>{checks++;throw Error('Approval expired in the browser');};
+ await assert.rejects(activateReviewedNativeScript({api,permissions,bytes:source,
+   expectedDigest:old.digest,origin,assertCurrentApproval}),/Approval expired/);
+ slots=[old.registration];
+ await assert.rejects(replaceReviewedNativeScript({api,permissions,id:old.registration.id,
+   origin,expectedCurrentDigest:old.digest,expectedDigest:edited.digest,bytes:next,
+   beforeUpdate:()=>{rollbacks++;},assertCurrentApproval}),/Approval expired/);
+ assert.deepEqual([checks,writes,rollbacks],[2,0,0]);
+ assert.deepEqual(slots,[old.registration]);
+});
