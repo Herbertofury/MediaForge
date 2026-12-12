@@ -946,7 +946,7 @@
     return MEDIA_EXT_RE.test(s) || /(?:mp3-preview|audio-preview|videoplayback)/i.test(s) || /^data:(?:image|video|audio)\//i.test(s) || /^blob:/i.test(s);
   }
 
-  function resourceEntryToRecord(entry) {
+  function resourceEntryToObservation(entry) {
     const raw = entry?.name;
     const initiator = String(entry?.initiatorType || '').toLowerCase();
     const mediaInitiator = initiator==='img'||initiator==='image'||initiator==='video'||initiator==='audio';
@@ -961,24 +961,36 @@
     return {
       type: mediaKindFromUrl(url, fallback),
       url,
-      ext: X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin',
+      initiator: initiator || 'resource',
       title: document.title,
-      thumb: fallback === 'photo' ? url : '',
       // The browser may decompress HTTP content encoding before saving.
       // A transfer can include framing, compression, an error, or only part
       // of a file. Only a browser-observed complete response provides a size.
-      sizeBytes: entry?.responseStatus===200 ? Number(entry.decodedBodySize)||0 : 0,
-      source: `network:${initiator || 'resource'}`
+      sizeBytes: entry?.responseStatus===200 ? Number(entry.decodedBodySize)||0 : 0
+    };
+  }
+
+  function recordFromResource({type,url,initiator,title,sizeBytes}) {
+    const fallback = initiator === 'video' ? 'video' : initiator === 'audio' ? 'audio' : 'photo';
+    return {
+      type,url,
+      ext:X?.fileExt?.(url, fallback === 'video' ? 'mp4' : fallback === 'audio' ? 'mp3' : 'jpg') || 'bin',
+      title,
+      thumb:fallback === 'photo' ? url : '',
+      sizeBytes,
+      source:`network:${initiator}`
     };
   }
 
   function rememberResourceEntry(entry) {
-    const rec = resourceEntryToRecord(entry);
+    // Keep observations for removed tiles and old buffering windows, but
+    // do not allocate display fields until a full scan consumes them.
+    const rec = resourceEntryToObservation(entry);
     if (!rec?.url) return false;
     const key=rec.type+'|'+rec.url;
     const before=resourceRecordCache.get(key);
     if (before && ((!rec.sizeBytes && before.sizeBytes) ||
-        (before.sizeBytes===rec.sizeBytes && before.source===rec.source && before.title===rec.title))) return false;
+        (before.sizeBytes===rec.sizeBytes && before.initiator===rec.initiator && before.title===rec.title))) return false;
     resourceRecordCache.set(key,rec);
     return true;
   }
@@ -1243,7 +1255,7 @@
       for(const [records,source] of [[stylesheetRecords,'stylesheet'],[networkRecords,'network']]){
         let count=0,started=performance.now();
         for(let index=0;index<records.length;index++){
-          add(records[index],source);
+          add(source==='network'?recordFromResource(records[index]):records[index],source);
           count++;
           if(index+1<records.length&&(count>=96||(count%12===0&&performance.now()-started>=5))){
             await yieldCurrent();
