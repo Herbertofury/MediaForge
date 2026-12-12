@@ -14,6 +14,8 @@
 }
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
+#local-library-remove-dialog { max-width: min(32rem, calc(100% - 2rem)); padding: 1rem; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere; }
+#local-library-remove-dialog::backdrop { background: rgb(0 0 0 / 75%); }
 .rules { margin-top: 22px; }
 .rules summary { color: var(--accent); font-weight: 750; cursor: pointer; }
 .rules-form { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }

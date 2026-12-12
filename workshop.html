@@ -324,6 +324,22 @@
       </form>
       <p id="local-library-preview" class="hint"></p>
       <p id="local-library-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <div class="inspect-actions" id="local-library-undo-actions" hidden>
+        <button type="button" id="local-library-undo" class="button button-quiet">Undo last removal</button>
+        <button type="button" id="local-library-discard-undo" class="button button-quiet">Discard Undo</button>
+        <p id="local-library-undo-target" class="hint"></p>
+      </div>
+      <dialog id="local-library-remove-dialog" aria-labelledby="local-library-remove-title" aria-describedby="local-library-remove-copy local-library-remove-note">
+        <form method="dialog">
+          <h3 id="local-library-remove-title">Remove inactive copy?</h3>
+          <p id="local-library-remove-copy"></p>
+          <p id="local-library-remove-note">This removes only the browser library copy. A verified original can be undone in this tab until another copy is removed.</p>
+          <div class="inspect-actions">
+            <button type="submit" value="cancel" class="button button-quiet" autofocus>Cancel</button>
+            <button type="submit" value="remove" class="button button-quiet">Remove inactive copy</button>
+          </div>
+        </form>
+      </dialog>
       <p id="local-library-empty" class="hint">No inactive copies saved.</p>
       <div id="local-library-view" class="rules-form" hidden>
         <label for="local-library-query">Filter saved scripts</label>
