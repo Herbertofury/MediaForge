@@ -18,6 +18,11 @@ const closeButton=document.getElementById('dismiss-export');
 const stopButton=document.getElementById('stop-export');
 const alternateButton=document.getElementById('alternate-export');
 let alternateAvailable=false;
+const MAX_HELD_REVIEWED_VIDEO_BYTES=128*1024*1024;
+let reviewedSource=null, reviewedUrl=null, suggestedClip=null;
+function forgetReviewedVideo(){
+  reviewedSource=reviewedUrl=suggestedClip=retryClip=null;
+}
 let stopController=null;
 let activeRun=false, recoveryJob=null, pendingOutput=null, retryClip=null, saveUncertain=false;
 async function terminal(result) {
@@ -28,7 +33,7 @@ async function fail(error){
   const msg=String(error?.message||error||'GIF conversion failed');
   statusEl.textContent=msg;statusEl.classList.add('error');
   detail.textContent=saveUncertain?'Check Chrome Downloads before starting another export.':
-    pendingOutput?'The GIF is ready. Retry saving it without converting again.':alternateAvailable?'No GIF was saved. Retry the best source, or choose an alternate that may be lower quality.':'No GIF was saved. Retry this export or open the original post if its link expired.';
+    pendingOutput?'The GIF is ready. Retry saving it without converting again.':reviewedSource?'Retry the exact video you reviewed without downloading it again.':reviewedUrl?'The video must be opened and reviewed again before saving.':alternateAvailable?'No GIF was saved. Retry the best source, or choose an alternate that may be lower quality.':'No GIF was saved. Retry this export or open the original post if its link expired.';
   if(retryButton){retryButton.hidden=!recoveryJob||saveUncertain;retryButton.textContent=pendingOutput?'Retry save':'Retry conversion';}
   if(alternateButton)alternateButton.hidden=!alternateAvailable||!!pendingOutput||saveUncertain;
   if(closeButton)closeButton.hidden=false;
@@ -138,7 +143,7 @@ function waitForDownload(downloadId,expectedBytes){
   });
 }
 
-function chooseClip(duration,previous){
+function chooseClip(duration,previous,alternate){
   const form=document.getElementById('clip-editor'), start=document.getElementById('clip-start'),end=document.getElementById('clip-end');
   const error=document.getElementById('clip-error');
   if(previous){
@@ -147,7 +152,7 @@ function chooseClip(duration,previous){
   }
   document.getElementById('clip-hint').textContent=(previous?'Previous range restored. Review it before exporting. ':'')+`Video length: ${duration.toFixed(3)}s. Leave the end blank to use the end of the video.`;
   form.hidden=false;video.controls=true;video.classList.add('clip-video');start.focus();
-  statusEl.textContent='Preview the video and choose what to export.';
+  statusEl.textContent=alternate?'Preview the alternate video and confirm the clip before exporting.':'Preview the video and choose what to export.';
   return new Promise(resolve=>{
     const listeners=new AbortController(),opts={signal:listeners.signal};
     function resetError(){error.hidden=true;error.textContent='';start.removeAttribute('aria-invalid');end.removeAttribute('aria-invalid');}
@@ -168,15 +173,16 @@ function chooseClip(duration,previous){
   });
 }
 
-async function renderGif(job,quality,signal){
+async function renderGif(job,quality,signal,alternate,rememberReview){
   const duration=video.duration;
   const full=resolveGifRange(duration);
   const reviewing=job.reviewRange===true&&!retryClip;
   if(reviewing&&stopButton)stopButton.hidden=true;
-  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):reviewing?await chooseClip(duration,job.resumeRange):full;
+  const clip=retryClip?resolveGifRange(duration,retryClip.start,retryClip.end):reviewing?await chooseClip(duration,suggestedClip||job.resumeRange,alternate):full;
   if(reviewing&&clip&&stopButton)stopButton.hidden=false;
   if(clip&&job.reviewRange===true){
     retryClip=clip;
+    if(reviewing)rememberReview();
     // The browser can restore the editor after this tab closes. A transient
     // save failure here must not interrupt the user's active conversion.
     try {await chrome.runtime.sendMessage({type:'mfgx:gifRememberClip',jobId,
@@ -288,15 +294,22 @@ async function run(explicitRetry,signal,allowAlternate){
     video.removeAttribute?.('src');video.load?.();
   }
   try{
-    const startIndex=allowAlternate?1:0;
-    const limit=allowAlternate?candidates.length:1;
+    // Keep at most one complete rendition. If the primary is discarded,
+    // its old clip times can prefill the editor, but cannot approve new bytes.
+    if(allowAlternate)reviewedSource=null;
+    const reviewedIndex=reviewedUrl?candidates.indexOf(reviewedUrl):0;
+    if(!allowAlternate&&reviewedIndex<0)throw new MediaReadError('The reviewed video is no longer available. Open the original item to choose a new source.');
+    const startIndex=allowAlternate?1:reviewedIndex;
+    const limit=allowAlternate?candidates.length:startIndex+1;
     for(let index=startIndex;index<limit;index++){
       const candidate=candidates[index];
-      let opened=false;
+      let opened=false, approvedAttempt=false;
       try{
-        statusEl.textContent=index?'Trying another rendition from this same post…':'Fetching the original video locally…';
-        setProgress(1,index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
-        const blob=await fetchSource(candidate,signal);
+        const exact=reviewedSource?.url===candidate?reviewedSource.blob:null;
+        approvedAttempt=Boolean(exact);
+        statusEl.textContent=exact?'Reopening the exact reviewed video.':index?'Trying another rendition from this same post…':'Fetching the original video locally…';
+        setProgress(1,exact?'Using the reviewed video without downloading again':index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
+        const blob=exact??await fetchSource(candidate,signal);
         src=URL.createObjectURL(blob);
         video.preload='auto';video.muted=true;video.playsInline=true;
         const metadata=once(video,'loadedmetadata',15000,signal);video.src=src;await metadata;
@@ -311,7 +324,18 @@ async function run(explicitRetry,signal,allowAlternate){
           throw new MediaReadError('This rendition ends before the selected clip ends. The original range was kept.');
         }
         // Each attempt has fresh sampling, palette and encoder state.
-        result=await renderGif(job,quality,signal);
+        if(!exact&&retryClip){
+          suggestedClip=retryClip;
+          retryClip=null;
+        }
+        result=await renderGif(job,quality,signal,index>0,()=>{
+          approvedAttempt=true;
+          reviewedUrl=candidate;
+          suggestedClip=null;
+          // Large inputs can still encode at the original quality. Only the
+          // optional in-memory retry copy is capped, not the download.
+          reviewedSource=blob.size<=MAX_HELD_REVIEWED_VIDEO_BYTES?{url:candidate,blob}:null;
+        });
         if(result)result.videoSize.alternate=index>0;
         break;
       }catch(error){
@@ -321,11 +345,15 @@ async function run(explicitRetry,signal,allowAlternate){
            (opened&&!(error instanceof MediaReadError)))throw error;
         releaseSource();
         if(index===0&&candidates.length>1)alternateAvailable=true;
+        // Choosing alternate candidates never authorizes moving on after the
+        // user has approved one of them and that reviewed conversion fails.
+        if(approvedAttempt)throw error;
       }
     }
     signal.throwIfAborted();
     if(stopButton)stopButton.hidden=true;
     if(!src)throw lastError||new Error('The video could not be opened.');
+    forgetReviewedVideo();
     if(!result){
       statusEl.textContent='GIF export canceled. Nothing was saved.';
       if(await terminal({ok:false,cancelled:true}))setTimeout(closeSelf,3500);
@@ -370,6 +398,7 @@ async function start(explicitRetry=false,allowAlternate=false){
   catch(error){
     if(stopButton)stopButton.hidden=true;
     if(controller.signal.aborted){
+      forgetReviewedVideo();
       statusEl.textContent='GIF export canceled. Nothing was saved.';
       detail.textContent='Stopped before saving.';
       if(closeButton)closeButton.hidden=false;
@@ -386,4 +415,5 @@ stopButton?.addEventListener('click',()=>{
   if(!stopButton.hidden)stopController?.abort();
 });
 closeButton?.addEventListener('click',closeSelf);
+globalThis.addEventListener?.('pagehide',forgetReviewedVideo);
 void start();
