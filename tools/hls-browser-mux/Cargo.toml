@@ -1,0 +1,18 @@
+[package]
+name = "mediaforge-hls-browser-mux"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+hls-transmux = { version = "=0.10.0", default-features = false }
+url = "2"
+wasm-bindgen = "=0.2.100"
+wasm-bindgen-futures = "=0.4.50"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false

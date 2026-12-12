@@ -1,0 +1,472 @@
+{
+  "schema": 1,
+  "baseline": "0.5.71",
+  "state": "hold",
+  "tracker": "https://github.com/Herbertofury/MediaForge/issues/98",
+  "requirements": [
+    {
+      "key": "upstream",
+      "acceptance": "Research and license all named upstream foundations; pin source and limits.",
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "7a256dd4a51046189eb56d4494d7c7a8a278db7e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48255865874",
+          "scope": "Reviewed all five named manager foundations and both Hoothin repositories: exact versions, six license-file receipts, 35 inventoried userscripts, 12 byte-verified core or companion headers, and three explicit exclusions. Official trees and pinned blobs were rechecked separately; hosted CI validated the offline ledger and catalog links. The review documents permissible boundaries and blocks unlicensed reuse; it does not confer redistribution rights, execute upstream code, or establish parity."
+        }
+      ]
+    },
+    {
+      "key": "parity",
+      "acceptance": "Verify relevant Hoothin capabilities, rule sets and supported sites; record exclusions.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "538b49dc865a9c943d08728aeb8a0221594ce7a6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48227150278",
+          "scope": "Chromium fixture read a sole semantic main region, excluded hidden/editor/navigation text, and declined ambiguity. Independently tested the live Python 3.14 tutorial and one approved next link; no broad Pagetual/DownloadAllContent parity."
+        }
+      ]
+    },
+    {
+      "key": "modes",
+      "acceptance": "Prove native, original and hybrid modes, updates, permission review, rollback and preserved edits.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "1c21819b64769c38142c8b4d5f863e755256dcdd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48245752664",
+          "scope": "Hosted Chromium verified recovery from an interrupted native registration update: previously reviewed bytes restored, or the uncertain registration removed. This tests the separate developer companion only, not hybrid mode or live HTTPS permissions."
+        },
+        {
+          "commit": "d3ac05fde559aea72b10e103797304bb3af8e6e9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48247489850",
+          "scope": "Hosted Chromium stopped one native registration, preserved the reviewed copy on reload, refused corrupt bytes, and restored only after explicit review. Separate Windows Opera GX passed. No production install, Gecko admission or hybrid mode acceptance."
+        }
+      ]
+    },
+    {
+      "key": "marketplace",
+      "acceptance": "Ship accessible, responsive discovery with real catalog providers, views, provenance and deduplication.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "e248cdd56622bfdcf74674b1b746047e828edc22",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48228058387",
+          "scope": "Packaged Chromium verified one explicit GitHub repository request and canonical listed links without fetching script code. Live anonymous GitHub search also passed separately. Not gist search, installation or cross-provider script deduplication."
+        },
+        {
+          "commit": "d0acf3736ebf1f3e285fc5bdbe6e79d50141d645",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48263782170",
+          "scope": "Hosted packaged Chromium returned Greasy Fork results without waiting for a rate-limited ScriptCat request. Separate Windows Chromium and Opera GX verified live catalog responses; no code acquisition, installation or content-identity deduplication."
+        },
+        {
+          "commit": "c309fa6fb5c8388f8ba22708db1080c3cd5528bd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48363145343",
+          "scope": "Packaged Chromium verified explicit saved OpenUserJS metadata, a rate-limited response and manual retry, no executable or referenced files, and no request on reopen. Separate Windows Opera GX and Edge measured one request to the live Wide GitHub metadata endpoint. Saved labels and browser permissions stayed unchanged. No OpenUserJS search, installation, license clearance or catalog-wide parity."
+        }
+      ]
+    },
+    {
+      "key": "health",
+      "acceptance": "Verify script compatibility, health, conflict and alternative evidence without guessing.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
+          "scope": "Packaged Chromium local inspector shows repeated dependencies and ambiguous resource targets by line without executing or fetching. Does not establish cross-script conflicts or compatibility."
+        },
+        {
+          "commit": "b02d9bd8a439adfc3f5abf57d8ffb40eda4ce797",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295051902",
+          "scope": "Packaged Chromium checked the exact local draft against the separate companion's declared support and refused unsupported grants without executing, fetching or installing it. This is a declaration check, not a runtime compatibility, cross-script conflict or safe alternative verdict."
+        },
+        {
+          "commit": "c7dd537e593cdf9591f42b2163fb967fb214557d",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48353162367",
+          "scope": "Packaged Chromium identified exact opposite literal class writes for two distinct local scripts with supported same-page metadata, discarded stale or excluded clues, and made no network requests. Windows Chromium and Opera GX passed from the exact ZIPs. Static evidence only, no runtime conflict verdict or script changes."
+        }
+      ]
+    },
+    {
+      "key": "governor",
+      "acceptance": "Prove scheduling, attribution, budgets, isolation, recovery, DOM limits and visible controls.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
+          "scope": "Packaged Chromium gallery fixture bounded initial requests to six, left retired thumbnails idle, and loaded all 24 previews after completion. No arbitrary script scheduling or isolation verdict."
+        },
+        {
+          "commit": "e6cb496644ad6eda6903bc12c32490f56893a974",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48224060746",
+          "scope": "Packaged Chromium verified a stalled first-party backup worker terminates once, restores focus, leaves no partial import, and allows the same file to be retried. Not arbitrary userscript preemption."
+        },
+        {
+          "commit": "4e7828e0dcdcc3424ca0712b4ccac4a9a5f05534",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249982866",
+          "scope": "Packaged Chromium stopped a stale first-party comparison worker once, restored focus, showed no partial rows, and retried the same files. Syntax shares the bounded lifecycle. No arbitrary userscript control verified."
+        },
+        {
+          "commit": "979ec4480e8e9dd1519c7c91315a022e482081d7",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48264989675",
+          "scope": "Hosted packaged Chromium accepted real browser keyboard input while retaining all 360 fetched-only sources on each of two full deep passes. Separate Windows Opera GX passed. No arbitrary third-party execution or field latency guarantee."
+        },
+        {
+          "commit": "4360d5bae99272bad1f0a0e48b48283682474b24",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48358528148",
+          "scope": "Packaged Chromium and separate Windows Chromium and Opera GX observed zero settings messages to the background worker from 13 documents versus 13 in the prior Windows package. Default restoration, initial opt-out, live changes and X fixtures passed. This counts first-party messages, not site load, CPU, arbitrary script intervention or web acceleration."
+        }
+      ]
+    },
+    {
+      "key": "acceleration",
+      "acceptance": "Qualify opt-in web acceleration against same-function baselines and breakage fixtures.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "f562c61906a37deccf0cc6bdb25a94d98de22180",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48347689548",
+          "scope": "Chrome-family fixtures preserved 72 ordered media posts, original controls, and exact download behavior while coalescing nested DOM batches. Local Windows observer-turn medians were 1.90 to 1.25 ms in Chromium and 1.70 to 1.05 ms in Opera GX for the normal test. Controlled X-shaped site only; opt-in cross-site acceleration and browser integration remain open."
+        }
+      ]
+    },
+    {
+      "key": "performance-center",
+      "acceptance": "Verify local performance visibility, instrument availability and useful controls.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "b7476c4f126a2a33ca24feba2763a0f1582beeda",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48231632873",
+          "scope": "Packaged Chromium observed a page long task only after user-initiated sampling. Cancellation, retry, and rejection of other extension pages passed; no script attribution."
+        },
+        {
+          "commit": "916701df21b9103021fdd7e820df3e51da361122",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48234144927",
+          "scope": "Packaged Chromium saw a trusted slow input event and distinguished a standalone long task with no qualifying input. Windows Opera GX passed the same local browser harness. Three-second result is not INP or script attribution."
+        },
+        {
+          "commit": "0298e4c7e0e04fca5efbf8cc5958f51fd2e912f5",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48345519990",
+          "scope": "Packaged Chromium plus Windows Chromium and Opera GX compared two foreground playback observations for the same source and playback speed, exported only numeric metrics, and excluded interrupted or changed-speed samples. No URL, script attribution, Discord playback claim, or sitewide speed score."
+        },
+        {
+          "commit": "95ad6bbea856a6f83206e711a410b587ff9420d3",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48353532146",
+          "scope": "All seven hosted jobs attested one exact revision and workflow attempt; 44 browser invocations were retained across three verified package lanes. First parallel run 7m11s versus 12m05s on the identical-runtime serial parent, with all 44 browser invocations retained. This is CI timing and release evidence, not a measured end-user performance gain."
+        },
+        {
+          "commit": "618d97b9334f05c6ab0e675a1ba22ff270066050",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48359610315",
+          "scope": "Packaged Chromium refused to sample a changed same-origin route without reopening Workshop, verified the explicit new target, and withheld paths and queries from results. Windows Chromium and Opera GX also passed the 120-fps playback comparison. This scopes existing observations; it does not provide CPU attribution or field performance."
+        }
+      ]
+    },
+    {
+      "key": "manager",
+      "acceptance": "Verify required metadata and GM APIs with declared browser support.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "3134aa31f323ff9a0f351249e0706cf6a7996c21",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48232737589",
+          "scope": "Real Chromium native companion fixture verified all three timing registrations against a page parser and left a same-origin iframe inactive. No cross-browser or GM API parity."
+        },
+        {
+          "commit": "5c1910ce78279dbc0471541038e2e10f597101c9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48294864459",
+          "scope": "Hosted Chromium and separate Windows Chromium and Opera GX companion fixtures verified declared legacy GM_log writes to the local browser console, without a page-global binding, remote traffic or a new permission. This does not qualify other GM APIs, browsers or the main extension as a manager."
+        },
+        {
+          "commit": "fa529246e527661a07262d15fb2f79b161719453",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48349551467",
+          "scope": "Hosted Windows Edge's actual visible consent switch exercised default off, top-level loopback scope, pause, explicit reviewed resume, rollback, and removal in the separate developer companion. The optional site prompt stayed pending without registering a script. No installed production manager or complete GM API coverage."
+        }
+      ]
+    },
+    {
+      "key": "media",
+      "acceptance": "Retain all existing media functions and measure original quality and transparent failure paths.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "8149d2ac0c150d8758b643fdd8d4f6983d80f945",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48256377049",
+          "scope": "Packaged Chromium kept a real keyboard deselection from the instant lane when deep discovery merged the main photo, iframe, shadow DOM, stylesheet and fetched-only media. Best Content and All Media remained distinct. A separate Windows Opera GX fixture also passed. Does not qualify signed-in X or all live sites."
+        },
+        {
+          "commit": "29e1d66f1589fb34a6f0a33b3912ac031084de68",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213307486",
+          "scope": "Packaged Chromium gallery refresh kept the action, focus and updated metadata; the selected original remained byte-exact. Settings changes did not force discovery. Does not establish all media features or live site coverage."
+        },
+        {
+          "commit": "8f488f223e9256cf7d721cae0e80ca9603144927",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48222774274",
+          "scope": "Packaged Chromium ZIP completed with animation frames disabled and both test originals remained byte-exact. A denied media-manifest save reported failure; one retry verified the exact JSON. Broader media/site coverage remains open."
+        },
+        {
+          "commit": "5b666da4a1a1b506dc1268e2ec100e039efdc9d6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48223038142",
+          "scope": "Packaged Chromium verified a user-triggered bounded memory retry after browser storage refused, retaining the original 120 fps test video with 240 frames and audio. This does not establish live site or GIF performance."
+        },
+        {
+          "commit": "dcfa6a4a65e4fe84f7b255ad9fe76a2dbe9c8446",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48226870023",
+          "scope": "Packaged Chromium verified that refused chapter/backup saves preserve the draft/library and retry waits for the browser receipt and complete bytes. Existing media JSON completion was unchanged."
+        },
+        {
+          "commit": "297ed888b1be5c1fce0d88a9e29f3f8d6669310f",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229134137",
+          "scope": "Packaged Chromium found newly nested and reattached media once, removed detached sources from results, and did not fetch linked media. No site acceleration claim."
+        },
+        {
+          "commit": "a0703f5494bbb349a5ea638390abb0331f249c2e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48265410483",
+          "scope": "Hosted packaged Chromium discarded deep results from real top and child routes that changed mid-scan and found the exact sources on a fresh scan. Separate Windows Chromium and Opera GX also passed. This is not complete live-site or output quality acceptance."
+        },
+        {
+          "commit": "5c1910ce78279dbc0471541038e2e10f597101c9",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48294864459",
+          "scope": "Packaged Chromium distinguished denied and unavailable direct downloads, did not start a download during refreshed metadata discovery, and saved the exact new-source bytes after an explicit retry. This does not prove a signed-in provider's live availability or whole-host media coverage."
+        },
+        {
+          "commit": "618d97b9334f05c6ab0e675a1ba22ff270066050",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48359610315",
+          "scope": "Separate exact Windows packages saved the publisher originals from the live NASA library: Apollo 11 image as11-40-5874 (2236993 bytes, SHA-256 9c93e64991da8c71352e8290f4faa57f1239bd87d74f956a8489a93d7201c8bb) in Chromium and lunar-eclipse movie GSFC_20110617_LRO_m10794_Eclipse_Diviner (30722871 bytes, SHA-256 9390d966ee0b6f49d57adcfdd992cc9013edc2660ad61a5e90f4d252ad85cec1) in Opera GX. Publisher originals matched exactly, derivatives were not selected, and the panel did not read originals before clicking Download. Hosted CI exercised packaged fixtures, not these live checks. No X account or Discord coverage."
+        }
+      ]
+    },
+    {
+      "key": "interface",
+      "acceptance": "Verify true-black default, responsive customization, keyboard workflows and accessibility.",
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "be208cef54ce5ead3b4fd13b020725d898a97389",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48274468271",
+          "scope": "Packaged Chromium verified OLED black default and compact mode at 320 CSS pixels, keeping all catalog entries and keyboard access after reload. Separate Windows Opera GX passed."
+        },
+        {
+          "commit": "1d4cca3e12d556ab31d24fedeb08122fe5711600",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48276191546",
+          "scope": "Packaged Chromium verified responsive list/gallery and compactness, explicit portable view preview/apply, shortcut state, retry after storage refusal, and browser-confirmed exact JSON. Separate Windows Opera GX passed. It did not activate scripts."
+        },
+        {
+          "commit": "3c6aaef36b05b3ce42e78987ae9c11c3499bdd02",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48277050652",
+          "scope": "Packaged Chromium retained usable controls at 200% text at 320 and 1120 CSS pixels and exposed system-colored focus for layout and catalog search. Windows Chromium and Opera GX passed the isolated fixture."
+        },
+        {
+          "commit": "15f43250957f2ed3b946f906eb102ba2743a2dd6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48277648711",
+          "scope": "Windows Firefox 162.0 temporary test XPI and same-ID upgrade both verified reflow at the tested widths with enlarged text; hosted run verified the Chromium package and did not run Firefox. No signed Firefox build claim."
+        },
+        {
+          "commit": "f7d76ba5731d3d916d6c8996b57144158e3a30c2",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48279511495",
+          "scope": "Packaged Chromium and separate Windows Opera GX verified browser-local accent customization, refusal of an unreadable color, recovery from a storage error, persistence, and reset while retaining the black background."
+        },
+        {
+          "commit": "f9ce72eb1edab7aa9224e040c2a05f592e6e0af2",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48281264877",
+          "scope": "Packaged Chromium checked art-label contrast. Separate Windows Chromium pixel checks measured at least 9.50:1 in both art label text rectangles, and 9.80:1 in the trust note, at 320 and 1120 pixels. Scoped axe checks in both sampled palettes had no automatic violations. This is not general WCAG or screen-reader conformance."
+        }
+      ]
+    },
+    {
+      "key": "studio",
+      "acceptance": "Prove local editing, debugging, diagnostics, preview and compatibility tools.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "108cf07e5cc58cfb6115ff220fdd1d2c2648f542",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48213687091",
+          "scope": "Packaged Chromium local metadata review shows exact dependency declaration lines; draft syntax and saved source fixtures also passed. Live debugging and manager round trips remain unverified."
+        },
+        {
+          "commit": "b02d9bd8a439adfc3f5abf57d8ffb40eda4ce797",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295051902",
+          "scope": "Packaged Chromium reported a browser-refused export inside the editor and an explicit retry saved the exact edited CRLF bytes. Local-only companion preflight passed. Separate Windows Chromium and Opera GX also passed. No live debugger, arbitrary script run or manager integration was tested."
+        },
+        {
+          "commit": "6298beab0e0bda657dc09023aa3ac15c893d1ec7",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295818707",
+          "scope": "Packaged Chromium verified keyboard jumps to exact syntax and hotspot locations in a long Unicode draft, both scroll axes, unchanged source and stale-action removal. Separate Windows Chromium and Opera GX passed. This is static navigation, not runtime profiling or debugging."
+        }
+      ]
+    },
+    {
+      "key": "security",
+      "acceptance": "Verify permissions, provenance, review, containment, rollback and no hidden collection.",
+      "status": "pending",
+      "evidence": [
+        {
+          "commit": "3703829132a7c93ff8d5c172dc85e6ec51f2a040",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48295063174",
+          "scope": "Packaged Chromium and separate Windows Chromium and Opera GX fixtures verified a read-only receipt of actual grants versus manifest declarations, including an unavailable result. The view disclosed no site origins, sent no extension network requests and requested no permissions. This does not certify the rest of the extension's security or provenance."
+        }
+      ]
+    },
+    {
+      "key": "migration",
+      "acceptance": "Prove nondestructive import/export, recovery, profiles and cross-manager migration.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "a57381c0e02cbe37fa4016401965a0825b147985",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48225341763",
+          "scope": "Packaged Chromium verified two exact inactive originals from the Greasemonkey 4.14 layout. A pinned exporter replay also matched. No settings, activation, resources, values, or full Firefox UI migration qualified."
+        },
+        {
+          "commit": "a27e6fa1429c7e9783d82448a67c7ccc408fd0a8",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48229363795",
+          "scope": "Packaged Chromium restored two exact inactive originals from a fixture for Tampermonkey File export version 1 JSON. Live Tampermonkey export, ZIP, values, dependencies and activation were not tested."
+        },
+        {
+          "commit": "81335e119187eebc6942859b82b1fc13e7a8fc23",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48235527692",
+          "scope": "Local Windows Chromium used the official Violentmonkey 2.50.0 dashboard to export two synthetic originals. Exact UTF-8 bytes made it through the converter and packaged Workshop without activation. Hosted run checks ordinary packaging only; it does not run the upstream extension."
+        },
+        {
+          "commit": "8cb2a933d7662f578806b56de3e999f4a0c69ea4",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48243071997",
+          "scope": "Hosted Chromium restored original bytes from controlled root archives. Separate Windows Chromium, Opera GX and disposable Firefox 162 tests restored actual official ScriptCat and Violentmonkey dashboard exports without running scripts, refused count mismatches, and checked exact originals. No signed Firefox package, settings migration, or other-manager parity."
+        },
+        {
+          "commit": "63e89b3f9cf09a2afeed4575a736dd25fb814714",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249545942",
+          "scope": "Actual Tampermonkey 5.5.1 TextArea export round-tripped two synthetic exact originals in Windows Chromium and refused a wrong count. The hosted run tested the standard packaged harness and synthetic JSON only. File/ZIP download permissions, Firefox dashboard, settings and activation remain unverified."
+        },
+        {
+          "commit": "bc4612ae87c7faace321222e042a0326296f218e",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48334558410",
+          "scope": "Hosted packaged Chromium exported and restored all 120 inactive originals, rejecting a corrupt tail and a large foreign file without writes. Separate Windows Chromium and Opera GX covered maximum native entry size, and temporary Firefox verified an exact 120-copy restore. No active registration, settings, values, or signed browser distribution."
+        },
+        {
+          "commit": "8faccaf7654375437696f4ead24322bdde7dc469",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48334283486",
+          "scope": "Hosted packaged Chromium converted a 120-script fixture by CLI and restored equal SHA-256 files. Separately, the official ScriptCat 1.5.2 dashboard exported 120 synthetic local originals; direct and converted Windows Chromium, Opera GX and Edge restored the same 120, and temporary Firefox independently verified the direct ZIP. No other vendor's live UI qualified at 120, and no activation, stored values, permissions or browser-store claims."
+        },
+        {
+          "commit": "db3b6d3be082bf649952e17e7c79f0121c726ea4",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48355302263",
+          "scope": "Hosted Chromium and the exact Windows Chromium and Opera GX ZIPs restored encoded JavaScript bytes from a source-shaped FireMonkey 3.12 Settings fixture, explicitly excluded a userstyle, and emitted no settings, code execution or network requests. No independently recorded official FireMonkey export, active registration, or complete data migration."
+        },
+        {
+          "commit": "16ed7659c079b4008c73410aeefb3e80795a0ff6",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48359668528",
+          "scope": "Separate Windows tests used the official Violentmonkey 2.50.0 dashboard to export 120 synthetic originals and restored exact inactive bytes through direct ZIP and CLI conversion in Chromium, Opera GX and Edge. Temporary Firefox separately verified direct ZIP and wrong-count refusal. Hosted CI checked packaged regressions, not the upstream dashboard. No settings, values, approvals, activation, signed package or complete migration."
+        },
+        {
+          "commit": "b87198080e5ce54ccc5b133c0d1e15364a15ea38",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48361301475",
+          "scope": "Hosted tests exercised independent inventories and same-count substitutions. A separate Windows official 120-script export matched its independent source fingerprints before conversion, and a same-count substitution wrote nothing. A valid inventory verifies source bytes only, not settings or activation."
+        },
+        {
+          "commit": "3ed245460ce5a533d56b01a2aaedd1b8d60193ce",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48361748862",
+          "scope": "Hosted POSIX and local Windows tests verified refused storage-flush failure, successful retry, and a competing output filename without replacement. Windows converted the real 120-script export to the same bytes with no leftover staging file. POSIX output requires hard-link support; no settings, permissions or native runtime migration."
+        }
+      ]
+    },
+    {
+      "key": "architecture",
+      "acceptance": "Review reusable engine adoption, bounds, idle cost, dependencies and compatibility.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "4e7828e0dcdcc3424ca0712b4ccac4a9a5f05534",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48249982866",
+          "scope": "Separate packaged Windows Noxviola candidate 401824013130a106728ad20546dc4a8367186ce1 (Herbertofury/Noxviola PR 23) opened the exact Workshop test extension from its real sidebar after an owned-link fix and restored two inactive originals. Hosted MediaForge CI did not run Noxviola. Draft browser host and no universal extension API readiness."
+        }
+      ]
+    },
+    {
+      "key": "benchmarks",
+      "acceptance": "Run equivalent and repeated workload benchmarks on supported shipped browsers.",
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "0ada7e7f2b2938505dcaae10f2faea4c0ad105cd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48250309555",
+          "scope": "Twelve locally repeated Windows runs per lane in Chromium and Opera GX matched the same 600 records and original text in the native fixture and official Violentmonkey 2.50.0. Native reached the result sooner but DOM work was not faster. Hosted CI tested packaged regressions, not the external vendor comparison. No field INP, broad performance superiority or shipped-browser claim."
+        },
+        {
+          "commit": "b16a7389fb4faf40245a9c88a84bc22f32d6f1fa",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48308588986",
+          "scope": "The published v0.5.71 ZIPs matched GitHub digests and all 46 extracted runtime files per target. Windows Chromium and Opera GX ran the same bare, published and held workloads, 12 balanced rounds per lane, with the 720 exact and ordered results, real keyboard input and the original page request preserved. The same shipped browser targets also verified exact discovery and persistent selection in the 20,000-item gallery. Hosted CI verified the packaged fixture and default two-lane comparison; the optional three-lane measurements are documented manual results, not field INP or general site acceleration."
+        },
+        {
+          "commit": "822dc7c5b1556b81ab827fbc29473c729bf88164",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48310113906",
+          "scope": "The same published archives and candidate b5670d6 were compared on Windows Chromium and Opera GX at normal speed and a 4x simulated renderer slowdown, 12 observations per lane. Both comparisons preserved 720 ordered results, trusted input and the original page request. Exact local timings and limitations are published in PERFORMANCE.md; CI verified the default run, not emulated CPU. Some candidate tails rose, timer windows differed, and this does not verify actual low-end devices, a universal speedup, or the other Performance and Acceleration requirements."
+        }
+      ]
+    },
+    {
+      "key": "upstream-maintenance",
+      "acceptance": "Prove upstream version discovery, change review and no needless polling.",
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "33c49407cef3bd490927e9c9119c7050a0dc7a21",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48256043127",
+          "scope": "Hosted tests verified an explicit exact-tree comparison without downloading bodies; separately checked both live Hoothin default heads and a historical commit with two changed blobs. No polling or changes to user pins. Does not qualify every upstream, an update channel, permission diff or signed-off automatic change."
+        },
+        {
+          "commit": "2064d05d622677d8b7490fd8a6052ba8f9fa77f1",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48268569423",
+          "scope": "Exact opt-in header comparison verifies the reviewed and candidate Git blobs before reporting declaration changes. December 9 live Picviewer CE+ recheck at 14046e47a4aca98eae30bd3d847a2a67e0ace4f3 reported one removed exclusion, two replaced dependency declarations and a changed version. Does not return declared addresses or script bodies, certify permissions, write source files, or execute scripts."
+        },
+        {
+          "commit": "9f8aac3da5ab42dd549deae51e53319138a4daee",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48272203054",
+          "scope": "Verified distinct official development, stable and prerelease channels without falling back to HEAD. Positive published/annotated tag and rejected malformed-tag cases tested. December 9 live Hoothin default heads matched the two reviewed pins; both stable and prerelease requests for each repository correctly returned no GitHub releases in the checked window."
+        },
+        {
+          "commit": "f1a3c60788509b3afec4cddbc88905444bdbca48",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48286911402",
+          "scope": "Hosted packaged Chromium proved Greasy Fork and ScriptCat manual version checks preserve an exact local baseline without polling. ScriptCat chose newer stable despite a higher prerelease; save, open list, remember and unfollow did not issue requests. Separate real public Greasy Fork Picviewer and ScriptCat catalog checks confirmed provider metadata; no automatic updates."
+        },
+        {
+          "commit": "19ac1facc620f22f40ed0ba768f5f0d18f8e7851",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48287836889",
+          "scope": "Hosted packaged Chromium checked public GitHub releases on request with stable/prerelease labels and exact repository links; drafts and assets excluded. A December 9 anonymous live check of official ScriptCat and Violentmonkey lists verified both published channels. These are read-only discovery and change-review receipts, not proof of code safety, universal publisher support, original/hybrid runtime, or signed installation."
+        }
+      ]
+    },
+    {
+      "key": "coordination",
+      "acceptance": "Maintain ownership, coverage matrix, acceptance history and conflict-free integration.",
+      "status": "verified",
+      "evidence": [
+        {
+          "commit": "515b35de3956e838c6deda1dc3b1e0c2426baf47",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48267729692",
+          "scope": "Hosted CI generated all 20 release rows, their single owning issue per row and related dependencies, current status, and scoped receipt history from the packager policy. Readback confirmed issue #1 and issues #98 through #105 remain in their appropriate active milestones; #219 merged on the existing release branch after exact tested-tree verification. This receipt verifies coordination and traceability only, not product readiness, scope completion, a changed hold, or public packaging."
+        }
+      ]
+    },
+    {
+      "key": "release-acceptance",
+      "acceptance": "Verify actual packaged artifacts, CI, real browsers, visual review, and no regressions.",
+      "status": "candidate",
+      "evidence": [
+        {
+          "commit": "c309fa6fb5c8388f8ba22708db1080c3cd5528bd",
+          "run": "https://github.com/Herbertofury/MediaForge/actions/runs/48363145343",
+          "scope": "The candidate workflow sealed the exact test archives only after all seven jobs succeeded for the same revision and attempt. The exact Windows archives separately passed the Workshop browser checks in Chromium, Opera GX and Edge, including narrow layout and live OpenUserJS checks in Opera GX and Edge. This is a held test artifact, not a new release or full browser, visual and functional acceptance."
+        }
+      ]
+    },
+    {
+      "key": "parity-verdict",
+      "acceptance": "Confirm overall feature and performance claims only against linked verified receipts.",
+      "status": "pending",
+      "evidence": []
+    }
+  ]
+}

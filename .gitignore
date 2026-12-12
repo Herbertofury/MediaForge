@@ -2,3 +2,5 @@
 Thumbs.db
 *.zip
 npm-debug.log*
+node_modules/
+artifacts/

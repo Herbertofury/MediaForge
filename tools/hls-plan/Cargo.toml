@@ -1,0 +1,16 @@
+[package]
+name = "mediaforge-hls-plan"
+version = "0.1.1"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[dependencies]
+m3u8-rs = "=6.0.1"
+roxmltree = "=0.21.2"
+
+ureq = { version = "=3.6.0", default-features = false, features = ["rustls"], optional = true }
+url = { version = "=2.5.9", optional = true }
+
+[features]
+fetch = ["dep:ureq", "dep:url"]

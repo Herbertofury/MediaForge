@@ -138,3 +138,156 @@ test('duplicate video URLs retain richer quality evidence regardless of discover
     assert.equal(media.variants[0].bitrate, 4000000);
   }
 });
+
+test('GIF fallback is ordered and cannot cross to a different X attachment', () => {
+  const main='https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/recent.mp4';
+  const fallback='https://video.twimg.com/ext_tw_video/12345678/pu/vid/640x360/play';
+  const unrelated='https://video.twimg.com/ext_tw_video/12345679/pu/vid/1920x1080/other.mp4';
+  const playlist='https://video.twimg.com/ext_tw_video/12345678/main.m3u8';
+  const record={variants:[{url:unrelated},{url:fallback,contentType:'video/mp4'},{url:playlist,contentType:'video/mp4'}]};
+  assert.deepEqual(X.gifSourceCandidates(main,record),[main,fallback]);
+  assert.equal(X.xVideoAsset('https://pbs.twimg.com/tweet_video_thumb/GifAsset_1.jpg'),'tweet_video:GifAsset_1');
+  assert.equal(X.xVideoAsset('https://video.twimg.com/tweet_video/GifAsset_1.mp4'),'tweet_video:GifAsset_1');
+  assert.equal(X.gifConvertible({type:'video',url:'https://example.test/direct',mime:'video/webm'}),true);
+  assert.equal(X.gifConvertible({type:'video',url:playlist,mime:'video/mp4'}),false);
+  assert.equal(X.gifConvertible({type:'gif',url:'https://example.test/poster.gif'}),false);
+  assert.equal(X.gifConvertible({type:'video',url:'https://example.test/video.mp4',nonDownloadable:true}),false);
+});
+
+test('enriched records change fingerprint even when the preferred URL stays the same', () => {
+  const base={tweetId:'12345678',type:'video',key:'video',url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/one.mp4',variants:[
+    {url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/one.mp4'}
+  ]};
+  const update={...base,variants:[...base.variants,{url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/640x360/two.mp4'}]};
+  const combined=X.mergeRecord(base,update);
+  assert.equal(combined.url,base.url);
+  assert.notEqual(X.mediaFingerprint(combined),X.mediaFingerprint(base));
+  assert.equal(X.mergeRecord(combined,base).variants.length,2);
+  assert.equal(X.normalizeMediaEntity({type:'animated_gif',media_url_https:'https://pbs.twimg.com/tweet_video_thumb/onlyposter.jpg'},{tweetId:'12345678'},1),null);
+});
+
+
+test('X preserves direct post authors across sparse duplicate entities and new renditions', () => {
+  const media = (id, size='640x360') => ({type:'video', media_key:'7_wire', video_info:{variants:[
+    {content_type:'video/mp4',url:'https://video.twimg.com/ext_tw_video/'+id+'/pu/vid/'+size+'/test.mp4'}
+  ]}});
+  const known = {rest_id:'123456789',user:{screen_name:'ActualAuthor'},
+    legacy:{id_str:'123456789', extended_entities:{media:[media('7777777')]}}};
+  const sparse = {rest_id:'123456789',legacy:{id_str:'123456789',extended_entities:{media:[media('7777777','1280x720')]}}};
+  for(const input of [[known,sparse],[sparse,known]]){
+    const [record]=X.collectMedia(input);
+    assert.equal(record.handle,'ActualAuthor');
+    assert.equal(record.xAuthor,'ActualAuthor');
+    assert.equal(record.variants.length,2);
+    assert.match(record.url,/1280x720/);
+  }
+  const authorOnlyUpdate={...sparse,user:{screen_name:'ActualAuthor'}};
+  const [unknown]=X.collectMedia(sparse), [enriched]=X.collectMedia(authorOnlyUpdate);
+  assert.notEqual(X.mediaFingerprint(unknown),X.mediaFingerprint(enriched));
+  assert.equal(X.collectMedia({...known,user:{screen_name:'x'}})[0].xAuthor,'x');
+});
+
+test('X does not assign a reposted attachment or a nested other post to the enclosing author', () => {
+  const photo={type:'photo',media_key:'3_shared',media_url_https:'https://pbs.twimg.com/media/Test.jpg'};
+  const base={rest_id:'999991234',user:{screen_name:'Creator'},
+    legacy:{extended_entities:{media:[{...photo,source_status_id_str:'999999999'}]}}};
+  const inner={rest_id:'999999999',user:{screen_name:'Other'},
+    legacy:{extended_entities:{media:[photo]}}};
+  const records=X.collectMedia({...base,quoted_status_result:{result:inner}});
+  assert.equal(records.length,2);
+  const copy=records.find(r=>r.tweetId==='999991234');
+  assert.equal(copy.xForeignPostId,'999999999');
+  assert.equal(copy.xAuthor,null);
+  assert.equal(copy.handle,'x');
+  assert.equal(records.find(r=>r.tweetId==='999999999').xAuthor,'Other');
+  const [unknownInner]=X.collectMedia({rest_id:'999991234',user:{screen_name:'Creator'},
+    quoted_status_result:{result:{...inner,user:undefined}}});
+  assert.equal(unknownInner.xAuthor,null);
+});
+
+test('conflicting explicit authors are not promoted by an additional sparse observation', () => {
+  const media={type:'photo',media_key:'3_conflict',media_url_https:'https://pbs.twimg.com/media/Conflict.jpg'};
+  const post=handle=>({rest_id:'12345678',user:{screen_name:handle},legacy:{entities:{media:[media]}}});
+  const [rec]=X.collectMedia([post('First'),post('Second'),post(null)]);
+  assert.equal(rec.xAuthorAmbiguous,true);
+  assert.equal(rec.xAuthor,null);
+  assert.equal(rec.handle,'x');
+  assert.equal(X.mergeRecord(rec,X.collectMedia(post('First'))[0]).xAuthor,null);
+});
+
+test('the two shipped X parser worlds have identical behavior and bytes', () => {
+  const fs=require('node:fs');
+  assert.deepEqual(fs.readFileSync(require.resolve('../src/x-media-page.js')),
+    fs.readFileSync(require.resolve('../src/x-media.js')));
+});
+
+
+test('creator quick filter is available only for a real X or Twitter profile media tab',()=>{
+  assert.equal(X.creatorMediaHandle('https://x.com/Mixed_CASE/media?ref=fixture'),'mixed_case');
+  assert.equal(X.creatorMediaHandle('https://mobile.twitter.com/author/media/'),'author');
+  for(const url of ['/author/media','https://x.com/author/likes','https://x.com/i/media',
+      'https://x.com/author/media/extra','https://x.com:8443/author/media',
+      'https://x.com.evil.test/author/media','https://user@x.com/author/media',
+      'http://x.com/author/media','https://x.com/%61uthor/media']) {
+    assert.equal(X.creatorMediaHandle(url),null,url);
+  }
+});
+
+test('creator batch matches observed post and explicit author, not filename or page URL',()=>{
+  const own={type:'video',url:'https://video.twimg.com/ext_tw_video/12345678/pu/vid/1920x1080/source.mp4',
+    tweetId:'123456789',xAuthor:'Creator',xObservedPost:{id:'123456789',author:'CREATOR'}};
+  assert.equal(X.confirmedCreatorVideo(own,'creator'),true);
+  assert.equal(X.confirmedCreatorVideo({...own,type:'gif'},'creator'),true);
+  for(const change of [{xAuthor:null},{xAuthor:'Other'},{xAuthorAmbiguous:true},{xForeignPostId:'987654321'},
+     {xObservedPost:undefined},{xObservedPost:{id:'987654321',author:'Creator'}},{xObservedPost:{id:'123456789',author:'Other'}},
+     {tweetId:'none'},{nonDownloadable:true},{type:'photo'},{url:'https://elsewhere.example/source.mp4'},
+     {url:'https://video.twimg.com/live.m3u8',variants:{}}]){
+    assert.equal(X.confirmedCreatorVideo({...own,pageUrl:'https://x.com/Creator/media',handle:'Creator',...change},'creator'),false);
+  }
+});
+
+test('selects the best observed source only within the same attachment',()=>{
+ const root='https://video.twimg.com/ext_tw_video/';
+ const small=root+'12345678/pu/vid/640x360/a.mp4';
+ const large=root+'12345678/pu/vid/1920x1080/b.mp4';
+ const foreign=root+'99999999/pu/vid/3840x2160/c.mp4';
+ const r={type:'video',url:small,width:640,height:360,variants:[{url:foreign},{url:large},{url:small}],xAuthor:'owner'};
+ assert.deepEqual(X.gifSourceCandidates(small,r),[large,small]);
+ const selected=X.bestObservedRecord(r);
+ assert.equal(selected.url,large);
+ assert.deepEqual([selected.width,selected.height,selected.xAuthor],[1920,1080,'owner']);
+ assert.equal(r.url,small);
+ const external={...r,url:'https://example.test/video.mp4'};
+ assert.equal(X.bestObservedRecord(external),external);
+});
+
+test('requests the original known X photo rather than its thumbnail',()=>{
+ const small={type:'image',url:'https://pbs.twimg.com/media/Fixture.png?format=png&name=small'};
+ const original=X.bestObservedRecord(small);
+ assert.equal(new URL(original.url).searchParams.get('name'),'orig');
+ assert.equal(new URL(original.url).searchParams.get('format'),'png');
+ assert.match(small.url,/name=small/);
+ const external={type:'image',url:'https://example.test/media/Fixture.png?name=small'};
+ assert.equal(X.bestObservedRecord(external),external);
+});
+
+test('original photo rule does not rewrite avatars, posters, or ambiguous requesting URLs', () => {
+  for (const raw of [
+    'https://pbs.twimg.com/profile_images/123/face_normal.jpg',
+    'https://pbs.twimg.com/ext_tw_video_thumb/456/pu/img/poster.jpg',
+    'https://pbs.twimg.com/media/',
+    'https://pbs.twimg.com/media/nested/asset.jpg',
+    'https://alice@pbs.twimg.com/media/photo.jpg',
+    'https://pbs.twimg.com:8443/media/photo.jpg'
+  ]) {
+    assert.equal(X.originalPhotoUrl(raw), null, raw);
+    const row = {type:'image',url:raw};
+    assert.equal(X.bestObservedRecord(row), row, raw);
+  }
+  const raw = 'https://pbs.twimg.com/media/AbC_123-456.png?name=4096x4096&client=fixture';
+  const original = new URL(X.originalPhotoUrl(raw));
+  assert.equal(original.pathname, '/media/AbC_123-456');
+  assert.equal(original.searchParams.get('format'), 'png');
+  assert.equal(original.searchParams.get('name'), 'orig');
+  assert.equal(original.searchParams.get('client'), 'fixture');
+});
