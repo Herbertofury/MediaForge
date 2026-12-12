@@ -112,11 +112,16 @@ async function seekDecoded(t,signal){
   if(video.error||video.readyState<2)throw new MediaReadError('Media frame could not be decoded');
 }
 
+function assertSafeGifSize(encoder){
+  if(encoder.byteLength()>MAX_SAFE_GIF_BYTES)throw new Error('The GIF grew beyond the browser-safe 3.75 GiB output boundary. Reduce dimensions/FPS or trim the source; no partial/corrupt file was saved.');
+}
+
 function encodePending(encoder, rgba, width, height, delayMs, quality, paletteDither){
   const palette=quantizeFrame(rgba,quality.colors);
   const index=paletteDither ? paletteDither(rgba,palette,width,quality.dither) :
     quality.dither>0 ? applyPaletteDither(rgba,palette,width,quality.dither) : applyPalette(rgba,palette);
   encoder.writeFrame(index,width,height,{palette,delay:delayMs,repeat:0,dispose:1});
+  assertSafeGifSize(encoder);
 }
 
 function waitForDownload(downloadId,expectedBytes){
@@ -240,7 +245,6 @@ async function renderGif(job,quality,signal,alternate,rememberReview){
       if(pendingRgba){
         encodePending(encoder,pendingRgba,width,height,pendingDelay,quality,paletteDither);
         uniqueFrames++;
-        if(encoder.byteLength()>MAX_SAFE_GIF_BYTES)throw new Error('The GIF grew beyond the browser-safe 3.75 GiB output boundary. Reduce dimensions/FPS or trim the source; no partial/corrupt file was saved.');
       }
       pendingRgba=rgba;
       pendingDelay=frameDelay;
@@ -260,6 +264,8 @@ async function renderGif(job,quality,signal,alternate,rememberReview){
   signal.throwIfAborted();
   if(pendingRgba){encodePending(encoder,pendingRgba,width,height,pendingDelay,quality,paletteDither);uniqueFrames++;}
   encoder.finish();
+  // The last frame and GIF trailer are part of the same output limit.
+  assertSafeGifSize(encoder);
   const gifBlob=new Blob(encoder.parts(),{type:'image/gif'});
   if(!gifBlob.size)throw new Error('GIF encoder returned an empty file.');
   return {gifBlob,filename,uniqueFrames,duplicateFrames,clip,
