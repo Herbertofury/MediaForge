@@ -24,3 +24,21 @@ export function summarizeWorkshopPermissions(manifest, grants){
   return {required,optional,granted,originCount:origins.size,webCoverage:coverage,
     userscripts:granted.includes('userScripts')};
 }
+
+const dnsLabel='[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const exactDns=new RegExp('^(?:'+dnsLabel+'\\.)+'+dnsLabel+'$','u');
+export function workshopHostPattern(value){
+  try{
+    if(typeof value!=='string'||value.length>261)throw Error();
+    const parsed=new URL(value.trim());
+    const host=parsed.hostname;
+    if(parsed.protocol!=='https:'||parsed.origin!==value.trim()||
+       !exactDns.test(host)||!/[a-z]/u.test(host.split('.').at(-1)))throw Error();
+    return parsed.origin+'/*';
+  }catch {throw Error('Enter one exact HTTPS origin with no path, query, port, credentials, or wildcard.');}
+}
+export function workshopEngineState(manifest,hasApi){
+  const {required,optional}=summarizeWorkshopPermissions(manifest,null);
+  if(!required.includes('userScripts')&&!optional.includes('userScripts'))return 'not-declared';
+  return hasApi===true?'api-visible':'api-unavailable';
+}

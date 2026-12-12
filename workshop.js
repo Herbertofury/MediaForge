@@ -2750,7 +2750,7 @@ function showClassReview(review){
   sourceDiffClassReview.append(results);
 }
 
-import {summarizeWorkshopPermissions} from './src/workshop/permission-receipt.mjs';
+import {summarizeWorkshopPermissions,workshopHostPattern,workshopEngineState} from './src/workshop/permission-receipt.mjs';
 const permissionCheck=document.getElementById('workshop-permissions-check');
 const permissionStatus=document.getElementById('workshop-permissions-status');
 const permissionRows=document.getElementById('workshop-permissions-rows');
@@ -2794,6 +2794,65 @@ permissionCheck.addEventListener('click',async event=>{
     permissionStatus.textContent='Current browser grant snapshot. Host access is not evidence of activity on a page.';
   }catch{if(generation===permissionGeneration)permissionStatus.textContent='This extension permission receipt could not be read.';}
   finally{if(generation===permissionGeneration)permissionCheck.disabled=false;}
+});
+
+const capabilityPanel=document.getElementById('workshop-capability');
+const siteForm=document.getElementById('workshop-site-check');
+const siteOrigin=document.getElementById('workshop-site-origin');
+const siteStatus=document.getElementById('workshop-site-status');
+const engineStatus=document.getElementById('workshop-engine-status');
+let siteGeneration=0;
+function resetSiteCheck(){++siteGeneration;siteStatus.textContent='';}
+function displayEngineCapability(){
+  try{
+    const manifest=chrome.runtime.getManifest();
+    let visible=false;
+    try{visible=typeof chrome.userScripts?.getScripts==='function';}catch{}
+    const state=workshopEngineState(manifest,visible);
+    engineStatus.textContent={
+      'not-declared':'Script execution is not part of this build, so it cannot ask to run userscripts. A separately installed reviewed companion has its own browser controls and site grants. Workshop cannot check that companion here.',
+      'api-unavailable':'Script capability is declared, but the browser API is unavailable here. Check this extension’s browser controls and support for User Scripts. No access has been requested.',
+      'api-visible':'The browser exposes a userscript API here. That does not confirm a site grant, registration, or running script.',
+    }[state];
+  }catch{engineStatus.textContent='This browser could not report script capability for the extension.';}
+}
+function discardSiteCheck(){resetSiteCheck();siteOrigin.value='';}
+for(const panel of [capabilityPanel,permissionPanel]){
+  // A trusted summary activation can close and reopen before queued toggle
+  // events run. Clear the entered origin on the actual close action.
+  panel.querySelector(':scope > summary').addEventListener('click',event=>{
+    if(event.isTrusted&&panel.open)discardSiteCheck();
+  });
+}
+capabilityPanel.addEventListener('toggle',()=>{
+  if(capabilityPanel.open)displayEngineCapability();
+  else discardSiteCheck();
+});
+permissionPanel.addEventListener('toggle',()=>{
+  if(!permissionPanel.open)discardSiteCheck();
+});
+siteOrigin.addEventListener('input',resetSiteCheck);
+siteForm.addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(!event.isTrusted)return;
+  resetSiteCheck();
+  const generation=siteGeneration;
+  let pattern;
+  try{pattern=workshopHostPattern(siteOrigin.value);}
+  catch(error){siteStatus.textContent=error.message;return;}
+  siteStatus.textContent='Checking the browser’s reported access.';
+  let timer;
+  try{
+    if(typeof chrome.permissions?.contains!=='function')throw Error();
+    const answer=await Promise.race([chrome.permissions.contains({origins:[pattern]}),
+      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),4000);})]);
+    if(typeof answer!=='boolean')throw Error();
+    if(generation===siteGeneration)siteStatus.textContent=answer?
+      'The browser reports host permission for this origin. This does not mean a script can run here.':
+      'The browser does not report host permission for this origin. No access was requested.';
+  }catch{
+    if(generation===siteGeneration)siteStatus.textContent='The browser could not verify reported access for this origin. No access was requested.';
+  }finally{clearTimeout(timer);}
 });
 
 const editorFile=document.getElementById('source-editor-file');
