@@ -1892,7 +1892,16 @@ let emittedBackupFiles=0;
     assert.equal(await editorText.inputValue(),edited,'editing a saved revision must not overwrite its bytes');
     assert.deepEqual(attempts,[],'opening a saved revision cannot contact a website');
     console.log('Workshop edit saved copy: direct verified library open, guard against losing edits, and original preserved.');
-    const historyRequests=[]; let madeNewRevision=false;
+    const checkHistoryRefusal=async ({action,region,requestCount,error})=>{
+      const before=requestCount();
+      await action.click();
+      await region.getByText(error,{exact:true}).waitFor({timeout:12000});
+      assert.equal(requestCount(),before+1,'refused history uses one explicit metadata request');
+      assert.equal(await region.locator('#catalog-history-rows > li').count(),0);
+      assert.equal(await region.locator('#catalog-history-follow-action button, #catalog-history-follow-action a').count(),0);
+      assert.deepEqual(attempts,[],'refused history must not request scripts or assets');
+    };
+    const historyRequests=[]; let madeNewRevision=false,greasyHistoryFault=null;
     const slug='24204-picviewer-ce';
     await context.route('https://api.greasyfork.org/en/scripts/'+slug+'/versions.json',async route=>{
       const req=route.request();
@@ -1904,6 +1913,11 @@ let emittedBackupFiles=0;
       const revision=(id,date)=>({version:'2026.1.31.1',created_at:date,
         url:'https://api.greasyfork.org/en/scripts/'+slug+'?version='+id,
         code_url:'https://never-load.invalid/do-not-download.user.js'});
+      if(greasyHistoryFault==='calendar')
+        return route.fulfill({json:[revision(1745796,'2025-02-29T14:45:00Z')]});
+      if(greasyHistoryFault==='conflict')
+        return route.fulfill({json:[revision(1745796,'2026-01-31T14:45:00Z'),
+          {...revision(1745796,'2026-02-01T00:00:00Z'),version:'conflicting version'}]});
       return route.fulfill({json:[
         ...(madeNewRevision?[revision(1745796,'2026-01-31T14:45:00Z')]:[]),
         revision(1745758,'2026-01-31T09:37:26Z'),revision(1745794,'2026-01-31T10:58:50.000Z'),
@@ -1949,6 +1963,19 @@ let emittedBackupFiles=0;
       await history.getByRole('button',{name:'Remember newer revision'}).click();
       await remote.getByText('Remembered revision 1745796 · 2026.1.31.1',{exact:true}).waitFor();
       assert.equal(historyRequests.length,4,'remembering alone must not check for changes');
+      for(const [fault,error] of [
+        ['conflict','Greasy Fork returned conflicting records for the same revision. Retry the history check.'],
+        ['calendar','Greasy Fork did not return usable revision metadata.'],
+      ]){
+        greasyHistoryFault=fault;
+        await checkHistoryRefusal({action:check,region:history,requestCount:()=>historyRequests.length,error});
+        await remote.locator('#catalog-follows-rows').getByText(/Remembered revision 1745796/).waitFor();
+      }
+      greasyHistoryFault=null;
+      await check.click();
+      await remote.getByText(/^The latest published revision matches the one you remembered/).waitFor();
+      assert.equal(historyRequests.length,7,'recovery is explicit and the same baseline is retained');
+      assert.deepEqual(attempts,[]);
     }
     await remote.getByRole('button',{name:'Unfollow Picviewer CE+'}).click();
     await remote.getByText('Removed Picviewer CE+ from this browser’s follows.',{exact:true}).waitFor();
@@ -1965,7 +1992,7 @@ let emittedBackupFiles=0;
 
 
     const catRequests=[],catHistoryRequests=[];
-    let newCatStable=false;
+    let newCatStable=false,catHistoryConflict=false;
     const historyFixtureId=process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1'?3045:6345;
     await context.route('https://scriptcat.org/api/v2/scripts/'+historyFixtureId+'/versions?*',async route=>{
       const req=route.request(),url=new URL(req.url());
@@ -1976,6 +2003,10 @@ let emittedBackupFiles=0;
       catHistoryRequests.push(req.url());
       if(process.env.MFGX_SCRIPTCAT_HISTORY_LIVE==='1')return route.continue();
       const meta={script_id:historyFixtureId,status:1,version:'1.1',createtime:1806000000};
+      if(catHistoryConflict)
+        return route.fulfill({json:{code:0,data:{total:2,list:[
+          {...meta,id:386,is_pre_release:2},{...meta,id:386,is_pre_release:1}
+        ]}}});
       return route.fulfill({json:{code:0,data:{total:2,list:[
         {...meta,id:newCatStable?386:381,is_pre_release:2},
         {...meta,id:392,is_pre_release:1,meta_json:{url:'https://never-load.invalid/hidden'}}
@@ -2077,6 +2108,15 @@ let emittedBackupFiles=0;
         await remote.getByRole('button',{name:'Unfollow ScriptCat fixture on ScriptCat',exact:true}).click();
         await catCheck.waitFor({state:'hidden'});
         assert.equal(catHistoryRequests.length,3);
+        catHistoryConflict=true;
+        await checkHistoryRefusal({action:historyAction,region:scHistory,requestCount:()=>catHistoryRequests.length,
+          error:'ScriptCat returned conflicting records for the same revision. Retry the history check.'});
+        assert.equal(await catCheck.count(),0,'refusal cannot create a new stable follow');
+        catHistoryConflict=false;
+        await historyAction.click();
+        await scHistory.getByText('Stable \u00b7 Revision 386',{exact:true}).waitFor();
+        assert.equal(catHistoryRequests.length,5);
+        assert.deepEqual(attempts,[]);
         console.log('Workshop ScriptCat stable follows: newer stable identified below a prerelease without background polling or code downloads.');
       }
     }
@@ -2117,7 +2157,7 @@ let emittedBackupFiles=0;
     assert.deepEqual(attempts,[],'a GitHub search may not fetch repositories or executable script files');
     console.log('Workshop GitHub discovery: one explicit anonymous repository search, canonical links, no source fetch.');
     if(process.env.MFGX_GITHUB_CATALOG_LIVE!=='1'){
-      let releaseRequests=0;
+      let releaseRequests=0,releaseFault=null;
       await context.route('https://api.github.com/repos/hoothin/UserScripts/releases?*',async route=>{
         releaseRequests++;
         const req=route.request(),url=new URL(req.url());
@@ -2127,13 +2167,19 @@ let emittedBackupFiles=0;
           url:'https://api.github.com/repos/hoothin/UserScripts/releases/62',
           html_url:'https://github.com/hoothin/UserScripts/releases/tag/v1.0',
           assets:[{browser_download_url:'https://never-load.invalid/asset.zip'}],body:'Do not display release-note contents.'};
+        if(releaseFault==='calendar')
+          return route.fulfill({json:[{...row,published_at:'2025-02-29T01:23:45Z'}]});
+        if(releaseFault==='conflict')
+          return route.fulfill({json:[row,{...row,tag_name:'v9.0',
+            html_url:row.html_url.replace('v1.0','v9.0')}]});
         await route.fulfill({json:[row,{...row,id:63,prerelease:true,tag_name:'preview/v1.1',
           url:row.url.replace('/62','/63'),html_url:row.html_url.replace('v1.0','preview%2Fv1.1')},
           {...row,id:64,url:row.url.replace('/62','/64'),draft:true},
           {...row,id:65,url:row.url.replace('/62','/65'),html_url:'https://github.com/different/project/releases/tag/v1.0'}]});
       });
       assert.equal(releaseRequests,0,'Searching does not fetch release history');
-      await remote.getByRole('button',{name:'Check GitHub releases',exact:true}).click();
+      const releaseAction=remote.getByRole('button',{name:'Check GitHub releases',exact:true});
+      await releaseAction.click();
       const releases=remote.getByRole('region',{name:'hoothin/UserScripts \u00b7 published releases',exact:true});
       await releases.getByText('Stable',{exact:true}).waitFor();
       await releases.getByText('Prerelease',{exact:true}).waitFor();
@@ -2144,8 +2190,21 @@ let emittedBackupFiles=0;
       assert.equal(await releases.getByRole('link').count(),2);
       assert.doesNotMatch(await releases.textContent(),/asset.zip|not display release-note/);
       assert.equal(releaseRequests,1);
+      for(const [fault,error] of [
+        ['conflict','GitHub returned conflicting records for the same revision. Retry the history check.'],
+        ['calendar','GitHub did not return a verifiable release listing.'],
+      ]){
+        releaseFault=fault;
+        await checkHistoryRefusal({action:releaseAction,region:releases,requestCount:()=>releaseRequests,error});
+        assert.equal(await releases.getByRole('link').count(),0);
+      }
+      releaseFault=null;
+      await releaseAction.click();
+      await releases.getByRole('link',{name:'Review v1.0 on GitHub',exact:true}).waitFor();
+      assert.equal(await releases.getByRole('link').count(),2);
+      assert.equal(releaseRequests,4);
       assert.deepEqual(attempts,[]);
-      console.log('Workshop GitHub releases: one anonymous metadata request, stable and prerelease links verified, no drafts or asset downloads.');
+      console.log('Workshop GitHub releases: one anonymous metadata request per explicit action, verified links after recovery, no drafts or asset downloads.');
     }
     const gitlabRequests=[];
     await context.route('https://gitlab.com/api/v4/projects?*',async route=>{

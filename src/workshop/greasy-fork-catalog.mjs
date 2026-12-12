@@ -51,10 +51,35 @@ export function revisionHistoryUrl(id,slug){
   return new URL(apiBase+'/en/scripts/'+slug+'/versions.json');
 }
 
+// Date.parse normalizes an impossible calendar date (such as February 30)
+// rather than rejecting it. That would create a history entry we never saw.
+function checkedRevisionDate(value,allowFraction=false){
+  if(typeof value!=='string')return null;
+  const parts=/^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,3}))?Z$/u.exec(value);
+  if(!parts||(!allowFraction&&parts[2]))return null;
+  const canonical=parts[1]+'.'+(parts[2]||'').padEnd(3,'0')+'Z';
+  const parsed=new Date(canonical);
+  return Number.isFinite(parsed.getTime())&&parsed.toISOString()===canonical?
+    (allowFraction?canonical:value):null;
+}
+
+function appendVerifiedRevision(seen,rows,row,provider){
+  const previous=seen.get(row.revision);
+  if(previous){
+    if(previous.label!==row.label||previous.date!==row.date||
+       previous.channel!==row.channel||previous.url!==row.url)
+      throw Error(provider+' returned conflicting records for the same revision. Retry the history check.');
+    return false;
+  }
+  seen.set(row.revision,row);
+  rows.push(row);
+  return true;
+}
+
 export function revisionRows(data,id,slug){
   revisionHistoryUrl(id,slug);
   if(!Array.isArray(data))throw Error('Greasy Fork did not return a revision array.');
-  const seen=new Set(),rows=[],labels=new Map();
+  const seen=new Map(),rows=[],labels=new Map();
   const path='/en/scripts/'+slug;
   for(const row of data){
     if(typeof row?.url!=='string'||row.url.length>360)continue;
@@ -62,11 +87,10 @@ export function revisionRows(data,id,slug){
     if(!url||url.origin!==apiBase||url.pathname!==path||url.username||url.password||url.hash)continue;
     const revision=/^\?version=([1-9]\d{0,15})$/.exec(url.search)?.[1];
     const label=safeText(row.version,48);
-    const date=row.created_at;
-    if(!revision||!idOk(Number(revision))||!label||typeof date!=='string'||
-      !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?Z$/.test(date)||!Number.isFinite(Date.parse(date))||seen.has(revision))continue;
-    seen.add(revision);labels.set(label,(labels.get(label)||0)+1);
-    rows.push({revision,label,date:new Date(date).toISOString(),url:publicOrigin+path+'?version='+revision});
+    const date=checkedRevisionDate(row.created_at,true);
+    if(!revision||!idOk(Number(revision))||!label||!date)continue;
+    if(appendVerifiedRevision(seen,rows,{revision,label,date,url:publicOrigin+path+'?version='+revision},'Greasy Fork'))
+      labels.set(label,(labels.get(label)||0)+1);
   }
   if(data.length&&!rows.length)throw Error('Greasy Fork did not return usable revision metadata.');
   rows.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.revision)-Number(a.revision));
@@ -175,17 +199,17 @@ export function scriptCatHistoryRows(data,id){
   if(data?.code!==0||!Array.isArray(list)||list.length>scriptCatHistoryLimit||
      !Number.isSafeInteger(total)||total<list.length)
     throw Error('ScriptCat did not return a bounded public version list.');
-  const seen=new Set(),labels=new Map(),rows=[];
+  const seen=new Map(),labels=new Map(),rows=[];
   for(const row of list){
     if(typeof row?.code==='string'&&row.code.length)
       throw Error('ScriptCat returned source where only version metadata was expected.');
     if(!idOk(row?.id)||row.script_id!==id||row.status!==1||![1,2].includes(row.is_pre_release)||
-       !Number.isSafeInteger(row.createtime)||row.createtime<0||row.createtime>253402300799||seen.has(row.id))continue;
+       !Number.isSafeInteger(row.createtime)||row.createtime<0||row.createtime>253402300799)continue;
     const label=safeText(row.version,48);
     if(!label)continue;
-    seen.add(row.id);labels.set(label,(labels.get(label)||0)+1);
-    rows.push({revision:String(row.id),label,date:new Date(row.createtime*1000).toISOString(),
-      channel:row.is_pre_release===1?'Prerelease':'Stable'});
+    if(appendVerifiedRevision(seen,rows,{revision:String(row.id),label,date:new Date(row.createtime*1000).toISOString(),
+      channel:row.is_pre_release===1?'Prerelease':'Stable'},'ScriptCat'))
+      labels.set(label,(labels.get(label)||0)+1);
   }
   if(list.length&&!rows.length)throw Error('ScriptCat did not return usable public version metadata.');
   rows.sort((a,b)=>b.date.localeCompare(a.date)||Number(b.revision)-Number(a.revision));
@@ -254,19 +278,18 @@ export function githubReleaseRows(data,name){
   if(!Array.isArray(data)||data.length>githubReleaseLimit)
     throw Error('GitHub did not return a bounded release list.');
   const githubPath='/'+name+'/releases/tag/';
-  const seen=new Set(),rows=[];
+  const seen=new Map(),rows=[];
   for(const row of data){
-    if(!idOk(row?.id)||row.draft!==false||typeof row.prerelease!=='boolean'||seen.has(row.id))continue;
+    if(!idOk(row?.id)||row.draft!==false||typeof row.prerelease!=='boolean')continue;
     if(row.url!==releases.origin+releases.pathname+'/'+row.id||typeof row.html_url!=='string'||row.html_url.length>480)continue;
     const href=parseUrl(row.html_url);
     if(!href||href.origin!==githubWebOrigin||href.username||href.password||href.search||href.hash||
        !href.pathname.startsWith(githubPath))continue;
-    const tag=row.tag_name,label=safeText(tag,96),date=row.published_at;
-    if(!label||label!==tag||tag.split('/').some(part=>!part||part==='.'||part==='..')||
-       typeof date!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/u.test(date)||!Number.isFinite(Date.parse(date)))continue;
+    const tag=row.tag_name,label=safeText(tag,96),date=checkedRevisionDate(row.published_at);
+    if(!label||label!==tag||tag.split('/').some(part=>!part||part==='.'||part==='..')||!date)continue;
     try {if(decodeURIComponent(href.pathname.slice(githubPath.length))!==tag)continue;}catch {continue;}
-    seen.add(row.id);
-    rows.push({revision:String(row.id),label,date,channel:row.prerelease?'Prerelease':'Stable',url:href.href});
+    appendVerifiedRevision(seen,rows,{revision:String(row.id),label,date,channel:row.prerelease?'Prerelease':'Stable',
+      url:href.href},'GitHub');
   }
   if(data.some(row=>row?.draft!==true)&&!rows.length)
     throw Error('GitHub did not return a verifiable release listing.');
