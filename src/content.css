@@ -31,6 +31,7 @@
   box-shadow: 0 14px 42px rgba(0,0,0,.48), 0 0 0 1px rgba(141,77,255,.08) inset !important;
   backdrop-filter: blur(18px) saturate(150%) !important;
   opacity: 0 !important;
+  visibility: hidden !important;
   transform: translateY(-5px) scale(.97) !important;
   pointer-events: none !important;
   transition: opacity .12s ease, transform .12s ease !important;
@@ -44,7 +45,8 @@
   background: linear-gradient(110deg, rgba(255,43,214,.22), rgba(141,77,255,.1), rgba(37,233,255,.22)) !important;
   filter: blur(9px) !important;
 }
-#mfgx-hoverbar.mfgx-visible { opacity: 1 !important; transform: none !important; pointer-events: auto !important; }
+#mfgx-hoverbar.mfgx-visible { opacity: 1 !important; visibility: visible !important; transform: none !important; pointer-events: auto !important; }
+#mfgx-hoverbar button:focus-visible { outline: 2px solid #f3e9da !important; outline-offset: 2px !important; }
 #mfgx-hoverbar button,
 .mfgx-x-btn,
 .mfgx-viewer button {
