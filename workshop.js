@@ -1436,20 +1436,20 @@ function clearLibraryAudit(){
   libraryAuditIssues.hidden=true;
 }
 libraryAudit.addEventListener('click',async()=>{
-  if(libraryAuditJob||backupWriting)return;
+  if(libraryAuditJob||backupJob||backupWriting)return;
   clearLibraryAudit();
   let worker;
   try {worker=new Worker(new URL('./src/workshop/backup-preview-worker.mjs',import.meta.url),{type:'module'});}
   catch {libraryAuditStatus.textContent='The integrity check could not start.';return;}
   const job=libraryAuditJob=runOneShotWorker(worker,{kind:'audit'},10000);
-  libraryAudit.disabled=true;libraryAuditCancel.hidden=false;
+  syncLibraryWork();libraryAuditCancel.hidden=false;
   libraryAuditStatus.textContent='Checking saved originals locally.';
   libraryAuditCancel.focus();
   const {state,data}=await job.result;
   if(libraryAuditJob!==job)return;
   libraryAuditJob=null;
   const returnFocus=document.activeElement===libraryAuditCancel;
-  libraryAudit.disabled=false;libraryAuditCancel.hidden=true;
+  syncLibraryWork();libraryAuditCancel.hidden=true;
   if(returnFocus)libraryAudit.focus();
   if(state==='canceled'){libraryAuditStatus.textContent='Integrity check canceled. Nothing changed.';return;}
   if(state==='deadline'){libraryAuditStatus.textContent='The integrity check timed out. Nothing changed.';return;}
@@ -1490,13 +1490,21 @@ window.addEventListener('pagehide',()=>libraryAuditJob?.cancel());
 const backupWorkerDeadlineMs=10000;
 let backupJob,backupPreview;
 const sayBackup=message=>{backupStatus.textContent=message;};
+// These tasks can each load/hash the complete inactive library; only one owns
+// that workload in this tab. Keep cheap selection and other Workshop tools usable.
+function syncLibraryWork(){
+  libraryAudit.disabled=Boolean(libraryAuditJob||backupJob||backupWriting);
+  backupInput.disabled=Boolean(libraryAuditJob||backupWriting||backupJob?.exporting);
+  syncBackupSelection();
+  syncBackupCount();
+}
 function syncBackupSelection(){
   const selected=backupSelected.size;
   const busy=Boolean(backupJob||backupWriting);
   backupDownload.textContent=selected?'Download selected backup':'Download library backup';
-  backupDownload.disabled=busy;
+  backupDownload.disabled=busy||Boolean(libraryAuditJob);
   backupSourceZip.textContent=selected?'Download selected scripts ZIP':'Download original scripts ZIP';
-  backupSourceZip.disabled=busy;
+  backupSourceZip.disabled=busy||Boolean(libraryAuditJob);
   backupSelectionStatus.textContent=selected?selected+' selected for this backup (up to 12).':libraryCount>MAX_BACKUP_COPIES?
     'Download all saved copies, or select up to 12 for a smaller backup.':'';
   backupClearSelection.hidden=!selected;
@@ -1588,9 +1596,7 @@ function detachBackupJob(job) {
   clearTimeout(job.deadline);
   job.worker.terminate();
   backupCancel.hidden=true;
-  backupInput.disabled=false;
-  syncBackupSelection();
-  syncBackupCount();
+  syncLibraryWork();
   return true;
 }
 function cancelBackupJob(clearFile=false) {
@@ -1608,10 +1614,7 @@ function startBackupJob(input,exporting,complete,receive) {
   const job=backupJob={worker,complete,exporting};
   backupCancel.textContent=exporting?'Cancel backup preparation':'Cancel backup review';
   backupCancel.hidden=false;
-  backupRestore.disabled=true;
-  syncBackupSelection();
-  if(exporting)backupInput.disabled=true;
-  syncBackupCount();
+  syncLibraryWork();
   function finish(result) {
     const canceledFocus=document.activeElement===backupCancel;
     if(!detachBackupJob(job))return;
@@ -1626,7 +1629,7 @@ function startBackupJob(input,exporting,complete,receive) {
   try {worker.postMessage(input);} catch {finish(null);}
 }
 function downloadBackup(button,sourceZip){
-  if(backupJob||backupWriting||button.disabled)return;
+  if(backupJob||backupWriting||libraryAuditJob||button.disabled)return;
   const selected=backupSelected.size?[...backupSelected]:undefined;
   const complete=measured('backup-export');
   sayBackup('Preparing backup locally. Nothing downloaded yet.');
@@ -1637,8 +1640,7 @@ function downloadBackup(button,sourceZip){
       complete('refused',result?.elapsedMs);
     } else {
       backupWriting=true;
-      backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
-      syncBackupSelection();
+      syncLibraryWork();
       sayBackup('Waiting for the browser to confirm the backup save.');
       try {
         const blob=sourceZip?result.archive:new Blob([result.bytes],{type:'application/json'});
@@ -1650,9 +1652,7 @@ function downloadBackup(button,sourceZip){
         complete('refused',result.elapsedMs);
       } finally {
         backupWriting=false;
-        backupInput.disabled=false;
-        syncBackupSelection();
-        syncBackupCount();
+        syncLibraryWork();
       }
     }
     if(canceledFocus)button.focus();
@@ -1668,6 +1668,10 @@ backupCancel.addEventListener('click',()=>{
 });
 window.addEventListener('pagehide',()=>cancelBackupJob());
 backupInput.addEventListener('change',()=>{
+  if(libraryAuditJob||backupWriting||backupJob?.exporting){
+    backupInput.value='';
+    return;
+  }
   cancelBackupJob();
   setBackupRestorePreview();
   const file=backupInput.files[0];
@@ -1710,11 +1714,8 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
   event.preventDefault();
   if(!syncBackupCount()) return;
   const copies=backupPreview.filter(({entry})=>backupRestoreSelected.has(entry.id));
-  libraryAuditJob?.cancel();
   backupWriting=true;
-  backupDownload.disabled=backupInput.disabled=backupRestore.disabled=true;
-  syncBackupSelection();
-  syncBackupCount();
+  syncLibraryWork();
   try {
     const result=await restoreInactiveBackup(copies);
     if(result.full){
@@ -1735,9 +1736,7 @@ document.getElementById('backup-form').addEventListener('submit',async event=>{
     sayBackup(error.message);
   } finally {
     backupWriting=false;
-    backupInput.disabled=false;
-    syncBackupSelection();
-    syncBackupCount();
+    syncLibraryWork();
     backupStatus.focus();
   }
 });
