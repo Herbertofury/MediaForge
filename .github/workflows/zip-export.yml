@@ -33,6 +33,7 @@ jobs:
           Write-Output 'Windows checkout preserved all three pinned DASH digests.'
           npm run qa
   edge-native-consent:
+    needs: candidate-package
     runs-on: windows-2025
     timeout-minutes: 8
     steps:
@@ -54,12 +55,43 @@ jobs:
           Write-Output ('Microsoft Edge ' + (Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)
           node tools/workshop-native-userscripts-browser.mjs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify packaged Workshop visibility on sandboxed Edge
+        shell: pwsh
+        env:
+          TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
+          TESTED_CHROMIUM_PAYLOAD: ${{ needs.candidate-package.outputs.chromium_payload }}
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = git rev-parse HEAD
+          if ($LASTEXITCODE -or $source -cne $env:TESTED_SOURCE -or
+              $source -cnotmatch '^[0-9a-f]{40}$' -or
+              $env:TESTED_RUN_ID -cne $env:GITHUB_RUN_ID -or
+              $env:TESTED_RUN_ATTEMPT -cne $env:GITHUB_RUN_ATTEMPT -or
+              $env:TESTED_CHROMIUM_PAYLOAD -cnotmatch '^[0-9a-f]{64}$') { throw 'Missing exact same-attempt package evidence' }
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $edge).Status -ne 'Valid') { throw 'Edge signature did not validate' }
+          $slot = Join-Path $env:RUNNER_TEMP ('wv-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+          $archives = Join-Path $slot 'archives'
+          $runtime = Join-Path $slot 'runtime'
+          python -B tools/package.py $archives $source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zips = @(Get-ChildItem -LiteralPath $archives -Filter '*-Chromium.zip' -File)
+          if ($zips.Count -ne 1) { throw 'Expected exactly one Chromium package' }
+          python -B tools/verify-chromium-payload.py $zips[0].FullName --expect $env:TESTED_CHROMIUM_PAYLOAD --extract $runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROMIUM = $edge
+          $env:MFGX_VISIBILITY_FIXTURE = '1'
+          node tools/workshop-visibility-acceptance-browser.cjs $runtime $slot candidate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
   candidate-package:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
       commit: ${{ steps.identify.outputs.commit }}
       checksums: ${{ steps.identify.outputs.checksums }}
+      chromium_payload: ${{ steps.identify.outputs.chromium_payload }}
       run_id: ${{ steps.identify.outputs.run_id }}
       attempt: ${{ steps.identify.outputs.attempt }}
     steps:
@@ -94,6 +126,8 @@ jobs:
         run: |
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           printf 'checksums=%s\n' "$(sha256sum artifacts/release/*-SHA256.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          chromium_payload=$(python3 -B tools/verify-chromium-payload.py artifacts/release/*-Chromium.zip)
+          printf 'chromium_payload=%s\n' "$chromium_payload" >> "$GITHUB_OUTPUT"
           printf 'run_id=%s\nattempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
   packaged-browser:
     name: packaged-${{ matrix.suite }}

@@ -106,6 +106,14 @@ async function main() {
     await workshop.getByText('Workshop performance',{exact:true}).click();
     const sampler=workshop.locator('#performance');
     const sample=sampler.getByRole('button',{name:'Measure the source tab',exact:true});
+    await sampler.getByLabel('Give me time to switch to the source tab',{exact:true}).check();
+    const beginVisibleSample=async()=>{
+      await workshop.bringToFront();
+      await sample.click();
+      await sampler.getByText(/^Switch back now to sample a visible tab/u).waitFor();
+      await source.bringToFront();
+      await source.waitForTimeout(1350);
+    };
     const cancelSample=sampler.getByRole('button',{name:'Cancel page sample',exact:true});
     const sampleState=sampler.locator('#page-sample-status');
     const comparison=sampler.getByRole('region',{name:'Previous and current sample'});
@@ -119,8 +127,7 @@ async function main() {
     assert.deepEqual(unauthorized,{ok:false,reason:'unavailable'});
     // In a real sidebar close, its independent gallery stops fetching previews.
     await panel.goto('about:blank');
-    await sample.click();
-    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await beginVisibleSample();
     const runLongTask=async()=>source.evaluate(async ()=>{
       await new Promise(resolve=>setTimeout(()=>{
         const stop=performance.now()+110;
@@ -136,8 +143,7 @@ async function main() {
     assert.equal(visibleResources,0);
     assert.equal(privateResources,0);
     await source.evaluate(()=>fetch('/private-sample-visible?before-window').then(r=>r.text()));
-    await sample.click();
-    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await beginVisibleSample();
     await source.evaluate(async(origin)=>{
       await new Promise(resolve=>setTimeout(resolve,220));
       await Promise.all([
@@ -228,7 +234,7 @@ async function main() {
     await comparison.getByText('Comparison saved. No site or browsing details included.',{exact:true}).waitFor();
     const comparisonBytes=await fs.readFile(path.join(downloads,'mediaforge-page-comparison.json'),'utf8');
     const savedComparison=JSON.parse(comparisonBytes);
-    assert.deepEqual(Object.keys(savedComparison),['format','version','scope','sampleDurationMs','metrics']);
+    assert.deepEqual(Object.keys(savedComparison),['format','version','scope','sampleDurationMs','visibility','metrics']);
     assert.deepEqual([savedComparison.format,savedComparison.version,savedComparison.scope,savedComparison.sampleDurationMs],
       ['mediaforge-page-comparison',1,'two-page-level-observations',3000]);
     assert.deepEqual(savedComparison.metrics.map(row=>row.metric),['taskCount','taskExcess','loads','layoutShifts','renderingFrames']);
@@ -247,8 +253,7 @@ async function main() {
     await workshop.keyboard.press('Space');
     assert.equal(await pinBaseline.getAttribute('aria-pressed'),'true');
     assert.equal(await comparison.isVisible(),false,'pinning clears the comparison to an earlier sample');
-    await sample.click();
-    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await beginVisibleSample();
     assert.equal(await comparison.isVisible(),false,'a new attempt must not display obsolete comparisons');
     await source.evaluate(async()=>{
       await new Promise(resolve=>setTimeout(resolve,220));
@@ -274,8 +279,7 @@ async function main() {
       },{once:true});
       document.body.prepend(button);
     });
-    await sample.click();
-    await sampleState.getByText('Measuring the source tab for three seconds.',{exact:true}).waitFor();
+    await beginVisibleSample();
     await source.bringToFront();
     await source.getByRole('button',{name:'Slow fixture interaction',exact:true}).click();
     await source.getByRole('button',{name:'Interaction finished',exact:true}).waitFor();

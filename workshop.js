@@ -899,6 +899,7 @@ saveTiming.addEventListener('click',async event=>{
 });
 
 const startPageSample=document.getElementById('start-page-sample');
+const preparePageSample=document.getElementById('prepare-page-sample');
 const cancelPageSample=document.getElementById('cancel-page-sample');
 const pageSampleStatus=document.getElementById('page-sample-status');
 const pageSampleTarget=document.getElementById('page-sample-target');
@@ -925,7 +926,7 @@ pinPageSample.addEventListener('click',event=>{
 });
 // The full target is transient and sent only to this extension's content script.
 const requestSample=(type,token)=>chrome.tabs.sendMessage(selectionTab,
-  type==='mfgx:measurePageSample'?{type,token,target:sampleTarget}:{type,token},{frameId:0});
+  type==='mfgx:measurePageSample'?{type,token,target:sampleTarget,prepare:pageSample?.prepare===true}:{type,token},{frameId:0});
 async function readPageSampleTarget(){
   if(selectionTab===null)return;
   try {
@@ -949,15 +950,24 @@ function clearPageComparison(){
   pageBaselineStatus.textContent='';
   renderBaselineControl();
 }
-function comparePageSample(scope,values,playbackKey){
+function comparePageSample(scope,values,playbackKey,visibility){
   hidePageComparison();
   if(typeof scope!=='string'||!/^[a-z0-9-]{8,90}$/u.test(scope)){clearPageComparison();return;}
   if(priorPageSample?.scope!==scope)clearPageComparison();
   if(!Object.keys(values).length)return;
+  if(visibility!=='visible'&&visibility!=='hidden'){
+    pageBaselineStatus.textContent='No comparison or baseline update: visibility changed or was unavailable during this sample.';
+    return;
+  }
   const previous=fixedPageBaseline??priorPageSample;
-  priorPageSample={scope,values,playbackKey};
+  priorPageSample={scope,values,playbackKey,visibility};
   renderBaselineControl();
   if(previous?.scope!==scope)return;
+  if(previous.visibility!==visibility){
+    pageBaselineStatus.textContent='No comparison: one sample was visible and the other was in the background. Repeat with the same tab visibility.';
+    return;
+  }
+  pageBaselineStatus.textContent='Both samples had the same tab visibility. Other page conditions may still differ.';
   const metrics=[
     ['Long tasks','taskCount','count',''],
     ['Time beyond 50 ms per task','taskExcess','milliseconds',' ms'],
@@ -978,7 +988,7 @@ function comparePageSample(scope,values,playbackKey){
   }
   if(!rows.length)return;
   pageComparisonReport={format:'mediaforge-page-comparison',version:1,scope:'two-page-level-observations',
-    sampleDurationMs:3000,metrics:rows};
+    sampleDurationMs:3000,visibility,metrics:rows};
   pageComparison.hidden=false;
   savePageComparison.disabled=comparisonSaving;
 }
@@ -1006,10 +1016,10 @@ function finishPageSample(job,message,stop=false){
 }
 startPageSample.addEventListener('click',async event=>{
   if(!event.isTrusted||!sampleTarget||pageSample)return;
-  const job=pageSample={token:crypto.randomUUID()};
+  const job=pageSample={token:crypto.randomUUID(),prepare:preparePageSample.checked};
   hidePageComparison();
   startPageSample.disabled=true;cancelPageSample.hidden=false;renderBaselineControl();
-  pageSampleStatus.textContent='Measuring the source tab for three seconds.';
+  pageSampleStatus.textContent=job.prepare?'Switch back now to sample a visible tab. Recording starts after a short pause and lasts three seconds.':'Measuring the source tab for three seconds.';
   job.timer=setTimeout(()=>finishPageSample(job,'The source tab did not finish the sample. Nothing was recorded.',true),8500);
   try {
     const answer=await requestSample('mfgx:measurePageSample',job.token);
@@ -1077,8 +1087,11 @@ startPageSample.addEventListener('click',async event=>{
       const playbackText=playbackValid?
         ' Video playback: '+playback.dropped+' dropped of '+playback.total+' frames over '+playback.ms+' ms.':'';
       if(playScope)comparable.playbackDropsPer1000=Math.round(playback.dropped/playback.total*1000);
-      comparePageSample(answer.comparisonScope,comparable,playScope);
-      finishPageSample(job,taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+' '+frameText+playbackText+' Page-level only, no script attribution.');
+      const visibility=['visible','hidden','mixed'].includes(answer.visibility)?answer.visibility:'unknown';
+      comparePageSample(answer.comparisonScope,comparable,playScope,visibility);
+      const visibilityText={visible:'Source tab was visible.',hidden:'Source tab was in the background.',
+        mixed:'Source tab visibility changed during the sample.',unknown:'Source tab visibility unavailable.'}[visibility];
+      finishPageSample(job,visibilityText+' '+taskText+' '+inputText+' '+resourceText.trim()+' '+shiftText+' '+frameText+playbackText+' Page-level only, no script attribution.');
     }else {
       if(answer?.reason==='changed')clearPageComparison();
       finishPageSample(job,{
