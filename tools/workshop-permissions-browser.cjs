@@ -50,8 +50,8 @@ async function main(){
     await status.getByText('Current browser grants are unavailable. Only manifest declarations are shown.',{exact:true}).waitFor();
     assert.equal(await rows.count(),2);
     await page.evaluate(()=>{chrome.permissions.getAll=globalThis.restoreGetAll;delete globalThis.restoreGetAll;});
-    await section.locator('summary').click();
-    await section.locator('summary').click();
+    await section.locator(':scope > summary').click();
+    await section.locator(':scope > summary').click();
     assert.equal(await rows.count(),0);
     assert.deepEqual(web,[]);
     console.log('Workshop permission receipt: real browser grants and unavailable fallback, no origins disclosed or requested, no network.');
