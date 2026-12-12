@@ -665,10 +665,13 @@ proposedFile.addEventListener('change', async () => {
   const file = proposedFile.files[0];
   if (!file) return;
   proposedFile.value = '';
+  // A replacement attempt may leave useful editable header text, but it
+  // must immediately retire the previous file's review/save authority.
+  comparisonFiles.delete(proposedText);
   clearComparison();
   const generation = comparisonGeneration;
   if (!file.size || file.size > MAX_LIBRARY_BYTES) {
-    compareStatus.textContent = 'Choose a proposed userscript file between 1 byte and 256 KiB.';
+    compareStatus.textContent = 'Choose a proposed userscript file between 1 byte and 256 KiB. Previous text was kept; no proposed file is attached.';
     return;
   }
   compareStatus.textContent = 'Reading the proposed file locally.';
@@ -687,7 +690,7 @@ proposedFile.addEventListener('change', async () => {
     compareStatus.textContent = 'Proposed header loaded. No script was saved or run.';
   } catch {
     if (generation === comparisonGeneration) {
-      compareStatus.textContent = 'Choose a complete UTF-8 file with a valid userscript header. Your text was kept.';
+      compareStatus.textContent = 'Choose a complete UTF-8 file with a valid userscript header. Previous text was kept; no proposed file is attached.';
     }
   }
 });
