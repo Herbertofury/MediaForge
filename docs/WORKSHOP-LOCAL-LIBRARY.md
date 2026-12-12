@@ -98,7 +98,10 @@ Use **Check saved originals** in the backup panel for a read-only integrity
 check of the current library. A local worker checks stored sizes and SHA-256
 fingerprints and reports missing or mismatched originals by name and short
 fingerprint. It never contacts a site, rewrites the library or decides
-whether a script is safe to run.
+whether a script is safe to run. This tab runs one integrity check, backup
+preparation, or backup review at a time. Cancel the current task to switch.
+The picker can still replace a backup already being reviewed, and unrelated
+Workshop tools remain available.
 
 Windows packaged Chromium and Opera GX verified exact-byte recovery, no
 requests or script execution, rejection of damaged or approval-bearing
