@@ -60,6 +60,8 @@ jobs:
     outputs:
       commit: ${{ steps.identify.outputs.commit }}
       checksums: ${{ steps.identify.outputs.checksums }}
+      run_id: ${{ steps.identify.outputs.run_id }}
+      attempt: ${{ steps.identify.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -92,12 +94,7 @@ jobs:
         run: |
           printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           printf 'checksums=%s\n' "$(sha256sum artifacts/release/*-SHA256.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: MediaForge-unsealed-test-input-attempt-${{ github.run_attempt }}
-          path: artifacts/release/
-          if-no-files-found: error
-          retention-days: 2
+          printf 'run_id=%s\nattempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
   packaged-browser:
     name: packaged-${{ matrix.suite }}
     needs: candidate-package
@@ -114,15 +111,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 24.19.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: MediaForge-unsealed-test-input-attempt-${{ github.run_attempt }}
-          path: artifacts/release
       - name: Check exact package from this workflow attempt
         env:
           TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
           TESTED_CHECKSUMS: ${{ needs.candidate-package.outputs.checksums }}
-        run: bash tools/ci-check-input-archive.sh
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: bash tools/ci-check-input-archive.sh --rebuild
       - run: npm install --no-save --package-lock=false playwright@1.56.1
       - name: Prepare and boot the pinned Chromium and FFmpeg fixtures
         run: bash tools/prepare-ci-browser.sh
@@ -130,12 +125,6 @@ jobs:
         env:
           BROWSER_SUITE: ${{ matrix.suite }}
         run: bash tools/ci-verify-packaged-browser.sh "$BROWSER_SUITE"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always() && matrix.suite == 'streams'
-        with:
-          name: zip-export-evidence
-          path: artifacts/zip-worker/
-          if-no-files-found: warn
   zip-export:
     needs: [windows-checkout, edge-native-consent, candidate-package, packaged-browser]
     if: ${{ always() }}
@@ -161,20 +150,13 @@ jobs:
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 24.19.0
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: MediaForge-unsealed-test-input-attempt-${{ github.run_attempt }}
-          path: artifacts/release
       - name: Check exact package from this workflow attempt
         env:
           TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
           TESTED_CHECKSUMS: ${{ needs.candidate-package.outputs.checksums }}
-        run: bash tools/ci-check-input-archive.sh
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: bash tools/ci-check-input-archive.sh --rebuild
       - name: Seal the exact tested candidate archives
         run: |
           python3 -B tools/workshop_publication.py seal artifacts/release "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        with:
-          name: MediaForge-GX-installable-candidate-attempt-${{ github.run_attempt }}
-          path: artifacts/release/
-          if-no-files-found: error

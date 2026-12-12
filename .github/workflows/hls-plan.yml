@@ -63,9 +63,3 @@ jobs:
           ) -join [char]10
           $plan = $master | & $exe | ConvertFrom-Json
           if ($LASTEXITCODE -or $plan.kind -ne 'hls_plan' -or $plan.width -ne 1280 -or $plan.height -ne 720 -or $plan.fps -ne 120) { throw 'Extracted portable CLI could not plan a fixture' }
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: runner.os == 'Windows'
-        with:
-          name: MediaForge-native-Windows-candidate
-          path: artifacts/native-cli/
-          if-no-files-found: error
