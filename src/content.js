@@ -763,6 +763,32 @@
     });
   }
 
+  // A MIME declaration belongs to its exact direct child URL. When the
+  // parent has src, or two child declarations disagree, it is not evidence.
+  // Unknown containers stay .bin; discovering audio does not probe its bytes.
+  function declaredAudioFormats(audio) {
+    const formats=new Map();
+    if(audio.hasAttribute('src'))return formats;
+    const sources=audio.querySelectorAll(':scope > source[src]');
+    if(sources.length>64)return formats;
+    for(const source of sources){
+      const url=directMediaUrl(source.src);
+      if(!url)continue;
+      const mime=source.type.split(';',1)[0].trim().toLowerCase();
+      const declared=structuredMimeFormats.get(mime);
+      const format=declared?.[0]==='audio'?{ext:declared[1],mime}:null;
+      if(!formats.has(url))formats.set(url,format);
+      else if(formats.get(url)?.mime!==format?.mime)formats.set(url,null);
+    }
+    return formats;
+  }
+
+  function audioFormat(url,audio,formats) {
+    const ext=X?.fileExt?.(url,'bin')||'bin';
+    if(ext!=='bin')return {ext};
+    return (formats||declaredAudioFormats(audio)).get(url)||{ext:'bin'};
+  }
+
   // Intrinsic dimensions describe the decoded source, not every <source>
   // inside the player. A different rendition stays unknown until measured.
   function decodedVideoDimensions(video, url) {
@@ -859,7 +885,7 @@
     if (el instanceof HTMLAudioElement) {
       const url = directMediaUrl(el.currentSrc || el.src || el.getAttribute('src'));
       if (!url) return null;
-      return decorateProviderRecord({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', handle: location.hostname, title: document.title, context: lightContext(el), source: 'audio', filename: fileNameFromUrl(url), pageUrl: location.href, hostname: location.hostname });
+      return decorateProviderRecord({ type: 'audio', url, ...audioFormat(url,el), handle: location.hostname, title: document.title, context: lightContext(el), source: 'audio', filename: fileNameFromUrl(url), pageUrl: location.href, hostname: location.hostname });
     }
 
     const img = el instanceof HTMLImageElement ? el : el.closest('img');
@@ -1087,7 +1113,7 @@
           declaredCaptions(node,add);
         } else if (tag === 'audio') {
           const url = directMediaUrl(node.currentSrc || node.src);
-          if (url) add({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', title: document.title, source: 'priority-audio', context: lightContext(node), filename: fileNameFromUrl(url), ...semanticHintsForElement(node, url), contentPriority: 850 }, 'priority-audio', 850);
+          if (url) add({ type: 'audio', url, ...audioFormat(url,node), title: document.title, source: 'priority-audio', context: lightContext(node), filename: fileNameFromUrl(url), ...semanticHintsForElement(node, url), contentPriority: 850 }, 'priority-audio', 850);
         }
       }
     }
@@ -1161,7 +1187,8 @@
           }
         } else if (tag === 'audio') {
           const urls = [node.currentSrc, node.src, ...[...node.querySelectorAll('source[src]')].map((n) => n.src)].map(directMediaUrl).filter(Boolean);
-          for (const url of urls) add({ type: 'audio', url, ext: X?.fileExt?.(url, 'mp3') || 'mp3', title: document.title, source: 'audio', context: lightContext(node) }, 'audio');
+          const formats=declaredAudioFormats(node);
+          for (const url of urls) add({ type: 'audio', url, ...audioFormat(url,node,formats), title: document.title, source: 'audio', context: lightContext(node) }, 'audio');
         } else if (tag === 'a' && deep) {
           const url = directMediaUrl(node.href);
           if (url && looksLikeMedia(url)) add({ type: mediaKindFromUrl(url, IMAGE_EXT_RE.test(url) ? 'photo' : 'media'), url, ext: X?.fileExt?.(url, 'bin') || 'bin', title: node.textContent?.trim() || node.title || document.title, thumb: IMAGE_EXT_RE.test(url) ? url : '', source: 'link' }, 'link');
