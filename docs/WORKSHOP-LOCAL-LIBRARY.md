@@ -15,6 +15,13 @@ Identical SHA-256
 copies are deduplicated even if you rename the source file. Different versions
 are not overwritten. Download a copy before clearing browser extension data if
 you need to keep it. Removing a library copy does not affect its source file.
+Review its name, version and fingerprint before confirming. **Undo last removal**
+can restore one verified inactive copy in this tab, including its original bytes
+and metadata. It is cleared by closing or reloading the tab, another successful
+removal, or **Discard Undo**. Undo never replaces a newer copy or an occupied
+original slot, and checks capacity before writing. You can retry after resolving
+a conflict. Missing or damaged originals cannot be recovered by Undo; keep a
+verified backup.
 
 To review a proposed update, choose **Use as current header** on a saved copy.
 The version comparison opens with the declared header only, leaving the proposed

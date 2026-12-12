@@ -183,6 +183,41 @@ export function removeLocalCopy(id) {
   });
 }
 
+export function removeReviewedLocalCopy(entry) {
+  return transaction([metadata,originals],'readwrite',(tx,done)=>{
+    const entries=tx.objectStore(metadata), files=tx.objectStore(originals);
+    const current=entries.get(entry.id);
+    current.onsuccess=()=>{
+      const saved=current.result;
+      if(!saved||['id','name','size','version','addedAt'].some(key=>saved[key]!==entry[key])){
+        done(null);return;
+      }
+      const source=files.get(entry.id);
+      source.onsuccess=()=>{
+        entries.delete(entry.id);files.delete(entry.id);
+        const bytes=source.result;
+        done({entry:saved,bytes:bytes instanceof ArrayBuffer&&bytes.byteLength<=MAX_LIBRARY_BYTES?bytes:undefined});
+      };
+    };
+  });
+}
+
+export async function undoLocalRemoval(snapshot) {
+  if(await localOriginalIssue(snapshot.entry,snapshot.bytes))return 'unverified';
+  return transaction([metadata,originals],'readwrite',(tx,done)=>{
+    const entries=tx.objectStore(metadata), files=tx.objectStore(originals);
+    const id=snapshot.entry.id, metadataKey=entries.getKey(id), sourceKey=files.getKey(id);
+    sourceKey.onsuccess=()=>{
+      if(metadataKey.result!==undefined||sourceKey.result!==undefined){done('occupied');return;}
+      const entryCount=entries.count(), sourceCount=files.count();
+      sourceCount.onsuccess=()=>{
+        if(entryCount.result>=MAX_COPIES||sourceCount.result>=MAX_COPIES){done('full');return;}
+        entries.add(snapshot.entry);files.add(snapshot.bytes,id);done('restored');
+      };
+    };
+  });
+}
+
 export function readLocalCopy(id) {
   return transaction([originals],'readonly',(tx,done)=>{
     const request=tx.objectStore(originals).get(id);

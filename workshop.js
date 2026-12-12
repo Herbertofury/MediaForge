@@ -5,7 +5,7 @@ import {knownPresetTarget,MAX_PRESET_BYTES} from './src/workshop/search-preset-p
 import {createOperationTiming} from './src/workshop/operation-timing.mjs';
 import {ACCENT_KEY,DEFAULT_ACCENT,checkedAccent} from './src/workshop/appearance.mjs';
 import {runOneShotWorker} from './src/workshop/worker-budget.mjs';
-import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, parseBackupInventory, compareBackupInventory, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, localOriginalIssue, removeLocalCopy, saveLocalCopy} from './src/workshop/local-library.mjs';
+import {MAX_LIBRARY_BACKUP_BYTES, MAX_BACKUP_COPIES, parseBackupInventory, compareBackupInventory, restoreInactiveBackup, fingerprintLocalBytes, listLocalCopies, viewLocalCopies, MAX_COPIES, MAX_LIBRARY_BYTES, previewLibraryFile, readLocalCopy, localOriginalIssue, removeReviewedLocalCopy, undoLocalRemoval, saveLocalCopy} from './src/workshop/local-library.mjs';
 import { compareUserscriptMetadata, extractUserscriptHeader, inspectUserscriptMetadata, MAX_USERSCRIPT_LENGTH } from './src/workshop/script-metadata.js';
 
 import { VIEW_SETTINGS_KEY, MAX_VIEW_PROFILE_BYTES, viewSettings, encodeViewProfile, readViewProfile } from './src/workshop/view-profile.mjs';
@@ -1156,6 +1156,87 @@ try {
 let localGeneration=0, localPending;
 const sayLocal=text=>{localStatus.textContent=text;};
 const storedName=entry=>entry.name || 'Unnamed script';
+const removeDialog=document.getElementById('local-library-remove-dialog');
+const removeDescription=document.getElementById('local-library-remove-copy');
+const undoActions=document.getElementById('local-library-undo-actions');
+const undoButton=document.getElementById('local-library-undo');
+const discardUndo=document.getElementById('local-library-discard-undo');
+const undoDescription=document.getElementById('local-library-undo-target');
+let removalReview=null, removalUndo=null, removalBusy=false, removalEpoch=0;
+function syncRemovalUndo(){
+  undoActions.hidden=!removalUndo;
+  undoButton.disabled=discardUndo.disabled=removalBusy;
+  undoDescription.textContent=removalUndo?storedName(removalUndo.entry)+' · '+removalUndo.entry.id.slice(0,12)+' · This tab only':'';
+}
+function reviewRemoval(entry,trigger){
+  if(removalBusy||removalReview)return;
+  removalReview={entry,trigger};
+  removeDescription.textContent=storedName(entry)+' · '+(entry.version?'Version '+entry.version:'No version declared')+' · SHA-256 '+entry.id;
+  removeDialog.returnValue='';
+  try{removeDialog.showModal();}
+  catch{removalReview=null;removeDescription.textContent='';sayLocal('Could not open the removal review. Nothing changed.');}
+}
+removeDialog.addEventListener('close',async()=>{
+  const choice=removalReview;
+  removalReview=null;removeDescription.textContent='';
+  if(!choice)return;
+  const {entry,trigger}=choice;
+  if(removeDialog.returnValue!=='remove'){
+    sayLocal('Removal canceled. Nothing changed.');
+    if(trigger.isConnected)trigger.focus();
+    return;
+  }
+  if(!trigger.isConnected){sayLocal('The saved list changed. Review the copy again before removing it.');return;}
+  const epoch=removalEpoch;
+  removalBusy=true;trigger.disabled=true;syncRemovalUndo();
+  let focusUndo=false;
+  try{
+    const snapshot=await removeReviewedLocalCopy(entry);
+    if(!snapshot){sayLocal('The saved copy changed or was already removed. Nothing else was changed.');await renderLocalCopies();return;}
+    let verified=false;
+    try{verified=!(await localOriginalIssue(snapshot.entry,snapshot.bytes));}catch{}
+    if(epoch!==removalEpoch)return;
+    removalUndo=verified?snapshot:null;
+    await renderLocalCopies();
+    sayLocal(verified?'Saved copy removed. The original file was not changed.':
+      'Saved copy removed. Undo is unavailable because the original bytes could not be verified.');
+    focusUndo=verified;
+    if(!verified)localStatus.focus();
+  }catch{sayLocal('The saved copy could not be removed.');if(trigger.isConnected)trigger.disabled=false;}
+  finally{
+    removalBusy=false;syncRemovalUndo();
+    if(focusUndo&&epoch===removalEpoch)undoButton.focus();
+  }
+});
+undoButton.addEventListener('click',async event=>{
+  if(!event.isTrusted||removalBusy||!removalUndo)return;
+  const snapshot=removalUndo;
+  removalBusy=true;syncRemovalUndo();
+  try{
+    const result=await undoLocalRemoval(snapshot);
+    if(removalUndo!==snapshot)return;
+    if(result==='restored'){
+      removalUndo=null;await renderLocalCopies();
+      sayLocal('Removal undone. The exact inactive copy is back. Nothing was installed or run.');
+      localStatus.focus();
+    }else sayLocal({
+      'occupied':'Undo paused: this storage slot is occupied. Nothing was overwritten. You can retry.',
+      'full':'Undo paused: the inactive library is full. Nothing was overwritten. Free a slot and retry.',
+      'unverified':'Undo refused: the original bytes could not be verified. Nothing was restored.',
+    }[result]);
+  }catch{if(removalUndo===snapshot)sayLocal('Undo did not complete. Nothing was overwritten. You can retry.');}
+  finally{removalBusy=false;syncRemovalUndo();}
+});
+discardUndo.addEventListener('click',event=>{
+  if(!event.isTrusted||removalBusy)return;
+  removalUndo=null;syncRemovalUndo();
+  sayLocal('Undo discarded. The library did not change.');localStatus.focus();
+});
+window.addEventListener('pagehide',()=>{
+  ++removalEpoch;removalUndo=null;removalReview=null;
+  if(removeDialog.open)removeDialog.close();
+  syncRemovalUndo();
+});
 
 async function renderLocalCopies() {
   const turn=++libraryRender;
@@ -1248,15 +1329,7 @@ function drawLocalCopies(){
         } catch {sayLocal('The copy could not be downloaded. Refresh the list to retry.');}
         finally {recover.disabled=false;}
       });
-      remove.addEventListener('click',async()=>{
-        remove.disabled=true;
-        try {
-          await removeLocalCopy(entry.id);
-          await renderLocalCopies();
-          sayLocal('Saved copy removed. The original file was not changed.');
-          localStatus.focus();
-        } catch {sayLocal('The saved copy could not be removed.');remove.disabled=false;}
-      });
+      remove.addEventListener('click',event=>{if(event.isTrusted)reviewRemoval(entry,remove);});
       const actions=element('div','');
       actions.className='inspect-actions';
       actions.append(compare,edit,recover,remove);

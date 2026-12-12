@@ -401,8 +401,28 @@ async function main() {
     await keep.click();
     await evidence.getByText('This exact copy is already saved. Nothing was changed.',{exact:true}).waitFor();
     assert.equal(await page.locator('#local-library-rows li').count(),2);
-    await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
+    const removeProposal=retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true});
+    const reviewRemoval=page.getByRole('dialog',{name:'Remove inactive copy?',exact:true});
+    await removeProposal.click();
+    await reviewRemoval.getByText(new RegExp(digest(changedBody))).waitFor();
+    assert.equal(await retained.count(),1);
+    await page.keyboard.press('Escape');
+    await page.getByText('Removal canceled. Nothing changed.',{exact:true}).waitFor();
+    assert.equal(await removeProposal.evaluate(node=>node===document.activeElement),true);
+    await removeProposal.click();
+    await reviewRemoval.getByRole('button',{name:'Remove inactive copy',exact:true}).click();
+    const undoRemoval=page.getByRole('button',{name:'Undo last removal',exact:true});
+    await undoRemoval.waitFor();
     await retained.waitFor({state:'detached'});
+    await undoRemoval.click();
+    await page.getByText(/^Removal undone. The exact inactive copy is back/).waitFor();
+    const [restoredCopy]=await Promise.all([page.waitForEvent('download'),
+      retained.getByRole('button',{name:'Download copy of Stored example',exact:true}).click()]);
+    assert.deepEqual(await fs.readFile(await restoredCopy.path()),changedBody);
+    await removeProposal.click();
+    await reviewRemoval.getByRole('button',{name:'Remove inactive copy',exact:true}).click();
+    await retained.waitFor({state:'detached'});
+    console.log('Workshop review and Undo: cancellation changes nothing; a confirmed removal restores the exact inactive bytes on Undo.');
     await page.getByText('Back up or restore inactive copies',{exact:true}).click();
     const backupFile=page.getByLabel('Choose a Workshop backup',{exact:true});
     const backupRestore=page.getByRole('button',{name:'Restore inactive copies',exact:true});
@@ -504,6 +524,7 @@ async function main() {
     assert.equal(await page.evaluate(()=>window.libraryRan),undefined);
     assert.equal(attempts.length,networkBeforeBackup);
     await retained.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
+    await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
     await retained.waitFor({state:'detached'});
     console.log('Workshop library backup: exact bytes, whole-file validation, inactive merge, no approvals or network.');
     console.log('Workshop backup recovery: unresponsive worker terminated once, no partial restore, focus restored, same file retried.');
@@ -536,6 +557,7 @@ async function main() {
     assert.equal(await page.evaluate(()=>window.restoreFixtureRan),undefined);
     assert.equal(attempts.length,networkBeforeBackup);
     await selective.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
     await selective.waitFor({state:'detached'});
     console.log('Workshop selective restore: keyboard chose one exact same-name original; whole-archive count stayed enforced, no unselected bytes installed or fetched.');
     const directOriginal=Buffer.concat([Buffer.from([0xef,0xbb,0xbf]),
@@ -560,6 +582,7 @@ async function main() {
     const [directFile]=await Promise.all([page.waitForEvent('download'),directRow.getByRole('button',{name:/^Download copy of /}).click()]);
     assert.deepEqual(await fs.readFile(await directFile.path()),directOriginal);
     await directRow.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
     await directRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop direct Tampermonkey JSON: duplicate fields and identities refused; verified original BOM and CRLF bytes restored inactive.');
@@ -584,6 +607,7 @@ async function main() {
     assert.deepEqual(await fs.readFile(await fmSave.path()),fmOriginal);
     assert.equal(await page.evaluate(()=>window.fireMonkeyImportRan),undefined);
     await fmRow.getByRole('button',{name:/^Remove saved copy of /}).click();
+    await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
     await fmRow.waitFor({state:'detached'});
     assert.equal(attempts.length,networkBeforeBackup);
     console.log('Workshop FireMonkey source-shaped settings fixture: exact inactive script; style disclosed and excluded; no settings, execution or network.');
@@ -603,6 +627,7 @@ async function main() {
         const [saved]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
         assert.deepEqual(await fs.readFile(await saved.path()),source);
         await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
         await row.waitFor({state:'detached'});
       }
       assert.equal(await libraryRows.count(),1);
@@ -635,6 +660,7 @@ async function main() {
         const [receipt]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
         assert.deepEqual(await fs.readFile(await receipt.path()),Buffer.from(record.base64,'base64'));
         await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
         await row.waitFor({state:'detached'});
       }
       assert.equal(await libraryRows.count(),1);
@@ -657,6 +683,7 @@ async function main() {
         const [download]=await Promise.all([page.waitForEvent('download'),row.getByRole('button',{name:/^Download copy of /}).click()]);
         assert.deepEqual(await fs.readFile(await download.path()),Buffer.from(record.base64,'base64'));
         await row.getByRole('button',{name:/^Remove saved copy of /}).click();
+        await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
         await row.waitFor({state:'detached'});
       }
       assert.equal(await libraryRows.count(),1);
@@ -705,9 +732,23 @@ async function main() {
     await importCopy('too-large.user.js',Buffer.alloc(256*1024+1,65));
     await page.getByText('Choose between 1 byte and 256 KiB.',{exact:true}).waitFor();
     assert.equal(await saveCopy.isEnabled(),false);
-    await page.getByRole('button',{name:'Remove saved copy of Stored example',exact:true}).click();
+    // The other tab removed and re-added these same bytes above. The row
+    // still represents the preceding saved entry, not the new record.
+    const removeStoredExample=page.getByRole('button',{name:'Remove saved copy of Stored example',exact:true});
+    const confirmStoredRemoval=page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true});
+    await removeStoredExample.click();
+    await confirmStoredRemoval.click();
+    await page.getByText('The saved copy changed or was already removed. Nothing else was changed.',{exact:true}).waitFor();
+    const storedBeforeNewReview=await page.evaluate(async id=>{
+      const library=await import('/src/workshop/local-library.mjs');
+      return [...new Uint8Array(await library.readLocalCopy(id))];
+    },digest(original));
+    assert.deepEqual(Buffer.from(storedBeforeNewReview),original,'stale removal must leave the recreated copy unchanged');
+    await removeStoredExample.click();
+    await confirmStoredRemoval.click();
     await page.getByText('Saved copy removed. The original file was not changed.',{exact:true}).waitFor();
     assert.equal(await page.locator('#local-library-rows li').count(),0);
+    console.log('Workshop removal review: stale row could not remove the recreated copy; a refreshed review could.');
     assert.deepEqual(await page.evaluate(async()=>{
       const lib=await import('/src/workshop/local-library.mjs');
       const make=async n=>lib.previewLibraryFile(new Blob(['// ==UserScript==\n// @name Copy '+n+'\n// ==/UserScript==\n']));

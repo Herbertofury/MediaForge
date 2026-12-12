@@ -66,6 +66,7 @@ const digest=b=>createHash('sha256').update(b).digest('hex');
   },{id,a:[...a],b:[...b]});
   assert.equal(race,'baseline-changed');assert.deepEqual(await read(),[[...broken],null]);
   await current.getByRole('button',{name:/Remove saved copy/}).click();
+  if(process.env.MFGX_BASELINE!=='1')await page.getByRole('dialog',{name:'Remove inactive copy?',exact:true}).getByRole('button',{name:'Remove inactive copy',exact:true}).click();
   await current.waitFor({state:'detached'});await seed();await propose();await keep.click();
   await page.getByText(success,{exact:true}).waitFor();
   assert.deepEqual(await read(),[[...a],[...b]]);
