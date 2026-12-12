@@ -32,8 +32,10 @@ valid file again before reviewing fingerprints or saving a proposed copy.
 For a changed file with the same declared identity, **Keep proposed copy
 inactive** adds a separate exact copy without overwriting the saved baseline or
 activating an update. Both versions remain independently downloadable. If the
-baseline was removed in another tab, the comparison cannot save the proposal
-as a paired copy. Ordinary standalone library save remains available.
+baseline was removed or its stored bytes no longer match the reviewed
+fingerprint, the comparison refuses the paired save without changing either
+copy. Check saved originals and recover or re-select a verified baseline before
+reviewing again. Ordinary standalone library save remains available.
 
 The declared metadata is not a safety review. Original userscript runtime,
 updates, compatibility APIs, and full Workshop release acceptance are separate.

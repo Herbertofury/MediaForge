@@ -828,7 +828,7 @@ function keepReviewedCopyButton(currentFile, proposedCopy) {
     const isCurrent=()=>generation===comparisonGeneration && keep.isConnected &&
       comparisonFiles.get(currentText)===currentFile && comparisonFiles.get(proposedText)===proposedCopy;
     keep.disabled=true;
-    result.textContent='Checking the reviewed file again…';
+    result.textContent='Checking both reviewed copies again…';
     try {
       const snapshot=await previewLibraryFile(proposedCopy.source);
       if (!isCurrent()) return;
@@ -836,7 +836,11 @@ function keepReviewedCopyButton(currentFile, proposedCopy) {
         result.textContent='This file changed after review. Choose it again before saving.';
         return;
       }
-      const outcome=await saveLocalCopy(snapshot,{preserveId:currentFile.id});
+      const baseline=await readLocalCopy(currentFile.id);
+      const issue=await localOriginalIssue(currentFile,baseline);
+      if (!isCurrent()) return;
+      const outcome=issue==='missing'?'baseline-missing':issue==='mismatch'?'baseline-changed':
+        await saveLocalCopy(snapshot,{preserveBaseline:{id:currentFile.id,bytes:baseline}});
       if (isCurrent()) result.textContent={
         saved:'Both copies are saved separately. Nothing was installed or run.',
         duplicate:'This exact copy is already saved. Nothing was changed.',
@@ -844,6 +848,7 @@ function keepReviewedCopyButton(currentFile, proposedCopy) {
          'integrity-conflict':conflictedLibraryCopy,
         full:'Your inactive library is full. Download or remove a copy to make room.',
         'baseline-missing':'The current saved copy is no longer available. Review again before saving.',
+        'baseline-changed':'The current saved copy no longer matches the reviewed original. No proposed copy was saved. Check saved originals.',
       }[outcome];
       if ((outcome==='saved'||outcome==='recovered') && document.getElementById('local-library').open) void renderLocalCopies();
     } catch {
