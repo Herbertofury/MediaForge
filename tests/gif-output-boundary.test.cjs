@@ -133,7 +133,7 @@ function localExportHarness(source,{GIFEncoder,quantize,utils},frames,limit,fixt
     frameFns,selected(source,'function waitForDownload(','function chooseClip('),
     selected(source,'async function renderGif(','async function fetchSource('),
     selected(source,'async function run(','retryButton?.addEventListener'),
-    selected(source,'function resetLocalIntake(','if(localMode){\n  localIntake.hidden=false;'),
+    selected(source.replace(/\r\n/gu,'\n'),'function resetLocalIntake(','if(localMode){\n  localIntake.hidden=false;'),
     'chooseLocalVideo'
   ].join('\n'),context);
   return {saved,statusEl,detail,localIntake,retryButton,
