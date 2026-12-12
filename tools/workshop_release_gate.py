@@ -25,7 +25,7 @@ def version_triplet(value):
     return tuple(map(int, value.split(".")))
 
 
-def evaluate(policy, version, *, public=False):
+def inspect_policy(policy, version):
     baseline = version_triplet(policy["baseline"])
     target = version_triplet(version)
     if type(policy["schema"]) is not int or policy["schema"] != 1 or policy["state"] not in ("hold", "ready"):
@@ -52,6 +52,11 @@ def evaluate(policy, version, *, public=False):
                 raise ValueError(f"Invalid commit, run or scope in receipt: {row['key']}")
     if policy["state"] == "ready" and pending:
         raise ValueError("The Workshop cannot be ready while acceptance is unfinished")
+    return target, baseline, pending
+
+
+def evaluate(policy, version, *, public=False):
+    target, baseline, pending = inspect_policy(policy, version)
     if (public or target > baseline) and (policy["state"] != "ready" or pending):
         raise ValueError(f"Workshop publication is held ({len(pending)} acceptance rows open). See {policy['tracker']}")
     return len(pending)
@@ -63,13 +68,39 @@ def coverage_rows(policy):
         yield row['key'], row['status'], owner, dependencies, len(row['evidence'])
 
 
+def admission_json(root):
+    # This is just the ledger, not an install/release or verification of a
+    # hosted candidate. Invalid evidence must never become a successful status.
+    report = dict(schema=1, scope='workshop-ledger-only', state='invalid', admitted=False)
+    code = 2
+    try:
+        policy = json.loads((root / "docs/workshop-release-gate.json").read_text(encoding="utf-8"))
+        package = json.loads((root / "package.json").read_text(encoding="utf-8"))
+        version = package["version"]
+        _, _, pending = inspect_policy(policy, version)
+        admitted = policy["state"] == "ready" and not pending
+        report.update(state='ready' if admitted else 'held', admitted=admitted,
+                      version=version, openRequirements=pending)
+        code = 0 if admitted else 1
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    print(json.dumps(report, separators=(',', ':'), sort_keys=True))
+    return code
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("--public", action="store_true", help="Require the Workshop release gate to be satisfied")
     args.add_argument("--report", action="store_true", help="List open requirements and their scoped candidate receipts")
     args.add_argument("--matrix", action="store_true", help="Print ownership, dependencies, status and evidence counts for all rows")
+    args.add_argument("--admission-json", action="store_true",
+                      help="Print Workshop ledger admission JSON; 0 ready, 1 held, 2 invalid")
     parsed = args.parse_args()
     root = Path(__file__).resolve().parent.parent
+    if parsed.admission_json:
+        if parsed.public or parsed.report or parsed.matrix:
+            args.error("--admission-json must be used alone")
+        return admission_json(root)
     policy = json.loads((root / "docs/workshop-release-gate.json").read_text(encoding="utf-8"))
     package = json.loads((root / "package.json").read_text(encoding="utf-8"))
     try:
@@ -93,4 +124,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

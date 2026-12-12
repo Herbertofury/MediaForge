@@ -12,7 +12,9 @@ Keep this file and nested instructions project-owned: setup, commands, constrain
 ## Repository-local media contract
 
 - Read README.md, package.json, THIRD_PARTY_NOTICES.md and docs/PERFORMANCE.md. This is a local-first Opera GX/Chromium MV3 extension; Node is for validation, not a runtime dependency.
-- Run `npm run qa` for unit tests and manifest/syntax/security validation. The ZIP workflow additionally runs tools/zip-worker-browser.mjs in Chromium; fixture success is not Opera GX acceptance or a verified live X/provider session.
+- Verify the task's exact branch and commit before touching source. GitHub's default branch is `main`; current release acceptance follows `release/mediaforge-0.5.0` until the project explicitly changes it. Do not infer which branch has the accepted changes from the default setting.
+- Run `npm run qa` for unit tests and manifest/syntax/security validation. The ZIP workflow also verifies a revision-bound package and its required browser lanes. Fixture success is not Opera GX acceptance, permission to publish, or a verified live X/provider session.
+- For a machine-readable Workshop ledger check, run `python -B tools/workshop_release_gate.py --admission-json`; require exit 0 **and** `admitted: true`. Hold/invalid earns no pass. `--matrix` is an inventory, not admission. Neither proves that hosted package bytes are installable; keep #98 and the distinct publication verifier in force. See [Development & QA](wiki/Development-and-QA.md).
 - Preserve the complete logical discovery result set. Instant content and deep discovery are separate cooperative lanes; smart filters must not delete results. Unknown metadata remains explicit and visible.
 - Keep discovery, classification, media selection, GIF conversion, ZIP packaging, viewer and Picviewer integration independently usable through explicit interfaces. Optional integration failure must not break ordinary page or unrelated extension behavior.
 - Preserve local processing, existing permissions and third-party notices. Do not add analytics, remote code, private tokens or access bypasses. Only use legitimately authorized media routes.
