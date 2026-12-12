@@ -3,10 +3,50 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const {tmpdir}=require('node:os');
+const {createHash}=require('node:crypto');
 const http=require('node:http');
-const {chromium}=require('playwright');
+const {setTimeout:delay}=require('node:timers/promises');
 
-(async()=>{
+function unpackedExtensionId(directory, platform=process.platform){
+  // Chromium crx_file/id_util: a keyless unpacked extension uses its absolute
+  // path, with an uppercase drive letter and UTF-16 code units on Windows.
+  const canonical=platform==='win32'?directory.replace(/^[a-z]:/u,c=>c.toUpperCase()):directory;
+  const bytes=Buffer.from(canonical,platform==='win32'?'utf16le':'utf8');
+  return createHash('sha256').update(bytes).digest('hex').slice(0,32)
+    .replace(/[0-9a-f]/gu,c=>String.fromCharCode(97+Number.parseInt(c,16)));
+}
+
+async function readyPackagedWorker(context, manifest, id, {timeout=12000, interval=50}={}){
+  const {name,version,background:{service_worker:script}}=manifest;
+  assert.ok(name&&version&&!manifest.key&&script==='src/background.js'&&/^[a-p]{32}$/u.test(id),
+    'Unexpected keyless settings-test package identity');
+  const end=performance.now()+timeout;
+  while(performance.now()<end){
+    for(const worker of context.serviceWorkers()){
+      const url=new URL(worker.url());
+      if(url.protocol!=='chrome-extension:'||url.hostname!==id||url.pathname!=='/'+script)continue;
+      const remaining=end-performance.now();
+      if(remaining<=0)break;
+      const timer=new AbortController();
+      const probe=worker.evaluate(expected=>{
+        const runtime=globalThis.chrome?.runtime, local=globalThis.chrome?.storage?.local;
+        if(runtime?.id!==expected.id||typeof runtime.onMessage?.addListener!=='function'||
+          typeof runtime.getManifest!=='function'||typeof local?.set!=='function')return false;
+        const installed=runtime.getManifest();
+        return installed.name===expected.name&&installed.version===expected.version&&
+          installed.background?.service_worker===expected.script;
+      },{id,name,version,script}).catch(()=>false);
+      const ready=await Promise.race([probe,delay(remaining,false,{signal:timer.signal})]);
+      timer.abort();
+      if(ready&&performance.now()<end)return worker;
+    }
+    await delay(Math.min(interval,Math.max(0,end-performance.now())));
+  }
+  assert.fail('Packaged MediaForge settings worker did not expose its runtime and storage APIs before the startup deadline.');
+}
+
+async function main(){
+  const {chromium}=require('playwright');
   const parent=await fs.realpath(process.env.MFGX_TEMP_ROOT||process.env.RUNNER_TEMP||tmpdir());
   assert.ok(process.env.MFGX_EXTENSION_DIR);
   const extension=await fs.realpath(process.env.MFGX_EXTENSION_DIR);
@@ -36,11 +76,12 @@ const {chromium}=require('playwright');
     const origin='http://127.0.0.1:'+server.address().port;
     context=await chromium.launchPersistentContext(profile,{
       headless:true,channel:'chromium',executablePath:process.env.CHROMIUM||undefined,
-      args:['--disable-extensions-except='+extension,'--load-extension='+extension],
+      args:['--disable-extensions-except='+extension,'--load-extension='+extension,
+        '--disable-background-networking','--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],
       ignoreDefaultArgs:['--disable-extensions'],
     });
-    const workerMatches=w=>w.url().startsWith('chrome-extension:')&&w.url().endsWith('/src/background.js');
-    const worker=context.serviceWorkers().find(workerMatches)||await context.waitForEvent('serviceworker',{predicate:workerMatches,timeout:12000});
+    const manifest=JSON.parse(await fs.readFile(path.join(extension,'manifest.json'),'utf8'));
+    const worker=await readyPackagedWorker(context,manifest,unpackedExtensionId(extension));
     await worker.evaluate(async origin=>{
       globalThis.__fixtureSettingsStarts=[];
       chrome.runtime.onMessage.addListener((message,sender)=>{
@@ -121,4 +162,7 @@ const {chromium}=require('playwright');
     assert.equal(path.dirname(await fs.realpath(profile)),parent);
     await fs.rm(profile,{recursive:true,force:true,maxRetries:3});
   }
-})().catch(error=>{console.error(error);process.exitCode=1});
+}
+
+module.exports={readyPackagedWorker,unpackedExtensionId};
+if(require.main===module)main().catch(error=>{console.error(error);process.exitCode=1});
