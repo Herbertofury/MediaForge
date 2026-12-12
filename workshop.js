@@ -972,8 +972,10 @@ function comparePageSample(scope,values,playbackKey,visibility){
     ['Long tasks','taskCount','count',''],
     ['Time beyond 50 ms per task','taskExcess','milliseconds',' ms'],
     ['Slowest observed input','input','milliseconds',' ms'],
-    ['Completed HTTP loads','loads','count',''],
-    ['Transfer bytes for all observed loads','bytes','bytes',' bytes'],
+    ['HTTP loads that started and finished during the sample','loads','count',''],
+    ['Transfer bytes for those loads','bytes','bytes',' bytes'],
+    ...(previous.values.priorLoads||values.priorLoads?
+      [['Earlier-started HTTP loads that finished during the sample','priorLoads','count','']]:[]),
     ['Unexpected layout shifts','layoutShifts','count',''],
     ['Long rendering frames','renderingFrames','count',''],
     ...(playbackKey&&previous.playbackKey===playbackKey?
@@ -1051,10 +1053,18 @@ startPageSample.addEventListener('click',async event=>{
          (r.sized>0||r.transferBytes===0)&&typeof r.truncated==='boolean'){
         const loads=r.count===1?'load':'loads';
         resourceText=r.count?
-          (r.truncated?'First ':'')+r.count+' completed HTTP '+loads+' observed. '+
+          (r.truncated?'First ':'')+r.count+' completed HTTP '+loads+' observed after starting during the sample. '+
           (r.sized?'Browser reported '+r.transferBytes+' transfer bytes across '+r.sized+' of those loads. ':'')+
           (r.count>r.sized?(r.count-r.sized)+' had a zero or unavailable transfer size.':''):
-          'No completed HTTP loads were observed during this sample.';
+          'No HTTP loads both started and finished during this sample.';
+        const earlier=r.prior;
+        if(earlier&&Number.isInteger(earlier.count)&&earlier.count>=0&&earlier.count<=128&&
+           typeof earlier.truncated==='boolean'&&(!earlier.truncated||earlier.count===128)){
+          if(earlier.count)resourceText+=' '+(earlier.truncated?'At least ':'')+earlier.count+
+            ' HTTP '+(earlier.count===1?'load began before the sample and finished during it. Its transfer bytes are not counted.':
+              'loads began before the sample and finished during it. Their transfer bytes are not counted.');
+          if(!earlier.truncated)comparable.priorLoads=earlier.count;
+        }
         if(!r.truncated){
           comparable.loads=r.count;
           if(r.sized===r.count)comparable.bytes=r.transferBytes;

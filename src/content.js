@@ -2158,7 +2158,7 @@
     let count=0,max=0,excess=0,truncated=false,inputMax=0,taskObserver,inputObserver,resourceObserver,shiftObserver,frameObserver,timer;
     let shiftCount=0,shiftCapped=false;
     let frameCount=0,frameMax=0,frameCapped=false;
-    let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false;
+    let resourceCount=0,sizedResources=0,transfer=0,resourceCapped=false,priorResources=0,priorCapped=false;
     let playbackFinish;
     const startVisibility=document.visibilityState;
     let visibilityChanged=false;
@@ -2183,10 +2183,18 @@
     }
     function receiveResources(entries){
       for(const entry of entries){
-        if(resourceCapped)break;
-        if(!within(entry)||!/^https?:/u.test(entry.name)||
-           !Number.isFinite(entry.responseEnd)||entry.responseEnd<entry.startTime||entry.responseEnd>start+pageSampleMs)continue;
-        if(resourceCount===pageResourceLimit){resourceCapped=true;break;}
+        if(resourceCapped&&priorCapped)break;
+        if(!/^https?:/u.test(entry.name)||!Number.isFinite(entry.startTime)||
+           !Number.isFinite(entry.duration)||!Number.isFinite(entry.responseEnd)||
+           entry.responseEnd<Math.max(start,entry.startTime)||entry.responseEnd>start+pageSampleMs)continue;
+        // The browser knows the full transfer size, not which bytes arrived
+        // within this window. Count earlier starts separately without bytes.
+        if(entry.startTime<start){
+          if(priorResources===pageResourceLimit)priorCapped=true;
+          else priorResources++;
+          continue;
+        }
+        if(resourceCount===pageResourceLimit){resourceCapped=true;continue;}
         resourceCount++;
         // A zero is not proof of a cache hit. The browser may withhold the
         // size of a cross-origin transfer. Never return resource names.
@@ -2250,7 +2258,8 @@
         inputMs:inputObserver?Math.round(inputMax):null,
         layoutShifts:shiftObserver?{count:shiftCount,truncated:shiftCapped}:null,
         renderingFrames:frameObserver?{count:frameCount,maxMs:Math.round(frameMax),truncated:frameCapped}:null,
-        resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped}:null});
+        resources:resourceObserver?{count:resourceCount,sized:sizedResources,transferBytes:transfer,truncated:resourceCapped,
+          prior:{count:priorResources,truncated:priorCapped}}:null});
     };
     const leave=()=>finish('changed');
     const routeChanged=()=>{if(location.href!==url)finish('changed');};
