@@ -415,5 +415,5 @@ stopButton?.addEventListener('click',()=>{
   if(!stopButton.hidden)stopController?.abort();
 });
 closeButton?.addEventListener('click',closeSelf);
-window.addEventListener('pagehide',forgetReviewedVideo);
+globalThis.addEventListener?.('pagehide',forgetReviewedVideo);
 void start();
