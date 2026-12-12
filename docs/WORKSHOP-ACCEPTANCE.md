@@ -361,7 +361,15 @@ using the same declaration rules as the separately packaged companion.
 It reports path counts, timing, grant names, and a draft fingerprint, not
 the source paths or code. The check never opens a site, activates scripts
 or changes permissions. A passing declaration check does not establish
-browser support, runtime behavior, or script safety.
+browser support, runtime behavior, or script safety. It separates the current
+MediaForge userscript API state from the external manager (not inspected) and
+hybrid execution (not coordinated). These statuses do not describe native
+MediaForge media tools or activity in another extension.
+**Download local review receipt** saves the checked draft SHA-256, size, mode
+statuses and declaration counts as a JSON note. It includes no code, site
+address or matching patterns, is not an approval receipt, and never installs or
+runs a script. Changing the draft, output endings, or checked origin clears the
+current receipt. Review the new exact draft before exporting a new receipt.
 
 Edited script exports now show the browser's completed or unconfirmed
 save in the editor. A refused save leaves the draft and the original bytes
