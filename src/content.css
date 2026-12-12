@@ -31,6 +31,7 @@
   box-shadow: 0 14px 42px rgba(0,0,0,.48), 0 0 0 1px rgba(141,77,255,.08) inset !important;
   backdrop-filter: blur(18px) saturate(150%) !important;
   opacity: 0 !important;
+  visibility: hidden !important;
   transform: translateY(-5px) scale(.97) !important;
   pointer-events: none !important;
   transition: opacity .12s ease, transform .12s ease !important;
@@ -44,7 +45,8 @@
   background: linear-gradient(110deg, rgba(255,43,214,.22), rgba(141,77,255,.1), rgba(37,233,255,.22)) !important;
   filter: blur(9px) !important;
 }
-#mfgx-hoverbar.mfgx-visible { opacity: 1 !important; transform: none !important; pointer-events: auto !important; }
+#mfgx-hoverbar.mfgx-visible { opacity: 1 !important; visibility: visible !important; transform: none !important; pointer-events: auto !important; }
+#mfgx-hoverbar button:focus-visible { outline: 2px solid #f3e9da !important; outline-offset: 2px !important; }
 #mfgx-hoverbar button,
 .mfgx-x-btn,
 .mfgx-viewer button {
@@ -69,7 +71,7 @@
 .mfgx-x-btn:first-child { color: white !important; background: linear-gradient(135deg, rgba(255,43,214,.2), rgba(37,233,255,.16)) !important; box-shadow: 0 0 0 1px rgba(141,77,255,.22) inset !important; }
 #mfgx-hoverbar svg, .mfgx-x-btn svg, .mfgx-viewer svg { width: 18px !important; height: 18px !important; fill: none !important; stroke: currentColor !important; stroke-width: 1.9 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
 .mfgx-gif-label { font-size: 10px !important; font-weight: 850 !important; letter-spacing: .05em !important; color: #fff !important; }
-#mfgx-hoverbar button[hidden], .mfgx-x-btn[hidden], .mfgx-viewer button[hidden], .mfgx-pvce-btn[hidden] { display: none !important; }
+#mfgx-hoverbar button[hidden], .mfgx-x-btn[hidden], .mfgx-x-slot[hidden], .mfgx-viewer button[hidden], .mfgx-pvce-btn[hidden] { display: none !important; }
 .mfgx-busy { opacity: .58 !important; pointer-events: none !important; animation: mfgx-pulse .65s ease-in-out infinite alternate !important; }
 .mfgx-done { color: #7dffc0 !important; box-shadow: 0 0 0 1px rgba(125,255,192,.3) inset, 0 0 15px rgba(125,255,192,.18) !important; }
 @keyframes mfgx-pulse { from { transform: scale(.94); } to { transform: scale(1.03); } }
@@ -106,6 +108,8 @@
   cursor: pointer !important;
 }
 .mfgx-pvce-btn:hover { filter: brightness(1.15) saturate(1.15) !important; }
+.mfgx-pvce-btn:disabled { opacity: .48 !important; cursor: default !important; filter: none !important; }
+.mfgx-pvce-btn:focus-visible { outline: 2px solid #fff !important; outline-offset: -3px !important; }
 .mfgx-pvce-gif { background: linear-gradient(150deg, #115a76, #7254ff) !important; }
 
 .mfgx-viewer {
@@ -137,6 +141,11 @@
   backdrop-filter: blur(24px) saturate(145%) !important;
 }
 .mfgx-viewer-title { overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; font-size: 12px !important; font-weight: 750 !important; letter-spacing: .04em !important; color: #e9eaf1 !important; }
+.mfgx-viewer-info { min-width: 0 !important; }
+.mfgx-viewer-status { font-size: 11px !important; color: #c5c8d4 !important; overflow: hidden !important; text-overflow: ellipsis !important; white-space: nowrap !important; }
+.mfgx-viewer-status:empty { display: none !important; }
+.mfgx-viewer button[aria-disabled="true"] { opacity: .4 !important; cursor: default !important; }
+.mfgx-viewer button:focus-visible { outline: 2px solid #f3e9da !important; outline-offset: 2px !important; }
 .mfgx-viewer-count { font-size: 11px !important; color: #9fa7ba !important; font-variant-numeric: tabular-nums !important; }
 .mfgx-viewer-tools { display: flex !important; gap: 2px !important; }
 .mfgx-viewer-stage {
@@ -160,6 +169,15 @@
   transition: transform .12s ease !important;
 }
 
+@media (max-width: 500px) {
+  .mfgx-viewer-chrome { top: 10px !important; width: calc(100% - 20px) !important; grid-template-columns: minmax(0,1fr) auto !important; gap: 4px 8px !important; padding: 6px 8px !important; }
+  .mfgx-viewer-tools { grid-column: 1 / -1 !important; flex-wrap: wrap !important; justify-content: center !important; }
+  .mfgx-viewer-stage { inset: 124px 10px 10px !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mfgx-viewer-media, .mfgx-viewer button { transition: none !important; }
+}
+
 #mfgx-toast {
   position: fixed !important;
   z-index: 2147483647 !important;
@@ -180,5 +198,18 @@
   transition: opacity .16s ease, transform .16s ease !important;
 }
 #mfgx-toast.mfgx-toast-show { opacity: 1 !important; transform: none !important; }
+#mfgx-toast.mfgx-toast-show[data-actionable] { pointer-events: auto !important; }
+#mfgx-toast[data-actionable] button {
+  display: block !important;
+  margin: 8px 0 0 !important;
+  padding: 5px 8px !important;
+  border: 1px solid #83b9e9 !important;
+  border-radius: 6px !important;
+  background: #1b3048 !important;
+  color: #fff !important;
+  font: inherit !important;
+  cursor: pointer !important;
+}
+#mfgx-toast[data-actionable] button:focus-visible { outline: 2px solid white !important; outline-offset: 2px !important; }
 #mfgx-toast[data-kind="ok"] { border-color: rgba(73,255,179,.25) !important; }
 #mfgx-toast[data-kind="error"] { border-color: rgba(255,77,123,.33) !important; }

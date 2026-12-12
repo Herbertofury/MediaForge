@@ -15,7 +15,7 @@
     if (!Array.isArray(items) || !items.length) return;
     const compact = [];
     for (const item of items) {
-      const fp = `${item.tweetId}|${item.key}|${item.url}`;
+      const fp = parser.mediaFingerprint(item);
       if (seenFingerprints.has(fp)) continue;
       seenFingerprints.add(fp);
       compact.push(item);
@@ -35,8 +35,51 @@
 
   function scanText(text) {
     if (typeof text !== 'string' || text.length < 2 || text.length > MAX_BODY) return;
-    if (!text.includes('video_info') && !text.includes('extended_entities') && !text.includes('media_entities')) return;
+    if (!text.includes('video_info') && !text.includes('extended_entities') && !text.includes('media_entities') && !text.includes('"variants"')) return;
     try { scanJson(JSON.parse(text)); } catch (_) {}
+  }
+
+  async function scanResponse(response) {
+    let reader, complete = false;
+    try {
+      // Stop only our tee branch once the existing decoded-text budget
+      // is exceeded. The page retains its original response and stream.
+      reader = response.clone().body?.getReader();
+      if (!reader) return;
+      const decoder = new TextDecoder();
+      const parts = [];
+      let length = 0, buffered = '';
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) {
+          complete = true;
+          buffered += decoder.decode();
+          break;
+        }
+        // A UTF-8 response cannot represent more than 3 bytes per UTF-16
+        // code unit, plus a potential BOM and a partial boundary sequence.
+        if (value.byteLength > (MAX_BODY - length) * 3 + 6) return;
+        const part = decoder.decode(value, { stream: true });
+        length += part.length;
+        if (length > MAX_BODY) return;
+        buffered += part;
+        if (buffered.length >= 32768) {
+          parts.push(buffered);
+          buffered = '';
+        }
+      }
+      parts.push(buffered);
+      scanText(parts.join(''));
+    } catch (_) {
+      // Page fetch failures and optional observation failures stay independent.
+    } finally {
+      if (reader) {
+        // Do not wait for tee cancellation: it can depend on the page's
+        // consumer. Release our lock without interrupting its response.
+        if (!complete) void reader.cancel().catch(() => {});
+        reader.releaseLock();
+      }
+    }
   }
 
   function isRelevant(raw) {
@@ -55,9 +98,7 @@
       const relevant = isRelevant(input);
       const p = nativeFetch.apply(this, arguments);
       if (relevant) {
-        p.then((response) => {
-          try { response.clone().text().then(scanText, () => {}); } catch (_) {}
-        }).catch(() => {});
+        p.then(scanResponse).catch(() => {});
       }
       return p;
     };

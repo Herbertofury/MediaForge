@@ -32,29 +32,49 @@
     return m ? { width: Number(m[1]) || 0, height: Number(m[2]) || 0 } : { width: 0, height: 0 };
   }
 
+  function numericMetadata(value) {
+    return typeof value === 'number' || typeof value === 'string' ? Number(value) : 0;
+  }
+
+  function videoDimension(value) {
+    const n = numericMetadata(value);
+    return Number.isInteger(n) && n > 0 && n <= 32768 ? n : 0;
+  }
+
   function normalizeVideoVariant(v) {
     if (!isObject(v)) return null;
     const raw = v.url || v.src || v.playback_url;
     const u = safeUrl(raw);
-    if (!u || u.protocol !== 'https:' || u.hostname.toLowerCase() !== VIDEO_HOST) return null;
-    const type = String(v.content_type || v.mime_type || v.type || '').toLowerCase();
-    const mp4 = type.includes('video/mp4') || /\.mp4$/i.test(u.pathname);
+    if (!u || u.protocol !== 'https:' || u.hostname.toLowerCase() !== VIDEO_HOST || u.username || u.password || u.port) return null;
+    const type = String(v.content_type || v.mime_type || v.contentType || v.type || '').toLowerCase();
+    const mp4 = !/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname) && (type.includes('video/mp4') || /\.mp4$/i.test(u.pathname));
     if (!mp4) return null;
-    const dims = dimensionsFromUrl(u.href);
+    // Some observations carry player or attachment dimensions rather than
+    // the encoded rendition's. The bounded first-party CDN path is tied to
+    // this exact URL and must win over those conflicting dimensions.
+    const rendition = /^\/(?:ext_tw_video|amplify_video|tweet_video)\/\d+\/(?:pu\/)?vid\/(?:[a-z0-9]+\/)?(\d{2,5})x(\d{2,5})\/[a-z0-9_.-]+$/i.exec(u.pathname);
+    const encodedWidth = videoDimension(rendition?.[1]);
+    const encodedHeight = videoDimension(rendition?.[2]);
+    let width = encodedWidth && encodedHeight ? encodedWidth : videoDimension(v.width);
+    let height = encodedWidth && encodedHeight ? encodedHeight : videoDimension(v.height);
+    if (!width || !height) {
+      const path = dimensionsFromUrl(u.pathname);
+      width = videoDimension(path.width);
+      height = videoDimension(path.height);
+      if (!width || !height) width = height = 0;
+    }
+    const rate = numericMetadata(v.bitrate ?? v.bit_rate ?? v.tbr);
     return {
       url: u.href,
-      bitrate: Math.max(0, Number(v.bitrate ?? v.bit_rate ?? v.tbr) || 0),
-      width: Math.max(0, Number(v.width) || dims.width || 0),
-      height: Math.max(0, Number(v.height) || dims.height || 0),
+      bitrate: Number.isFinite(rate) && rate > 0 && rate <= Number.MAX_SAFE_INTEGER ? rate : 0,
+      width,
+      height,
       contentType: 'video/mp4'
     };
   }
 
-  function variantScore(v) {
-    if (!v) return -1;
-    const area = (v.width || 0) * (v.height || 0);
-    return area * 1e7 + (v.bitrate || 0);
-  }
+  const pixelArea = v => v.width * v.height;
+  const compareVariants = (a,b) => pixelArea(b) - pixelArea(a) || b.bitrate - a.bitrate;
 
   function normalizedVariants(variants) {
     const byUrl = new Map();
@@ -62,14 +82,80 @@
       const variant = normalizeVideoVariant(raw);
       if (!variant) continue;
       const previous = byUrl.get(variant.url);
-      // Duplicate identity must not discard richer later quality evidence.
-      if (!previous || variantScore(variant) > variantScore(previous)) byUrl.set(variant.url, variant);
+      if (!previous) {
+        byUrl.set(variant.url, variant);
+        continue;
+      }
+      // Two observations of the exact file can complement each other. Never
+      // borrow any quality metadata from the preview or a sibling rendition.
+      const dims = pixelArea(variant) > pixelArea(previous) ? variant : previous;
+      const rate = Math.max(variant.bitrate,previous.bitrate);
+      if (dims === previous && rate === previous.bitrate) continue;
+      byUrl.set(variant.url,rate === dims.bitrate ? dims : {...dims,bitrate:rate});
     }
-    return [...byUrl.values()].sort((a, b) => variantScore(b) - variantScore(a));
+    return [...byUrl.values()].sort(compareVariants);
   }
 
   function chooseBestVariant(variants) {
     return normalizedVariants(variants)[0] || null;
+  }
+
+  function xVideoAsset(raw) {
+    const u=safeUrl(raw);
+    if(!u||u.protocol!=='https:'||u.username||u.password||u.port)return null;
+    const host=u.hostname.toLowerCase();
+    if(host!==VIDEO_HOST&&!PHOTO_HOSTS.has(host))return null;
+    const path=u.pathname;
+    const m=/^\/(ext_tw_video|amplify_video|tweet_video)(_thumb)?\/(\d{5,25})(?:\/|$)/u.exec(path);
+    if(m&&Boolean(m[2])===(host!==VIDEO_HOST))return m[1]+':'+m[3];
+    const gif=/^\/tweet_video(_thumb)?\/([\w-]+)\.(mp4|jpe?g|png|webp)$/iu.exec(path);
+    return gif&&Boolean(gif[1])===(host!==VIDEO_HOST)?'tweet_video:'+gif[2]:null;
+  }
+
+  function gifConvertible(record) {
+    if(!record||record.nonDownloadable||record.streamingPage||!['video','gif'].includes(record.type))return false;
+    const u=safeUrl(record.url);
+    if(!u||!/^https?:$/.test(u.protocol)||u.username||u.password||/\.(?:m3u8|mpd|m4s|ts)$/i.test(u.pathname))return false;
+    const mime=String(record.mime||record.contentType||'');
+    return /\.(?:mp4|m4v|webm|mov|ogv|mkv|avi)$/i.test(u.pathname)||
+      /^video\/(?!mp2t(?:;|$))/i.test(mime)||
+      (record.type==='video'&&['video','video-source'].includes(record.source))||
+      Boolean(normalizeVideoVariant({url:u.href,contentType:record.ext==='mp4'?'video/mp4':''}));
+  }
+
+  function gifSourceCandidates(primary, record) {
+    const url=safeUrl(primary);
+    if(!url||!/^https?:$/.test(url.protocol)||url.username||url.password)return [];
+    const first=url.href,asset=xVideoAsset(first);
+    if(!asset||url.hostname!==VIDEO_HOST)return [first];
+    const seed={url:first,width:record?.width,height:record?.height,bitrate:record?.bitrate};
+    const variants=normalizedVariants([seed,...(Array.isArray(record?.variants)?record.variants:[])])
+      .filter(v=>xVideoAsset(v.url)===asset);
+    // Nonstandard same-asset URLs without downloadable MP4 metadata stay usable.
+    const ranked=variants.map(v=>v.url);
+    return ranked.includes(first)?ranked:[first,...ranked];
+  }
+
+  // Repeated API responses can enrich a selected rendition without changing
+  // its URL. Include the usable variants in the observation fingerprint.
+  function bestObservedRecord(record) {
+    if(!record)return record;
+    if(record.type==='image'){
+      const url=safeUrl(record.url);
+      if(!url||url.username||url.password||url.port)return record;
+      const original=originalPhotoUrl(url.href);
+      return original&&original!==record.url?{...record,url:original}:record;
+    }
+    if(!['video','gif'].includes(record.type))return record;
+    const best=gifSourceCandidates(record.url,record)[0];
+    if(!best||best===record.url)return record;
+    const observed=normalizedVariants(record.variants).find(v=>v.url===best);
+    if(!observed)return record;
+    return {...record,url:best,width:observed.width,height:observed.height,bitrate:observed.bitrate};
+  }
+
+  function mediaFingerprint(rec){
+    return JSON.stringify([rec.tweetId,rec.key,rec.url,rec.type,rec.width,rec.height,rec.durationMs,rec.variants,rec.xAuthor,rec.xAuthorAmbiguous,rec.xForeignPostId]);
   }
 
   function photoPath(url) {
@@ -81,7 +167,12 @@
 
   function originalPhotoUrl(raw) {
     const u = safeUrl(raw, 'https://pbs.twimg.com/');
-    if (!u || u.protocol !== 'https:' || !PHOTO_HOSTS.has(u.hostname.toLowerCase())) return null;
+    if (!u || u.protocol !== 'https:' || !PHOTO_HOSTS.has(u.hostname.toLowerCase()) ||
+        u.username || u.password || u.port) return null;
+    // The CDN also hosts avatars and video posters. An original photo URL
+    // describes one opaque post-media leaf, not an arbitrary CDN path.
+    if (!/^\/media\/[A-Za-z0-9_-]+(?:\.[A-Za-z0-9]{2,6}(?::(?:small|medium|large|orig|thumb))?)?$/i.test(u.pathname) ||
+        !u.pathname.startsWith('/media/')) return null;
     u.pathname = photoPath(u);
     let fmt = u.searchParams.get('format');
     const dot = u.pathname.lastIndexOf('.');
@@ -141,9 +232,12 @@
     const typeRaw = String(entity.type || entity?.media_info?.type || '').toLowerCase();
     const photoRaw = entity.media_url_https || entity.media_url || entity.preview_image_url || entity?.media_info?.preview_image_url || '';
     const tweetId = context?.tweetId || 'unknown';
-    const handle = context?.handle || 'x';
+    const sourcePostId = numericId(entity.source_status_id_str) || numericId(entity.source_status_id);
+    const xForeignPostId = sourcePostId && sourcePostId !== tweetId ? sourcePostId : null;
+    const xAuthor = xForeignPostId ? null : validHandle(context?.handle);
+    const handle = xAuthor || 'x';
 
-    const looksPhoto = typeRaw === 'photo' || (!!photoRaw && !collectVariantLists(entity).length && !typeRaw.includes('video'));
+    const looksPhoto = typeRaw === 'photo' || (!!photoRaw && !collectVariantLists(entity).length && !typeRaw.includes('video') && !typeRaw.includes('gif'));
     if (looksPhoto) {
       const url = originalPhotoUrl(photoRaw);
       if (!url) return null;
@@ -156,6 +250,8 @@
         ext: fileExt(url, 'jpg'),
         tweetId,
         handle,
+        xAuthor,
+        xForeignPostId,
         index,
         thumb: photoRaw || url,
         width: Number(entity?.original_info?.width || entity?.sizes?.large?.w) || 0,
@@ -176,6 +272,8 @@
       ext: 'mp4',
       tweetId,
       handle,
+      xAuthor,
+      xForeignPostId,
       index,
       thumb: photoRaw || '',
       width: best.width || 0,
@@ -185,15 +283,18 @@
     };
   }
 
+  function validHandle(value) {
+    return typeof value === 'string' && /^[A-Za-z0-9_]{1,15}$/.test(value) ? value : null;
+  }
+
   function handleFromNode(node) {
-    return (
-      node?.core?.user_results?.result?.legacy?.screen_name ||
-      node?.core?.user_results?.result?.core?.screen_name ||
-      node?.user?.screen_name ||
-      node?.legacy?.user?.screen_name ||
-      node?.author?.legacy?.screen_name ||
-      'x'
-    );
+    return [
+      node?.core?.user_results?.result?.legacy?.screen_name,
+      node?.core?.user_results?.result?.core?.screen_name,
+      node?.user?.screen_name,
+      node?.legacy?.user?.screen_name,
+      node?.author?.legacy?.screen_name
+    ].map(validHandle).find(Boolean) || null;
   }
 
   function tweetIdFromNode(node) {
@@ -227,27 +328,36 @@
 
   function mergeRecord(existing, incoming) {
     if (!existing) return incoming;
+    const earlier = validHandle(existing.xAuthor);
+    const later = validHandle(incoming.xAuthor);
+    const xForeignPostId = existing.xForeignPostId || incoming.xForeignPostId || null;
+    const xAuthorAmbiguous = Boolean(existing.xAuthorAmbiguous || incoming.xAuthorAmbiguous ||
+      (earlier && later && earlier.toLowerCase() !== later.toLowerCase()));
+    const xAuthor = xAuthorAmbiguous || xForeignPostId ? null : earlier || later;
+    const attribution = {xAuthor, xAuthorAmbiguous, xForeignPostId, handle:xAuthor || 'x'};
     if (existing.type === 'photo') {
       // Deduplication must still enrich a sparse record. Keep dimensions paired
       // and retain the best known original size regardless of traversal order.
       const area = (record) => Number.isFinite(record.width) && Number.isFinite(record.height)
         && record.width > 0 && record.height > 0 ? record.width * record.height : 0;
       if (incoming.type === 'photo' && area(incoming) > area(existing)) {
-        return { ...existing, width: incoming.width, height: incoming.height };
+        return { ...existing, ...attribution, width: incoming.width, height: incoming.height };
       }
-      return existing;
+      return { ...existing, ...attribution };
     }
-    const all = [...(existing.variants || []), ...(incoming.variants || [])];
+    const seen = record => Array.isArray(record.variants) && record.variants.length ? record.variants : [record];
+    const all = [...seen(existing), ...seen(incoming)];
     const variants = normalizedVariants(all);
-    const best = variants[0] || existing;
+    const best = variants[0] || (incoming.url ? incoming : existing);
     return {
       ...existing,
       ...incoming,
+      ...attribution,
       variants,
-      url: best.url || incoming.url || existing.url,
-      width: best.width || incoming.width || existing.width || 0,
-      height: best.height || incoming.height || existing.height || 0,
-      bitrate: best.bitrate || incoming.bitrate || existing.bitrate || 0,
+      url: best.url,
+      width: best.width || 0,
+      height: best.height || 0,
+      bitrate: best.bitrate || 0,
       // Sparse duplicate entities must not erase previously discovered duration.
       durationMs: incoming.durationMs || existing.durationMs || 0,
       thumb: existing.thumb || incoming.thumb || '',
@@ -267,7 +377,9 @@
       seenObjects.add(value);
 
       const ownTweetId = tweetIdFromNode(value);
-      const ownContext = ownTweetId ? { tweetId: ownTweetId, handle: handleFromNode(value) } : context;
+      const ownContext = ownTweetId
+        ? { tweetId: ownTweetId, handle: handleFromNode(value) || (context?.tweetId === ownTweetId ? context.handle : null) }
+        : context;
       const arrays = mediaArrays(value);
       if (arrays.length && ownContext?.tweetId) {
         let index = 1;
@@ -293,6 +405,25 @@
     return [...byKey.values()].sort((a, b) => String(a.tweetId).localeCompare(String(b.tweetId)) || (a.index || 0) - (b.index || 0));
   }
 
+  function creatorMediaHandle(input) {
+    if (typeof input!=='string' || input.length>4096) return null;
+    let url;
+    try { url=new URL(input); } catch { return null; }
+    if (!url || url.protocol!=='https:' || url.username || url.password || url.port ||
+        !/^(?:www\.|mobile\.)?(?:x\.com|twitter\.com)$/i.test(url.hostname)) return null;
+    const handle=url.pathname.match(/^\/([A-Za-z0-9_]{1,15})\/media\/?$/i)?.[1]?.toLowerCase();
+    return handle && !['i','home','explore','search','notifications','messages','settings'].includes(handle) ? handle : null;
+  }
+  function confirmedCreatorVideo(record, owner) {
+    if (!owner || !record || record.nonDownloadable || !['video','gif'].includes(record.type) ||
+        record.xAuthorAmbiguous || record.xForeignPostId || !numericId(record.tweetId)) return false;
+    const by=validHandle(record.xAuthor), witnessed=validHandle(record.xObservedPost?.author);
+    return by?.toLowerCase()===owner && witnessed?.toLowerCase()===owner &&
+      record.xObservedPost.id===record.tweetId &&
+      Boolean(normalizeVideoVariant({url:record.url,content_type:Array.isArray(record.variants) ?
+        record.variants.find(v=>v?.url===record.url)?.contentType : undefined}));
+  }
+
   function qualityLabel(rec) {
     if (!rec) return 'Original';
     if (rec.type === 'photo') return rec.width && rec.height ? `${rec.width}×${rec.height}` : 'Original';
@@ -308,6 +439,8 @@
     dimensionsFromUrl,
     normalizeVideoVariant,
     chooseBestVariant,
+    creatorMediaHandle,
+    confirmedCreatorVideo,
     originalPhotoUrl,
     fileExt,
     mediaIdFromUrl,
@@ -315,7 +448,12 @@
     normalizeMediaEntity,
     collectMedia,
     qualityLabel,
-    variantScore
+    xVideoAsset,
+    gifConvertible,
+    gifSourceCandidates,
+    bestObservedRecord,
+    mediaFingerprint,
+    mergeRecord
   });
 
   root.MediaForgeX = api;

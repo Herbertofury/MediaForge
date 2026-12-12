@@ -1,0 +1,22 @@
+[package]
+name = "mediaforge-dash-browser-plan"
+version = "0.0.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Bounded MediaForge browser DASH planner"
+repository = "https://github.com/Herbertofury/MediaForge"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+roxmltree = "=0.21.2"
+wasm-bindgen = "=0.2.100"
+
+[features]
+fetch = []
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = false
+

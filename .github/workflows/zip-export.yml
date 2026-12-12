@@ -2,25 +2,195 @@ name: Complete ZIP export
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, release/mediaforge-0.5.0]
+    tags: ['v*']
 permissions:
   contents: read
 jobs:
-  zip-export:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+  windows-checkout:
+    runs-on: windows-2025
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+      - name: Verify a Windows checkout preserves vendored digests
+        shell: pwsh
+        run: |
+          $scratch = Join-Path $env:RUNNER_TEMP ("dash-vendor-" + [Guid]::NewGuid())
+          $prefix = $scratch.Replace('\', '/') + '/'
+          git -c core.autocrlf=true checkout-index "--prefix=$prefix" -- vendor/dash-plan/DEPENDENCY-LICENSES.txt vendor/dash-plan/mediaforge_dash_browser_plan.mjs vendor/dash-plan/mediaforge_dash_browser_plan_bg.wasm
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($row in Get-Content vendor/dash-plan/SHA256.txt) {
+            if (!$row.Trim()) { continue }
+            $expected, $name = $row -split '\s+', 2
+            $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $scratch "vendor/dash-plan/$name")).Hash
+            if ($actual -ne $expected) { throw "Windows checkout changed a pinned DASH file: $name" }
+          }
+          Write-Output 'Windows checkout preserved all three pinned DASH digests.'
+          npm run qa
+  edge-native-consent:
+    needs: candidate-package
+    runs-on: windows-2025
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+      - run: npm install --ignore-scripts --no-save --package-lock=false playwright@1.56.1
+      - name: Verify native Edge consent using a disposable fixture
+        shell: pwsh
+        run: |
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          if (!(Test-Path -LiteralPath $edge -PathType Leaf)) { throw 'Edge is not installed on the runner' }
+          $env:CHROMIUM = $edge
+          $env:MFGX_EDGE_UI = '1'
+          $env:MFGX_TEMP_ROOT = $env:RUNNER_TEMP
+          Write-Output ('Microsoft Edge ' + (Get-Item -LiteralPath $edge).VersionInfo.ProductVersion)
+          node tools/workshop-native-userscripts-browser.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Verify packaged Workshop visibility on sandboxed Edge
+        shell: pwsh
+        env:
+          TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
+          TESTED_CHROMIUM_PAYLOAD: ${{ needs.candidate-package.outputs.chromium_payload }}
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $source = git rev-parse HEAD
+          if ($LASTEXITCODE -or $source -cne $env:TESTED_SOURCE -or
+              $source -cnotmatch '^[0-9a-f]{40}$' -or
+              $env:TESTED_RUN_ID -cne $env:GITHUB_RUN_ID -or
+              $env:TESTED_RUN_ATTEMPT -cne $env:GITHUB_RUN_ATTEMPT -or
+              $env:TESTED_CHROMIUM_PAYLOAD -cnotmatch '^[0-9a-f]{64}$') { throw 'Missing exact same-attempt package evidence' }
+          $edge = Join-Path ${env:ProgramFiles(x86)} 'Microsoft/Edge/Application/msedge.exe'
+          if ((Get-AuthenticodeSignature -LiteralPath $edge).Status -ne 'Valid') { throw 'Edge signature did not validate' }
+          $slot = Join-Path $env:RUNNER_TEMP ('wv-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
+          $archives = Join-Path $slot 'archives'
+          $runtime = Join-Path $slot 'runtime'
+          python -B tools/package.py $archives $source
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $zips = @(Get-ChildItem -LiteralPath $archives -Filter '*-Chromium.zip' -File)
+          if ($zips.Count -ne 1) { throw 'Expected exactly one Chromium package' }
+          python -B tools/verify-chromium-payload.py $zips[0].FullName --expect $env:TESTED_CHROMIUM_PAYLOAD --extract $runtime
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:CHROMIUM = $edge
+          $env:MFGX_VISIBILITY_FIXTURE = '1'
+          node tools/workshop-visibility-acceptance-browser.cjs $runtime $slot candidate
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+  candidate-package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.identify.outputs.commit }}
+      checksums: ${{ steps.identify.outputs.checksums }}
+      chromium_payload: ${{ steps.identify.outputs.chromium_payload }}
+      run_id: ${{ steps.identify.outputs.run_id }}
+      attempt: ${{ steps.identify.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
         with:
           node-version: 24.19.0
       - run: npm run qa
-      - run: npm install --no-save --package-lock=false playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
-      - run: node tools/zip-worker-browser.mjs
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
-        if: always()
+      - name: Check Workshop evidence and public-release hold
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_workshop*.py'
+          python3 -B tools/workshop_upstream_audit.py
+          python3 -B -m unittest discover -s tests -p test_workshop_vm_backup.py
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            python3 -B tools/workshop_release_gate.py --public
+            version="$(node -p 'require("./package.json").version')"
+            test "$GITHUB_REF_NAME" = "v$version"
+            test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          else
+            python3 -B tools/workshop_release_gate.py --matrix
+          fi
+      - name: Build and verify installable candidate ZIPs
+        run: |
+          bash tools/package.sh artifacts/release HEAD
+          cd artifacts/release
+          sha256sum -c *-SHA256.txt
+          for archive in *.zip; do unzip -tqq "$archive"; done
+      - name: Identify exact browser test input
+        id: identify
+        run: |
+          printf 'commit=%s\n' "$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          printf 'checksums=%s\n' "$(sha256sum artifacts/release/*-SHA256.txt | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          chromium_payload=$(python3 -B tools/verify-chromium-payload.py artifacts/release/*-Chromium.zip)
+          printf 'chromium_payload=%s\n' "$chromium_payload" >> "$GITHUB_OUTPUT"
+          printf 'run_id=%s\nattempt=%s\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+  packaged-browser:
+    name: packaged-${{ matrix.suite }}
+    needs: candidate-package
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [streams, workshop, providers]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          name: zip-export-evidence
-          path: artifacts/zip-worker/
-          if-no-files-found: warn
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+      - name: Check exact package from this workflow attempt
+        env:
+          TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
+          TESTED_CHECKSUMS: ${{ needs.candidate-package.outputs.checksums }}
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: bash tools/ci-check-input-archive.sh --rebuild
+      - run: npm install --no-save --package-lock=false playwright@1.56.1
+      - name: Prepare and boot the pinned Chromium and FFmpeg fixtures
+        run: bash tools/prepare-ci-browser.sh
+      - name: Verify packaged Chromium browser lane
+        env:
+          BROWSER_SUITE: ${{ matrix.suite }}
+        run: bash tools/ci-verify-packaged-browser.sh "$BROWSER_SUITE"
+  zip-export:
+    needs: [windows-checkout, edge-native-consent, candidate-package, packaged-browser]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - name: Require every package and browser job
+        env:
+          WINDOWS_RESULT: ${{ needs.windows-checkout.result }}
+          EDGE_RESULT: ${{ needs.edge-native-consent.result }}
+          BUILD_RESULT: ${{ needs.candidate-package.result }}
+          BROWSER_RESULT: ${{ needs.packaged-browser.result }}
+        run: |
+          for status in "$WINDOWS_RESULT" "$EDGE_RESULT" "$BUILD_RESULT" "$BROWSER_RESULT"; do
+            if [[ "$status" != success ]]; then
+              echo 'A required package or browser job did not succeed.' >&2
+              exit 1
+            fi
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020
+        with:
+          node-version: 24.19.0
+      - name: Check exact package from this workflow attempt
+        env:
+          TESTED_SOURCE: ${{ needs.candidate-package.outputs.commit }}
+          TESTED_CHECKSUMS: ${{ needs.candidate-package.outputs.checksums }}
+          TESTED_RUN_ID: ${{ needs.candidate-package.outputs.run_id }}
+          TESTED_RUN_ATTEMPT: ${{ needs.candidate-package.outputs.attempt }}
+        run: bash tools/ci-check-input-archive.sh --rebuild
+      - name: Seal the exact tested candidate archives
+        run: |
+          python3 -B tools/workshop_publication.py seal artifacts/release "$(git rev-parse HEAD)" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"

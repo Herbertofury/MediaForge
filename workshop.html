@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="description" content="A local, read-only workspace for discovering and inspecting userscripts.">
+  <title>Workshop | MediaForge</title>
+  <link rel="stylesheet" href="workshop.css">
+  <script src="src/browser-save.js"></script>
+  <script type="module" src="workshop.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="top-inner">
+      <a class="wordmark" href="#main" aria-label="MediaForge Workshop home">
+        <span class="mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M6 23V9l6 7 4-5 4 5 6-7v14M6 23h20"/></svg></span>
+        <span>MediaForge<span class="brand-context"> / Workshop</span></span>
+      </a>
+      <nav aria-label="Workshop">
+        <a href="#discover">Discover</a>
+        <a href="#inspector">Inspect</a>
+        <a href="#local-library" data-jump-panel>Library</a>
+        <a href="#source-editor" data-jump-panel>Studio</a>
+        <a href="#performance" data-jump-panel>Performance</a>
+      </nav>
+      <span class="top-state"><span aria-hidden="true"></span> Local preview</span>
+    </div>
+  </header>
+  <main id="main" class="page" tabindex="-1">
+    <section class="hero" aria-labelledby="workshop-title">
+      <div class="intro">
+        <p class="eyebrow">THE SCRIPT WORKSHOP</p>
+        <h1 id="workshop-title">See what a script asks for.</h1>
+        <p class="lede">Explore a source-linked catalog and read a script’s declared permissions before deciding what to do with it.</p>
+        <a class="button button-primary" href="#inspector">Inspect a script <span aria-hidden="true">↘</span></a>
+      </div>
+      <div class="hero-art" aria-hidden="true">
+        <div class="grid-plane"></div><div class="orbit orbit-large"></div><div class="orbit orbit-small"></div>
+        <div class="sheet sheet-back"></div><div class="sheet sheet-middle"></div>
+        <div class="sheet sheet-front"><span></span><span></span><span></span><span></span></div>
+        <div class="art-coordinate art-top">MF / 01</div><div class="art-coordinate art-bottom">SOURCE / SCOPE</div>
+      </div>
+    </section>
+    <p class="trust"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 22s7-3 7-10V5l-7-3-7 3v7c0 7 7 10 7 10z"/><path d="m9 12 2 2 4-4"/></svg> Read-only preview. Nothing is installed, executed, or sent off-device by the inspector.</p>
+    <div class="workspace">
+      <section class="pane discover" id="discover" tabindex="-1" aria-labelledby="discover-title">
+        <div class="section-label"><span>01</span> SOURCE CATALOG</div>
+        <div class="section-heading">
+          <h2 id="discover-title">Discover</h2>
+          <fieldset class="views">
+            <legend class="sr-only">Catalog layout</legend>
+            <label><input type="radio" name="layout" value="gallery" checked><span><svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2.5" y="2.5" width="6" height="6" rx="1"/><rect x="11.5" y="2.5" width="6" height="6" rx="1"/><rect x="2.5" y="11.5" width="6" height="6" rx="1"/><rect x="11.5" y="11.5" width="6" height="6" rx="1"/></svg>Gallery</span></label>
+            <label><input type="radio" name="layout" value="list"><span><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M7 5h10M7 10h10M7 15h10M3 5h.01M3 10h.01M3 15h.01"/></svg>List</span></label>
+          </fieldset>
+        </div>
+        <p class="section-copy">Explore pinned sources and see which features MediaForge supports today. Search stays on this device.</p>
+        <div class="catalog-controls">
+          <div class="search-field">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m16 16 4 4"/></svg>
+            <label class="sr-only" for="catalog-search">Search the local catalog</label>
+            <input id="catalog-search" type="search" placeholder="Search name, author, or capability" autocomplete="off" spellcheck="false" maxlength="160" aria-keyshortcuts="/">
+            <kbd id="catalog-shortcut-key" aria-hidden="true">/</kbd>
+          </div>
+          <label class="sr-only" for="catalog-category">Script category</label>
+          <select id="catalog-category">
+            <option value="all">All categories</option><option>Images</option><option>Browsing</option><option>Downloads</option>
+          </select>
+        </div>
+        <div class="catalog-options">
+          <label class="shortcut-option"><input id="catalog-shortcut-enabled" type="checkbox" checked> Enable / shortcut for catalog search</label>
+          <label class="shortcut-option"><input id="catalog-compact" type="checkbox"> Compact catalog</label>
+        </div>
+        <details id="view-profile" class="view-profile">
+          <summary>Portable view settings</summary>
+          <p class="hint">Keep your catalog layout, spacing, and / shortcut. This does not include scripts, bookmarks, accounts, or permissions.</p>
+          <div class="inspect-actions">
+            <button type="button" id="view-profile-save" class="button button-quiet">Save view settings</button>
+          </div>
+          <label for="view-profile-file">Review a saved view profile</label>
+          <input type="file" id="view-profile-file" accept=".json,application/json">
+          <p id="view-profile-status" class="inspection-state" role="status"></p>
+          <button type="button" id="view-profile-apply" class="button button-primary" hidden>Apply view settings</button>
+        </details>
+        <details class="view-profile" id="workshop-appearance">
+          <summary>Workshop appearance</summary>
+          <p class="hint">Choose a bright accent for labels, buttons and keyboard focus. The background stays black.</p>
+          <form id="workshop-accent-form" class="saved-link-form">
+            <label for="workshop-accent-value">Accent color (hex)</label>
+            <input id="workshop-accent-value" maxlength="7" placeholder="#FFA78F" autocomplete="off" spellcheck="false" list="workshop-accent-options" required>
+            <datalist id="workshop-accent-options">
+              <option value="#FFA78F" label="Original coral"></option>
+              <option value="#A9D2FF" label="Glacier blue"></option>
+              <option value="#F3C97E" label="Warm gold"></option>
+              <option value="#E4EBF2" label="Soft silver"></option>
+            </datalist>
+            <div class="inspect-actions">
+              <button type="submit" class="button button-quiet">Apply accent</button>
+              <button type="button" class="button button-quiet" id="workshop-accent-reset">Restore original accent</button>
+            </div>
+          </form>
+          <p id="workshop-accent-status" class="inspection-state" role="status"></p>
+        </details>
+        <p id="result-count" class="result-count" role="status"></p>
+        <div class="catalog" data-layout="gallery">
+          <div id="empty-state" class="empty" hidden><p>No matching scripts.</p><button id="reset-search" class="button button-quiet" type="button">Clear filters</button></div>
+        </div>
+        <details id="catalog-remote" class="pane rules">
+          <summary>Search public scripts</summary>
+          <p class="hint" id="catalog-remote-disclosure">An explicit search sends these words only to the selected catalog. It loads public listings only. Nothing is downloaded, installed, or run.</p>
+          <form class="rules-form" id="catalog-remote-form">
+            <label for="catalog-remote-provider">Catalog source</label>
+            <select id="catalog-remote-provider">
+              <option value="greasyfork">Greasy Fork</option>
+              <option value="scriptcat">ScriptCat</option>
+              <option value="both">Compare Greasy Fork and ScriptCat</option>
+              <option value="all">All five public catalogs</option>
+              <option value="github">GitHub repositories</option>
+              <option value="gitlab">GitLab repositories</option>
+              <option value="codeberg">Codeberg repositories</option>
+            </select>
+            <label for="catalog-remote-query" id="catalog-remote-query-label">Greasy Fork search words</label>
+            <input id="catalog-remote-query" type="search" maxlength="80" autocomplete="off" spellcheck="false" required>
+            <button type="submit" class="button button-primary" id="catalog-remote-submit">Search Greasy Fork</button>
+            <button type="button" class="button button-quiet" id="catalog-remote-cancel" hidden>Cancel catalog search</button>
+          </form>
+          <p id="catalog-remote-status" class="inspection-state" role="status"></p>
+          <ol id="catalog-remote-rows" class="local-library-rows"></ol>
+
+          <p id="catalog-save-status" class="inspection-state" role="status"></p>
+          <details id="saved-catalog" class="pane">
+            <summary>Saved listings</summary>
+            <p class="hint">Keep a listing here for later. Saving a link does not download, install, or follow the script.</p>
+            <details id="saved-link-add">
+              <summary>Add a listing link</summary>
+              <p class="hint">Paste a listing page from OpenUserJS, GitHub Gists, or a catalog Workshop searches. Saving a link does not contact its provider. For OpenUserJS, you can separately request public metadata without downloading the script.</p>
+              <form id="saved-link-form" class="saved-link-form">
+                <label for="saved-link-name">Listing name</label>
+                <input id="saved-link-name" maxlength="160" autocomplete="off" required>
+                <label for="saved-link-url">HTTPS listing link</label>
+                <input id="saved-link-url" type="url" maxlength="512" autocomplete="off" spellcheck="false" required>
+                <button type="submit" class="button button-quiet">Save pasted link</button>
+              </form>
+              <p id="saved-link-status" class="inspection-state" role="status"></p>
+            </details>
+            <div class="saved-link-form">
+              <label for="saved-catalog-search">Filter saved listings</label>
+              <input id="saved-catalog-search" type="search" maxlength="160" autocomplete="off" aria-controls="saved-catalog-rows" placeholder="Name or source">
+            </div>
+            <p id="saved-catalog-status" class="inspection-state" role="status"></p>
+            <details id="saved-catalog-backup" class="pane">
+              <summary>Back up or restore saved listings</summary>
+              <p class="hint">Local file with names, listing addresses and providers only. It may contain private labels. Scripts, site permissions and metadata checks are not included.</p>
+              <button type="button" class="button button-quiet" id="saved-catalog-export" disabled>Download saved-listings backup</button>
+              <p id="saved-catalog-export-status" class="inspection-state" role="status"></p>
+              <label for="saved-catalog-import">Review a saved-listings backup</label>
+              <input id="saved-catalog-import" type="file" accept=".json,application/json">
+              <p id="saved-catalog-backup-status" class="inspection-state" role="status" tabindex="-1"></p>
+              <div class="inspect-actions">
+                <button type="button" class="button button-primary" id="saved-catalog-restore" hidden>Add reviewed listings</button>
+                <button type="button" class="button button-quiet" id="saved-catalog-discard" hidden>Discard saved-listings review</button>
+              </div>
+              <ul id="saved-catalog-review" class="local-library-rows"></ul>
+            </details>
+            <ul id="saved-catalog-rows" class="local-library-rows"></ul>
+          </details>
+          <details id="catalog-follows" class="pane">
+            <summary>Followed public scripts</summary>
+            <p class="hint">Follows stay in this browser. No history is checked until you ask.</p>
+            <p id="catalog-follows-status" class="inspection-state" role="status"></p>
+            <ul id="catalog-follows-rows" class="local-library-rows"></ul>
+          </details>
+          <section id="catalog-history" aria-labelledby="catalog-history-title" hidden>
+            <h3 id="catalog-history-title" tabindex="-1"></h3>
+            <p id="catalog-history-status" class="inspection-state" role="status"></p>
+            <button type="button" class="button button-quiet" id="catalog-history-cancel" hidden>Cancel history check</button>
+            <ol id="catalog-history-rows" class="local-library-rows"></ol>
+            <div id="catalog-history-follow-action"></div>
+            <p id="catalog-history-follow-status" class="inspection-state" role="status"></p>
+          </section>
+        </details>
+        <template id="listing-template">
+          <article class="listing">
+            <div class="listing-art" aria-hidden="true"><svg viewBox="0 0 32 32"><path/></svg></div>
+            <div class="listing-body">
+              <p class="section-label listing-kind"></p>
+              <h3></h3>
+              <p class="byline"></p>
+              <p class="listing-copy"></p>
+              <details class="provenance">
+                <summary>Source &amp; compatibility</summary>
+                <dl><dt>Source version</dt><dd class="source-version"></dd><dt>Declared license</dt><dd class="source-license"></dd><dt>MediaForge</dt><dd class="source-compatibility"></dd></dl>
+                <a class="pin-link" target="_blank" rel="noopener noreferrer">View pinned source on GitHub</a>
+              </details>
+              <a class="source-link"></a>
+            </div>
+          </article>
+        </template>
+
+      </section>
+      <section class="pane inspector" id="inspector" tabindex="-1" aria-labelledby="inspector-title">
+        <div class="section-label"><span>02</span> LOCAL METADATA</div>
+        <h2 id="inspector-title">Inspect a script</h2>
+        <p class="section-copy">Paste a userscript or just its metadata header. You’ll see what it declares, not what it might do at runtime.</p>
+        <form id="inspect-form" autocomplete="off">
+          <label for="script-text">Userscript text</label>
+          <textarea id="script-text" rows="8" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="inspect-help" placeholder="// ==UserScript==&#10;// @name Example&#10;// @match https://example.com/*&#10;// ==/UserScript=="></textarea>
+          <p class="hint" id="inspect-help">Pasted text stays on this page and is not saved.</p>
+          <div class="inspect-actions">
+            <button type="submit" class="button button-primary">Inspect metadata <span aria-hidden="true">↘</span></button>
+            <button type="button" class="button button-quiet" id="clear-script">Clear</button>
+          </div>
+        </form>
+        <p id="inspection-state" class="inspection-state" role="status" tabindex="-1"></p>
+        <div id="inspection-result" class="inspection-result" hidden>
+          <h3>Declared metadata</h3>
+          <dl id="inspected-fields"></dl>
+          <ul id="inspected-warnings" class="warnings" hidden></ul>
+          <p class="hint">These declarations are not a safety verdict. No script code or linked resource was run or fetched.</p>
+        </div>
+      </section>
+    </div>
+
+    <details class="pane rules" id="selection-search">
+      <summary>Search selected text</summary>
+      <p class="hint">Review ordinary page text first. Only the search provider you open receives it. No searches run automatically.</p>
+      <div class="inspect-actions">
+        <button id="read-search-selection" class="button button-quiet" type="button" hidden>Read selection from source tab</button>
+      </div>
+      <label for="selection-query">Search words <input id="selection-query" type="text" maxlength="240" spellcheck="false" autocomplete="off"></label>
+      <div id="selection-search-links" class="inspect-actions" hidden>
+        <a id="selection-duckduckgo" class="button button-quiet" target="_blank" rel="noopener noreferrer">Search DuckDuckGo</a>
+        <a id="selection-wikipedia" class="button button-quiet" target="_blank" rel="noopener noreferrer">Search Wikipedia</a>
+      </div>
+      <p id="selection-search-status" class="inspection-state" role="status"></p>
+      <details class="rules" id="preset-preview">
+        <summary>Preview a SearchJumper collection</summary>
+        <p class="hint">Check which entries look like simple keyword searches or bookmarks. Preview is local. For recognized providers, review the words and destination before opening a search. Icons, headers and advanced actions are ignored.</p>
+        <form id="preset-form" class="rules-form">
+          <label for="preset-file">Search preset JSON</label>
+          <input id="preset-file" type="file" accept=".json,application/json" required>
+          <button class="button button-quiet" type="submit" id="preset-review">Preview collection</button>
+          <button class="button button-quiet" type="button" id="preset-cancel" hidden>Cancel collection preview</button>
+        </form>
+        <p id="preset-status" class="inspection-state" role="status" tabindex="-1"></p>
+        <div id="preset-results" hidden>
+          <ol class="rule-rows" id="preset-rows"></ol>
+          <div id="preset-confirm" hidden>
+            <p id="preset-destination" class="hint" tabindex="-1"></p>
+            <button type="button" class="button button-primary" id="preset-open">Send search words</button>
+            <button type="button" class="button button-quiet" id="preset-dismiss">Cancel search</button>
+          </div>
+          <div class="rule-nav">
+            <button class="button button-quiet" id="preset-prev" type="button">Previous presets</button>
+            <span class="hint" role="status" id="preset-page"></span>
+            <button class="button button-quiet" id="preset-next" type="button">Next presets</button>
+          </div>
+        </div>
+      </details>
+    </details>
+
+    <details class="pane rules library" id="chapter-export">
+      <summary>Save selected chapters</summary>
+      <p class="hint">Select text or read the main article on the source tab, then review it here. Chapters stay in this Workshop tab until you download them or close it. Form fields and editors are excluded. No pages are fetched in the background.</p>
+      <div class="inspect-actions"><button type="button" class="button button-quiet" id="chapter-read" hidden>Read a chapter selection</button>
+      <button type="button" class="button button-quiet" id="article-read" hidden>Read the main article</button></div>
+      <form class="rules-form" id="chapter-form" hidden>
+        <label for="chapter-title">Chapter title</label>
+        <input id="chapter-title" type="text" maxlength="160">
+        <label for="chapter-text">Reviewed chapter text</label>
+        <textarea id="chapter-text" rows="6" readonly></textarea>
+        <div class="inspect-actions">
+          <button type="submit" class="button button-primary">Add chapter to draft</button>
+          <button type="button" class="button button-quiet" id="chapter-discard">Discard chapter preview</button>
+        </div>
+      </form>
+      <p id="chapter-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <ol id="chapter-rows" class="local-library-rows"></ol>
+      <button type="button" class="button button-primary" id="chapter-download" disabled>Download chapters as text</button>
+      <button type="button" class="button button-quiet" id="chapter-download-html" disabled>Download offline reader</button>
+      <button type="button" class="button button-quiet" id="chapter-download-epub" disabled>Download offline EPUB</button>
+      <details class="pane" id="chapter-project">
+        <summary>Save or reopen a chapter project</summary>
+        <p class="hint">Project files include the reviewed text and source hosts. Use EPUB, HTML, or text if you only want a reading copy. Opening a project only previews it.</p>
+        <button class="button button-quiet" type="button" id="chapter-project-save" disabled>Save chapter project</button>
+        <label for="chapter-project-file">Choose a chapter project file</label>
+        <input type="file" id="chapter-project-file" accept=".json,application/json">
+        <p id="chapter-project-status" class="inspection-state" role="status" tabindex="-1"></p>
+        <button class="button button-quiet" type="button" id="chapter-project-cancel" hidden>Discard project review</button>
+        <button class="button button-quiet" type="button" id="chapter-project-add" hidden>Add reviewed chapters</button>
+        <ul id="chapter-project-rows" class="local-library-rows"></ul>
+      </details>
+      <details class="pane" id="chapter-navigation">
+        <summary>Review the site’s next-page link</summary>
+        <p class="hint">Uses the website’s declared next link when it stays on the same site. Nothing opens until you confirm the destination.</p>
+        <details id="chapter-next-custom" class="pane" hidden>
+          <summary>Choose a link by ID or class</summary>
+          <p class="hint" id="chapter-next-selector-help">Use a simple ID or class, such as #next or a.chapter-next. Repeated links must lead to the same address. Leave it blank to use the site's declared next link. The selector is not saved.</p>
+          <label for="chapter-next-selector">Next link selector</label>
+          <input type="text" id="chapter-next-selector" maxlength="66" spellcheck="false" autocomplete="off" aria-describedby="chapter-next-selector-help">
+        </details>
+        <button type="button" class="button button-quiet" id="chapter-next-find" hidden>Find the next-page link</button>
+        <p class="inspection-state" id="chapter-next-status" role="status"></p>
+        <div id="chapter-next-review" hidden>
+          <p class="hint">Review this destination for the source tab:</p>
+          <p class="hint" id="chapter-next-destination"></p>
+          <div class="inspect-actions">
+            <button type="button" class="button button-primary" id="chapter-next-open">Open reviewed next page</button>
+            <button type="button" class="button button-quiet" id="chapter-next-preview" hidden>Open and preview the next article</button>
+            <button type="button" class="button button-quiet" id="chapter-next-cancel">Cancel next-page review</button>
+          </div>
+        </div>
+        <button type="button" class="button button-quiet" id="chapter-next-stop" hidden>Stop waiting for the article</button>
+      </details>
+    </details>
+    <details class="pane rules library" id="local-library">
+      <summary>My inactive scripts</summary>
+      <p class="section-copy">Keep up to 120 exact script copies for later review. Choosing a file does not save it. Saved copies stay in this browser profile and never run.</p>
+      <form class="rules-form" id="local-library-form">
+        <label for="local-script-file">Local userscript file</label>
+        <input id="local-script-file" type="file" accept=".js,.txt,text/javascript,text/plain">
+        <button type="submit" id="local-library-save" class="button button-primary" disabled>Save inactive copy</button>
+      </form>
+      <p id="local-library-preview" class="hint"></p>
+      <p id="local-library-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <p id="local-library-empty" class="hint">No inactive copies saved.</p>
+      <div id="local-library-view" class="rules-form" hidden>
+        <label for="local-library-query">Filter saved scripts</label>
+        <input id="local-library-query" type="search" maxlength="160" autocomplete="off" placeholder="Name, version or fingerprint">
+        <label for="local-library-order">Sort saved scripts</label>
+        <select id="local-library-order">
+          <option value="recent">Recently saved</option>
+          <option value="name">Name A to Z</option>
+          <option value="size">Largest file first</option>
+        </select>
+      </div>
+      <p id="local-library-filter-status" class="hint" role="status"></p>
+      <ul id="local-library-rows" class="local-library-rows"></ul>
+      <div class="inspect-actions" id="local-library-pages" role="group" aria-label="Saved script pages" hidden>
+        <button type="button" class="button button-quiet" id="local-library-prev">Previous scripts</button>
+        <span class="hint" id="local-library-page" role="status" tabindex="-1"></span>
+        <button type="button" class="button button-quiet" id="local-library-next">Next scripts</button>
+      </div>
+      <details class="pane" id="inactive-backup">
+        <summary>Back up or restore inactive copies</summary>
+        <p class="hint">Includes original script files only. Keep this backup private if your scripts contain personal data. Permissions, approvals, and browser settings are never included.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="backup-download">Download library backup</button>
+          <button type="button" class="button button-quiet" id="backup-source-zip" aria-describedby="backup-source-hint">Download original scripts ZIP</button>
+          <button type="button" class="button button-quiet" id="backup-clear-selection" hidden>Clear backup selection</button>
+        </div>
+        <p id="backup-source-hint" class="hint">Use the ZIP to extract individual .user.js files for another manager. To restore this library in Workshop, use the JSON backup.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="library-audit">Check saved originals</button>
+          <button type="button" class="button button-quiet" id="library-audit-cancel" hidden>Cancel integrity check</button>
+        </div>
+        <p id="library-audit-status" class="hint" role="status"></p>
+        <ul id="library-audit-issues" class="local-library-rows" hidden></ul>
+        <p id="backup-selection-status" class="hint" role="status" tabindex="-1"></p>
+        <form class="rules-form" id="backup-form">
+          <label for="backup-file">Choose a Workshop backup</label>
+          <input id="backup-file" type="file" accept=".json,.zip,application/json,application/zip" aria-describedby="backup-format-hint">
+          <p id="backup-format-hint" class="hint">Review up to 120 originals. Use a Workshop backup, Tampermonkey File-export or FireMonkey Settings JSON, or a ScriptCat, Violentmonkey or Greasemonkey 4 ZIP. Other managers' files must be 4 MiB or smaller.</p>
+          <label for="backup-expected-count">Expected originals (optional)</label>
+          <input id="backup-expected-count" type="text" inputmode="numeric" autocomplete="off"
+                 aria-describedby="backup-count-hint backup-count-status">
+          <p id="backup-count-hint" class="hint">Enter the number of scripts you expected to export. This checks the total, not identities.</p>
+          <p id="backup-count-status" class="hint" role="status"></p>
+          <details class="view-profile">
+            <summary>Verify exact originals (optional)</summary>
+            <label for="backup-inventory">Expected SHA-256 fingerprints</label>
+            <p id="backup-inventory-hint" class="hint">Paste one SHA-256 fingerprint per line, without filenames, from your known-good originals. This checks the entire backup locally before restoring your selection.</p>
+            <textarea id="backup-inventory" rows="3" wrap="soft" spellcheck="false" autocomplete="off" aria-describedby="backup-inventory-hint backup-inventory-status"></textarea>
+          </details>
+          <p id="backup-inventory-status" class="hint" role="status"></p>
+          <fieldset id="backup-restore-preview" hidden>
+            <legend>Originals to restore</legend>
+            <label><input id="backup-restore-all" type="checkbox"> All verified originals</label>
+            <ul id="backup-restore-choices" class="local-library-rows"></ul>
+            <p id="backup-restore-choice-status" class="hint" role="status"></p>
+          </fieldset>
+          <button type="button" class="button button-quiet" id="backup-cancel" hidden>Cancel backup review</button>
+          <button type="submit" class="button button-primary" id="backup-restore" disabled>Restore inactive copies</button>
+        </form>
+        <div id="backup-status" class="inspection-state" role="status" tabindex="-1"></div>
+      </details>
+    </details>
+
+
+    <details class="pane" id="workshop-permissions">
+      <summary>Review this extension's browser permissions</summary>
+      <p class="hint">Read the manifest and current browser grants for this extension only. No permissions are requested or changed. This check does not inspect other extensions or browsing history.</p>
+      <button type="button" class="button button-quiet" id="workshop-permissions-check">Check browser permissions</button>
+      <p class="inspection-state" id="workshop-permissions-status" role="status"></p>
+      <ul class="local-library-rows" id="workshop-permissions-rows"></ul>
+      <details id="workshop-capability">
+        <summary>What can Workshop do here?</summary>
+        <dl class="local-library-rows">
+          <div><dt>Local review</dt><dd>Available: inspect source, compare versions, and save inactive originals without running a script.</dd></div>
+          <div><dt>Userscript engine in this extension</dt><dd id="workshop-engine-status" role="status"></dd></div>
+        </dl>
+        <p id="workshop-capability-scope">This checks only the browser grant reported for this extension. It does not visit the site, request a permission, or confirm that any script is installed or running.</p>
+        <form id="workshop-site-check" novalidate>
+          <label for="workshop-site-origin">Exact HTTPS origin to check</label>
+          <input id="workshop-site-origin" type="text" inputmode="url" autocomplete="off" spellcheck="false" maxlength="261" placeholder="https://example.com" aria-describedby="workshop-capability-scope">
+          <button type="submit" class="button button-quiet">Check reported site access</button>
+        </form>
+        <p id="workshop-site-status" role="status"></p>
+      </details>
+    </details>
+
+    <details class="pane rules compare" id="source-editor">
+      <summary>Edit a local script copy</summary>
+      <p class="hint">Edit in this tab without running scripts. Exports are new files; the original is never replaced.</p>
+      <label for="source-editor-file">Script file to edit</label>
+      <input id="source-editor-file" type="file" accept=".js,.mjs,.txt">
+      <div id="source-editor-draft" hidden>
+        <label for="source-editor-text">Draft source text</label>
+        <textarea id="source-editor-text" rows="15" maxlength="262144" spellcheck="false" autocomplete="off" wrap="off"></textarea>
+        <label for="source-editor-endings">Output line endings</label>
+        <select id="source-editor-endings">
+          <option value="preserve">Preserve original</option>
+          <option value="lf">LF (Unix)</option>
+          <option value="crlf">CRLF (Windows)</option>
+          <option value="cr">CR</option>
+        </select>
+
+        <div class="inspect-actions">
+          <button class="button button-quiet" type="button" id="source-editor-review">Review draft declarations</button>
+        </div>
+        <p class="inspection-state" id="source-editor-review-status" role="status"></p>
+        <div class="compare-result" id="source-editor-review-rows"></div>
+
+        <label for="source-editor-syntax-mode">JavaScript syntax mode</label>
+        <select id="source-editor-syntax-mode">
+          <option value="script">Classic script</option>
+          <option value="module">ES module</option>
+        </select>
+        <button class="button button-quiet" type="button" id="source-editor-syntax-check">Check JavaScript syntax</button>
+        <p class="inspection-state" id="source-editor-syntax-status" role="status"></p>
+        <div id="source-editor-syntax-navigation"></div>
+        <section id="source-performance" hidden aria-labelledby="source-performance-heading">
+          <h4 id="source-performance-heading">Potential performance hotspots</h4>
+          <p id="source-performance-note" class="quiet"></p>
+          <ul id="source-performance-warnings"></ul>
+        </section>
+        <details class="pane" id="source-editor-companion">
+          <summary>Check scoped companion compatibility</summary>
+          <p class="hint" id="source-editor-companion-hint">Check the current draft’s declarations and classic JavaScript syntax locally. Nothing is installed, run, uploaded, or requested from the site. This never certifies script safety.</p>
+          <label for="source-editor-companion-origin">Exact HTTPS origin</label>
+          <input id="source-editor-companion-origin" type="text" inputmode="url" maxlength="253" placeholder="https://example.com" autocomplete="off" spellcheck="false" aria-describedby="source-editor-companion-hint">
+          <button class="button button-quiet" type="button" id="source-editor-companion-check">Check companion compatibility</button>
+          <p class="inspection-state" id="source-editor-companion-status" role="status"></p>
+          <ul id="source-editor-companion-rows" class="local-library-rows"></ul>
+        </details>
+        <div class="inspect-actions">
+          <button class="button button-primary" type="button" id="source-editor-download">Download edited copy</button>
+          <button class="button button-quiet" type="button" id="source-editor-save">Save inactive copy</button>
+          <button class="button button-quiet" type="button" id="source-editor-discard">Discard draft</button>
+        </div>
+      </div>
+      <p class="inspection-state" id="source-editor-status" role="status"></p>
+    </details>
+
+    <details class="pane rules compare" id="source-diff">
+      <summary>Compare two local script files</summary>
+      <p class="hint">See exact line changes in a worker. Nothing is saved, run, or sent.</p>
+      <form class="rules-form" id="source-diff-form">
+        <label for="source-diff-before-saved">Current saved revision</label>
+        <select id="source-diff-before-saved"><option value="">Choose a file below</option></select>
+        <label for="source-diff-before">Current script file</label>
+        <input id="source-diff-before" type="file" accept=".js,.mjs,.txt">
+        <label for="source-diff-after-saved">Proposed saved revision</label>
+        <select id="source-diff-after-saved"><option value="">Choose a file below</option></select>
+        <label for="source-diff-after">Proposed script file</label>
+        <input id="source-diff-after" type="file" accept=".js,.mjs,.txt">
+        <label for="source-diff-page">Page URL for a class-overlap check (optional)</label>
+        <input id="source-diff-page" type="text" inputmode="url" maxlength="1000" autocomplete="off" spellcheck="false" placeholder="https://example.test/page">
+        <button class="button button-primary" type="submit" id="source-diff-submit">Compare local files</button>
+        <button class="button button-quiet" type="button" id="source-diff-cancel" hidden>Cancel source comparison</button>
+      </form>
+      <p class="hint" id="source-diff-library-status" role="status"></p>
+      <p class="inspection-state" id="source-diff-status" role="status"></p>
+      <div id="source-diff-class-review"></div>
+      <ol class="local-library-rows" id="source-diff-rows"></ol>
+    </details>
+
+    <details class="pane rules compare" id="compare">
+      <summary>Compare script versions</summary>
+      <p class="section-copy">See which declarations changed before you decide whether to update. The comparison is local and does not inspect or execute script code.</p>
+      <form id="compare-form" autocomplete="off">
+        <div class="compare-inputs">
+          <label for="current-script">Current metadata<textarea id="current-script" rows="5" autocomplete="off" spellcheck="false" required></textarea></label>
+          <label for="proposed-script">Proposed metadata<textarea id="proposed-script" rows="5" autocomplete="off" spellcheck="false" required></textarea></label>
+        </div>
+        <label class="compare-file" for="proposed-file">Or choose a proposed userscript file
+          <input id="proposed-file" type="file" accept=".js,.txt,text/javascript,text/plain">
+        </label>
+        <div class="saved-link-form">
+          <label for="compare-page-url">Optional page URL for a local scope preview</label>
+          <input id="compare-page-url" inputmode="url" maxlength="512" spellcheck="false" autocomplete="off" aria-describedby="compare-page-hint">
+          <p class="hint" id="compare-page-hint">Use an HTTP(S) URL without sign-in details, a query or fragment. Nothing is opened, checked online, or saved.</p>
+        </div>
+        <div class="inspect-actions">
+          <button type="submit" class="button button-primary">Compare declarations</button>
+          <button type="reset" class="button button-quiet">Clear comparison</button>
+        </div>
+      </form>
+      <p id="compare-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <div id="compare-result" class="compare-result"></div>
+    </details>
+    <details class="pane rules" id="rules">
+      <summary>Review a Pagetual rule collection</summary>
+      <p class="section-copy">Choose a local JSON file to separate simple data shapes from entries that need the original script or more review. You can stage a simple next-link selector for its exact example page. Reviewing a file never opens links or installs rules.</p>
+      <form class="rules-form" id="rule-form">
+        <label for="rule-file">Rule collection JSON</label>
+        <input id="rule-file" type="file" accept=".json,application/json" required>
+        <button type="submit" class="button button-primary" id="run-rule-review">Review rules</button>
+        <button type="button" class="button button-quiet" id="cancel-rule-review" hidden>Cancel review</button>
+      </form>
+      <p id="rule-status" class="inspection-state" role="status" tabindex="-1"></p>
+      <div id="rule-results" hidden>
+        <label for="rule-filter">Show</label>
+        <select id="rule-filter"><option value="all">All rows</option><option value="candidate">Data shape only</option><option value="original">Declares script hooks</option><option value="review">Needs review</option><option value="invalid">Invalid shape</option></select>
+        <ol id="rule-rows" class="rule-rows"></ol>
+        <div class="rule-nav">
+          <button id="rule-prev" type="button" class="button button-quiet">Previous</button>
+          <span id="rule-page" role="status"></span>
+          <button id="rule-next" type="button" class="button button-quiet">Next</button>
+        </div>
+      </div>
+    </details>
+
+    <details class="pane rules performance" id="performance">
+      <summary>Workshop performance</summary>
+      <p class="section-copy">See how long Workshop’s own operations took in this tab. Elapsed time includes work such as reading a file or starting a worker. This does not monitor other tabs or measure third-party scripts.</p>
+      <p id="operation-timing-state" class="hint" role="status"></p>
+      <ol class="operation-timing-rows" id="operation-timing-rows"></ol>
+      <div class="inspect-actions">
+        <button type="button" class="button button-quiet" id="clear-operation-timing">Clear timings</button>
+        <button type="button" class="button button-quiet" id="save-operation-timing" disabled>Save timings as JSON</button>
+      </div>
+      <p id="save-operation-timing-status" class="hint" role="status"></p>
+      <section aria-labelledby="page-sample-heading">
+        <h4 id="page-sample-heading">Source tab sample</h4>
+        <p class="hint">Sample browser-reported long tasks, input delays, completed network loads, and unexpected layout shifts for three seconds. Choose the switch-back pause if you want to measure a visible source tab. Comparisons require the same tab visibility throughout both samples. If you navigate to another page, reopen Workshop from that page. Counts are not an FPS, INP or CLS score and do not identify a script. Comparisons stay in this view until it closes unless you save a local report. Nothing is sent to a website.</p>
+        <div class="inspect-actions">
+          <button type="button" class="button button-quiet" id="start-page-sample" aria-describedby="page-sample-target" hidden>Measure the source tab</button>
+          <button type="button" class="button button-quiet" id="cancel-page-sample" hidden>Cancel page sample</button>
+          <button type="button" class="button button-quiet" id="pin-page-sample" aria-pressed="false" hidden>Keep a baseline</button>
+        </div>
+        <label><input type="checkbox" id="prepare-page-sample"> Give me time to switch to the source tab</label>
+        <p id="page-sample-target" class="hint"></p>
+        <p id="page-sample-status" class="hint" role="status"></p>
+        <p id="page-baseline-status" class="hint" role="status"></p>
+        <section id="page-sample-comparison" aria-labelledby="page-sample-comparison-heading" hidden>
+          <h5 id="page-sample-comparison-heading">Previous and current sample</h5>
+          <p class="hint">These are short observations, not a speed score. Repeat the same actions. Video comparison requires uninterrupted samples from the same player, source and playback speed.</p>
+          <ul id="page-sample-comparison-values" class="local-library-rows"></ul>
+          <button type="button" class="button button-quiet" id="save-page-comparison">Save comparison as JSON</button>
+          <p class="hint" id="page-comparison-save-status" role="status"></p>
+        </section>
+      </section>
+    </details>
+    <footer>MediaForge Workshop <span aria-hidden="true">/</span> Catalog and metadata preview</footer>
+  </main>
+</body>
+</html>

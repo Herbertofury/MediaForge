@@ -1,0 +1,7 @@
+# Preserve the checked upstream digest on Windows and Linux.
+vendor/zipjs/zip-core.min.js -text
+
+# Pin generated WebAssembly runtime and dependency notices byte for byte.
+vendor/hls-mux/* -text
+vendor/dash-plan/* -text
+vendor/acorn/* -text

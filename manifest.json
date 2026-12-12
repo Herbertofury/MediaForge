@@ -1,8 +1,11 @@
 {
   "manifest_version": 3,
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  },
   "name": "MediaForge GX",
   "short_name": "MediaForge GX",
-  "version": "0.4.1",
+  "version": "0.5.71",
   "description": "Instant-first, zero-lag deep media discovery with semantic content prioritization, best-quality X media, smart bulk filtering, ZIP/GIF export, and Picviewer CE+ integration.",
   "minimum_chrome_version": "114",
   "permissions": [
@@ -45,7 +48,7 @@
         "https://twitter.com/*"
       ],
       "js": [
-        "src/x-media.js",
+        "src/x-media-page.js",
         "src/x-interceptor.js"
       ],
       "run_at": "document_start",
@@ -58,6 +61,7 @@
       ],
       "js": [
         "src/x-media.js",
+        "src/media-classifier.js",
         "src/content.js"
       ],
       "css": [

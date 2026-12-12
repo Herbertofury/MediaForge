@@ -1,0 +1,34 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MediaForge · Reviewed scripts</title><link rel="stylesheet" href="preview.css">
+<script type="module" src="preview.mjs"></script></head>
+<body><main>
+  <header><p class="eyebrow">MEDIAFORGE / SCOPED COMPANION</p><h1>Script rehearsal</h1>
+  <p>This companion is configured for <code id="scope-site"></code>. It never fetches scripts or runs anything you only preview.</p>
+  <p class="quiet" id="scope-detail" hidden></p></header>
+  <section class="card" aria-labelledby="review-title"><h2 id="review-title">1. Review a local file</h2>
+     <label for="expected-fingerprint">Expected SHA-256 (optional)</label>
+     <input id="expected-fingerprint" type="text" maxlength="80" spellcheck="false" autocomplete="off" aria-describedby="expected-fingerprint-hint">
+     <p class="quiet" id="expected-fingerprint-hint">Paste a fingerprint from Workshop to require the exact same bytes. This never gives permission to run the script.</p>
+     <label for="source">Choose a local userscript</label><input id="source" type="file" accept=".js,.txt,text/javascript,text/plain">
+     <dl id="receipt" hidden><dt>Script</dt><dd id="name"></dd><dt>Allowed paths</dt><dd id="matches"></dd>
+     <dt>Excluded paths</dt><dd id="excludes"></dd><dt>Script APIs</dt><dd id="grants"></dd><dt>SHA-256</dt><dd id="digest"></dd><dt>Replaces SHA-256</dt><dd id="prior-digest"></dd></dl>
+     <p id="review-status" class="quiet" role="status">No source selected. Nothing is registered.</p>
+  </section>
+  <section class="card" aria-labelledby="run-title"><h2 id="run-title">2. Enable deliberately</h2>
+     <p id="consent-status" class="quiet" role="status">Checking browser availability.</p>
+     <div class="actions"><button id="grant" class="secondary" disabled>Ask for site access</button>
+     <button id="activate" disabled>Register reviewed script</button>
+     <button id="refresh" class="secondary">Check browser access</button><button id="revoke" class="secondary" hidden>Revoke site access</button></div>
+     <p id="outcome" class="quiet" role="status" tabindex="-1"></p>
+  </section>
+  <section class="card" aria-labelledby="emergency-title"><h2 id="emergency-title">Emergency stop</h2>
+     <p class="quiet">Stop Workshop scripts on new page loads and block registration in this companion. This does not close tabs, withdraw site access, or undo changes on open pages.</p>
+     <div class="actions"><button id="stop" class="secondary">Stop Workshop scripts</button>
+     <button id="exit-safe" class="secondary" hidden>Leave safe mode</button></div>
+  </section>
+  <section class="card" aria-labelledby="active-title"><h2 id="active-title">3. Pause or remove</h2>
+     <p class="quiet">Pausing keeps one local copy of the reviewed script in this companion. Pausing and removal stop it on new page loads; they do not undo changes to an open page.</p>
+     <ul id="registrations"></ul>
+  </section>
+</main></body></html>

@@ -26,8 +26,17 @@ function uniqueName(name,seen){
   }while(seen.has(key(candidate)));
   seen.add(key(candidate));return candidate;
 }
+async function fetchResponse(rec,signal){
+  const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow',signal});
+  const document=response.ok&&globalThis.MediaForgeClassifier?.unexpectedDocument(response.headers?.get?.('Content-Type'),rec);
+  if(document){
+    await response.body?.cancel?.().catch(()=>{});
+    throw new Error('The site returned a '+document+' instead of media. No archive was downloaded.');
+  }
+  return response;
+}
 async function fetchRecord(rec){
-  const response=await fetch(rec.url,{credentials:'include',cache:'no-store',redirect:'follow'});
+  const response=await fetchResponse(rec);
   if(!response.ok)throw new Error(`${response.status} ${response.statusText}`);
   // A successful HTTP status is not proof of a complete selected file. Some
   // media origins/CDNs return 206 even without a Range request. Do not turn
@@ -77,9 +86,31 @@ async function run(){
   if(!jobId)throw new Error('Missing ZIP job.');
   const job=await loadJob();if(!job)throw new Error('ZIP job expired.');
   const records=Array.isArray(job.records)?job.records:[];if(!records.length)throw new Error('ZIP has no media records.');
+  const seen=new Set();
+  const names=records.map((rec,index)=>uniqueName(rec.zipName||rec.filename||`media-${index+1}.bin`,seen));
+  async function save(blob,mode){
+    const url=URL.createObjectURL(blob);setProgress(96,'Starting ZIP download');
+    let downloadId;
+    try{
+      downloadId=await chrome.downloads.download({url,filename:job.filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
+      statusEl.textContent='Saving ZIP…';setProgress(97,'Waiting for browser download completion');
+      await waitForDownload(downloadId);
+    }finally{URL.revokeObjectURL(url);}
+    setProgress(100,`${(blob.size/1048576).toFixed(blob.size>=10*1048576?1:2)} MB · ${records.length} files`);
+    statusEl.textContent='ZIP saved. Nothing was uploaded.';
+    chrome.runtime.sendMessage({type:'mfgx:zipDone',jobId,ok:true,downloadId,size:blob.size,count:records.length,failed:0,errors:[],mode});
+    chrome.runtime.sendMessage({type:'mfgx:zipComplete',jobId});
+    setTimeout(closeSelf,5000);
+  }
+  if(typeof MediaForgeZipStream!=='undefined'){
+    statusEl.textContent='Streaming ZIP to temporary local storage…';
+    const saved=await MediaForgeZipStream.withArchive({records,names,fetchRecord:fetchResponse,
+      progress:done=>setProgress(5+86*(done/records.length),`Archived ${done}/${records.length}`),
+      consume:blob=>save(blob,'disk-stream')});
+    if(saved)return;
+  }
   statusEl.textContent=`Fetching ${records.length.toLocaleString()} selected file${records.length===1?'':'s'}…`;
-  const files=new Array(records.length);const errors=[];const seen=new Set();
-  const names=records.map((rec,index)=>uniqueName(rec.zipName||rec.filename||`media-${index+1}.bin`,seen));let cursor=0,done=0;
+  const files=new Array(records.length);const errors=[];let cursor=0,done=0;
   async function worker(){
     while(cursor<records.length){
       const index=cursor++;const rec=records[index];
@@ -93,20 +124,15 @@ async function run(){
   if(errors.length)throw new Error(`${errors.length} of ${records.length} selected files failed to fetch. No archive was downloaded. Retry the selection after restoring access. First error: ${errors[0].error}`);
   const okFiles=files;
   statusEl.textContent='Building ZIP locally…';setProgress(82,`${okFiles.length} file${okFiles.length===1?'':'s'} ready`);
-  await new Promise(requestAnimationFrame);
-  const blob=MediaForgeZipCore.buildStoredZip(okFiles);
-  const url=URL.createObjectURL(blob);setProgress(96,'Starting ZIP download');
-  let downloadId;
-  try{
-  downloadId=await chrome.downloads.download({url,filename:job.filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
-  statusEl.textContent='Saving ZIP…';setProgress(97,'Waiting for browser download completion');
-  await waitForDownload(downloadId);
-  }finally{URL.revokeObjectURL(url);}
-  setProgress(100,`${(blob.size/1048576).toFixed(blob.size>=10*1048576?1:2)} MB · ${okFiles.length} files${errors.length?` · ${errors.length} skipped`:''}`);
-  statusEl.textContent='ZIP saved. Nothing was uploaded.';
-  chrome.runtime.sendMessage({type:'mfgx:zipDone',jobId,ok:true,downloadId,size:blob.size,count:okFiles.length,failed:errors.length,errors});
-  chrome.runtime.sendMessage({type:'mfgx:zipComplete',jobId});
-  setTimeout(closeSelf,5000);
+  // The in-memory fallback can run in a background tab or browser panel
+  // whose compositor never requests a frame. Yield one task without waiting
+  // for paint; saving must not depend on whether this tab is visible.
+  await new Promise(resolve=>{
+    const channel=new MessageChannel();
+    channel.port1.onmessage=()=>{channel.port1.close();channel.port2.close();resolve();};
+    channel.port2.postMessage(null);
+  });
+  await save(MediaForgeZipCore.buildStoredZip(okFiles),'memory-zip32');
 }
 
 run().catch(fail);

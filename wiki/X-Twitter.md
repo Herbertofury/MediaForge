@@ -40,3 +40,7 @@ X “GIFs” are normally MP4 animations. MediaForge offers both:
 ## Inline controls
 
 MediaForge adds a compact best/original download control to X action rows and a contextual GIF button for animated media.
+
+## Save a full GIF from a video post
+
+Open the post and use its **GIF** control once the video rendition is available. Regular videos and X animations use the same full-length conversion. For multiple clips, use the individual video’s hover control or gallery item. MediaForge reads authorized direct renditions already available to the page; it cannot convert a post with no accessible video. If a claimed direct file is partial or undecodable, it may try another rendition of the same attachment. A server’s access refusal stops the attempt; no GIF is saved.
