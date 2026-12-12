@@ -6,6 +6,12 @@
 .clip-video{position:static;display:block;width:100%;max-height:44vh;margin:16px 0;background:#08090d;border-radius:10px;pointer-events:auto}.clip-editor{margin:16px 0}.clip-editor h2{font-size:18px;margin:0 0 8px}.clip-editor p{color:#a8afc0;font-size:13px}.range-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.range-fields label{display:block;font-weight:650;font-size:13px}.range-fields input{width:100%;margin:5px 0;padding:9px;border:1px solid #ffffff38;border-radius:7px;background:#08090d;color:inherit;font:inherit}.clip-editor button{min-height:36px;padding:6px 10px;border:1px solid #ffffff38;border-radius:7px;color:#f7f8fc;background:#25253a;font:inherit;cursor:pointer}.clip-editor button:focus-visible,.clip-editor input:focus-visible{outline:2px solid #25e9ff;outline-offset:2px}.clip-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.clip-actions button[type=submit]{background:#523283}.clip-editor #clip-error{color:#ff9ab3}@media(max-width:370px){.range-fields{grid-template-columns:1fr}}
 </style></head>
 <body><main class="box"><div class="tag">LOCAL CONVERSION ENGINE</div><h1 class="title">MediaForge <span>GX</span></h1><div id="status" class="status" role="status" tabindex="-1">Preparing source…</div>
+<div id="local-video-intake" class="clip-editor" hidden>
+  <label for="local-video-file">Choose a local video</label>
+  <input type="file" id="local-video-file" accept="video/mp4,video/webm,video/ogg,video/quicktime,.mp4,.m4v,.webm,.ogv,.mov">
+  <button type="button" id="review-local-video">Review selected video</button>
+  <p>Use a video this browser can decode, up to 128 MiB. Your current GIF settings apply. The selected video stays in this tab and must be chosen again if you leave.</p>
+</div>
 <video id="video" muted playsinline preload="auto" aria-label="Source video preview"></video>
 <form id="clip-editor" class="clip-editor" hidden aria-labelledby="clip-title" novalidate>
   <h2 id="clip-title">Choose a GIF clip</h2>

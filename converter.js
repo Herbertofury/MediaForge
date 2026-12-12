@@ -1,3 +1,4 @@
+import './src/download-path.js';
 import { GIFEncoder } from './vendor/gifenc/gifenc.mjs';
 import { quantizeFrame, applyPalette, applyPaletteDither } from './src/quantize.mjs';
 import { loadRustGifPalette, qualifiesForRustGifPalette } from './src/gif-dither-wasm.mjs';
@@ -6,13 +7,19 @@ import { delayMillisecondsForFrame, planGifTail, sameFrameBytes, chooseGifQualit
 const statusEl=document.getElementById('status'), fill=document.getElementById('fill'), step=document.getElementById('step'), detail=document.getElementById('detail');
 const video=document.getElementById('video'), canvas=document.getElementById('canvas'), ctx=canvas.getContext('2d',{alpha:false,willReadFrequently:true,desynchronized:true});
 const jobId=(()=>{try{return decodeURIComponent(location.hash.slice(1));}catch{return '';}})();
+const localMode=!jobId&&location.search==='?local=1';
+const localFileInput=document.getElementById('local-video-file');
+const localIntake=document.getElementById('local-video-intake');
+const reviewLocalVideo=document.getElementById('review-local-video');
+const localTypes=new Map([['mp4','video/mp4'],['m4v','video/mp4'],['webm','video/webm'],['ogv','video/ogg'],['mov','video/quicktime']]);
+const localCandidate='selected-local-file';
 let currentDownloadId=null;
 // GIF graphic-control delay is an unsigned 16-bit centisecond value.
 const MAX_GIF_FRAME_DELAY_MS = 65535 * 10;
 const MAX_SAFE_GIF_BYTES = Math.floor(3.75 * 1024 * 1024 * 1024);
 const DECODED_PRESENTATION_GRACE_MS = 50;
 
-function setProgress(p,msg){p=Math.max(0,Math.min(100,p||0));fill.style.width=`${p}%`;step.textContent=`${Math.round(p)}%`;if(msg)detail.textContent=msg;try{chrome.runtime.sendMessage({type:'mfgx:gifProgress',jobId,progress:p,detail:msg})?.catch?.(()=>{});}catch{}}
+function setProgress(p,msg){p=Math.max(0,Math.min(100,p||0));fill.style.width=`${p}%`;step.textContent=`${Math.round(p)}%`;if(msg)detail.textContent=msg;if(localMode)return;try{chrome.runtime.sendMessage({type:'mfgx:gifProgress',jobId,progress:p,detail:msg})?.catch?.(()=>{});}catch{}}
 const retryButton=document.getElementById('retry-export');
 const closeButton=document.getElementById('dismiss-export');
 const stopButton=document.getElementById('stop-export');
@@ -26,6 +33,7 @@ function forgetReviewedVideo(){
 let stopController=null;
 let activeRun=false, recoveryJob=null, pendingOutput=null, retryClip=null, saveUncertain=false;
 async function terminal(result) {
+  if(localMode)return true;
   try { return (await chrome.runtime.sendMessage({type:'mfgx:gifDone',jobId,...result}))?.ok===true; }
   catch { return false; }
 }
@@ -33,10 +41,14 @@ async function fail(error){
   const msg=String(error?.message||error||'GIF conversion failed');
   statusEl.textContent=msg;statusEl.classList.add('error');
   detail.textContent=saveUncertain?'Check Chrome Downloads before starting another export.':
-    pendingOutput?'The GIF is ready. Retry saving it without converting again.':reviewedSource?'Retry the exact video you reviewed without downloading it again.':reviewedUrl?'The video must be opened and reviewed again before saving.':alternateAvailable?'No GIF was saved. Retry the best source, or choose an alternate that may be lower quality.':'No GIF was saved. Retry this export or open the original post if its link expired.';
+    pendingOutput?'The GIF is ready. Retry saving it without converting again.':localMode?'Choose a supported video and review it again. Nothing was saved.':reviewedSource?'Retry the exact video you reviewed without downloading it again.':reviewedUrl?'The video must be opened and reviewed again before saving.':alternateAvailable?'No GIF was saved. Retry the best source, or choose an alternate that may be lower quality.':'No GIF was saved. Retry this export or open the original post if its link expired.';
   if(retryButton){retryButton.hidden=!recoveryJob||saveUncertain;retryButton.textContent=pendingOutput?'Retry save':'Retry conversion';}
   if(alternateButton)alternateButton.hidden=!alternateAvailable||!!pendingOutput||saveUncertain;
   if(closeButton)closeButton.hidden=false;
+  if(localMode&&!pendingOutput&&!saveUncertain){
+    resetLocalIntake();
+    retryButton.hidden=true;
+  }
   await terminal({ok:false,error:msg,uncertain:saveUncertain,accessLimited:error?.accessRefused===true||error?.rateLimited===true});
 }
 class MediaReadError extends Error {}
@@ -165,6 +177,9 @@ function chooseClip(duration,previous,alternate){
     document.getElementById('clip-reset').addEventListener('click',()=>{start.value='0';end.value='';resetError();start.focus();},opts);
     document.getElementById('clip-cancel').addEventListener('click',()=>finish(null),opts);
     form.addEventListener('input',resetError,opts);
+    if(localMode)form.addEventListener('keydown',event=>{
+      if(event.key==='Enter'&&(event.target===start||event.target===end))event.preventDefault();
+    },opts);
     form.addEventListener('submit',event=>{
       event.preventDefault();
       try{finish(resolveGifRange(duration,start.value,end.value));}
@@ -185,7 +200,7 @@ async function renderGif(job,quality,signal,alternate,rememberReview){
     if(reviewing)rememberReview();
     // The browser can restore the editor after this tab closes. A transient
     // save failure here must not interrupt the user's active conversion.
-    try {await chrome.runtime.sendMessage({type:'mfgx:gifRememberClip',jobId,
+    try {if(!localMode)await chrome.runtime.sendMessage({type:'mfgx:gifRememberClip',jobId,
       range:{start:clip.start,end:clip.end,duration}});} catch {}
   }
   if(!clip)return null;
@@ -272,7 +287,7 @@ async function fetchSource(url,stopSignal){
 }
 
 async function run(explicitRetry,signal,allowAlternate){
-  if(!jobId)throw new Error('Missing conversion job.');
+  if(!jobId&&!localMode)throw new Error('Missing conversion job.');
   if(pendingOutput)return saveOutput(recoveryJob,pendingOutput);
   const job=recoveryJob||(await loadJob()).job;
   if(!job)throw new Error('This conversion has expired. Start it again from the original item.');
@@ -283,7 +298,7 @@ async function run(explicitRetry,signal,allowAlternate){
   }
   if(!explicitRetry&&job.stage==='failed')throw new Error(job.error||'The previous GIF attempt failed.');
   const quality=chooseGifQuality(job.quality);
-  const candidates=globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
+  const candidates=localMode?[localCandidate]:globalThis.MediaForgeX?.gifSourceCandidates(job.sourceUrl,job.record)||[job.sourceUrl];
   if(!candidates.length)throw new Error('No direct video was available. Open the original post and try again.');
   signal.throwIfAborted();
   if(stopButton)stopButton.hidden=false;
@@ -307,9 +322,9 @@ async function run(explicitRetry,signal,allowAlternate){
       try{
         const exact=reviewedSource?.url===candidate?reviewedSource.blob:null;
         approvedAttempt=Boolean(exact);
-        statusEl.textContent=exact?'Reopening the exact reviewed video.':index?'Trying another rendition from this same post…':'Fetching the original video locally…';
-        setProgress(1,exact?'Using the reviewed video without downloading again':index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
-        const blob=exact??await fetchSource(candidate,signal);
+        statusEl.textContent=localMode?'Opening only the selected local video.':exact?'Reopening the exact reviewed video.':index?'Trying another rendition from this same post…':'Fetching the original video locally…';
+        setProgress(1,localMode?'Reading the selected file in this tab.':exact?'Using the reviewed video without downloading again':index?`Trying rendition ${index+1}/${candidates.length}`:'Fetching source');
+        const blob=localMode?job.localVideo:(exact??await fetchSource(candidate,signal));
         src=URL.createObjectURL(blob);
         video.preload='auto';video.muted=true;video.playsInline=true;
         const metadata=once(video,'loadedmetadata',15000,signal);video.src=src;await metadata;
@@ -356,6 +371,7 @@ async function run(explicitRetry,signal,allowAlternate){
     forgetReviewedVideo();
     if(!result){
       statusEl.textContent='GIF export canceled. Nothing was saved.';
+      if(localMode){resetLocalIntake();return;}
       if(await terminal({ok:false,cancelled:true}))setTimeout(closeSelf,3500);
       else if(closeButton)closeButton.hidden=false;
       return;
@@ -370,10 +386,14 @@ async function saveOutput(job,result){
   const gifUrl=URL.createObjectURL(gifBlob);setProgress(98,'Starting download');
   try{
     // Mark this stage before requesting a download so tab closure cannot be mistaken for a safe re-encode.
-    const tracked=await chrome.runtime.sendMessage({type:'mfgx:gifSaving',jobId});
-    if(tracked?.ok!==true)throw new Error('The browser could not track this save. Retry saving.');
+    if(localMode)saveUncertain=true;
+    else {
+      const tracked=await chrome.runtime.sendMessage({type:'mfgx:gifSaving',jobId});
+      if(tracked?.ok!==true)throw new Error('The browser could not track this save. Retry saving.');
+    }
     currentDownloadId=await chrome.downloads.download({url:gifUrl,filename,saveAs:Boolean(job.saveAs),conflictAction:'uniquify'});
     saveUncertain=true;
+    if(localMode&&(!Number.isInteger(currentDownloadId)||currentDownloadId<0))throw new Error('The browser did not confirm the download.');
     statusEl.textContent='Saving GIF…';setProgress(99,'Waiting for browser download completion');
     await waitForDownload(currentDownloadId,gifBlob.size);
   }finally{URL.revokeObjectURL(gifUrl);}
@@ -381,7 +401,8 @@ async function saveOutput(job,result){
   setProgress(100,`${(gifBlob.size/1048576).toFixed(1)} MB · ${uniqueFrames.toLocaleString()} encoded frames · ${duplicateFrames.toLocaleString()} duplicates folded`);
   statusEl.textContent='GIF saved.';
   const acknowledged=await terminal({ok:true,downloadId:currentDownloadId,size:gifBlob.size,filename,uniqueFrames,duplicateFrames,quality:chooseGifQuality(job.quality).name,videoSize,...(clip.trimmed?{startSeconds:clip.start,endSeconds:clip.end}:{})});
-  if(acknowledged)setTimeout(closeSelf,5000);
+  if(localMode){saveUncertain=false;resetLocalIntake();}
+  else if(acknowledged)setTimeout(closeSelf,5000);
   else if(closeButton)closeButton.hidden=false;
 }
 async function start(explicitRetry=false,allowAlternate=false){
@@ -402,6 +423,7 @@ async function start(explicitRetry=false,allowAlternate=false){
       statusEl.textContent='GIF export canceled. Nothing was saved.';
       detail.textContent='Stopped before saving.';
       if(closeButton)closeButton.hidden=false;
+      if(localMode)resetLocalIntake();
       await terminal({ok:false,cancelled:true});
     }else await fail(error);
   }finally{
@@ -415,5 +437,51 @@ stopButton?.addEventListener('click',()=>{
   if(!stopButton.hidden)stopController?.abort();
 });
 closeButton?.addEventListener('click',closeSelf);
-globalThis.addEventListener?.('pagehide',forgetReviewedVideo);
-void start();
+globalThis.addEventListener?.('pagehide',()=>{
+  forgetReviewedVideo();
+  if(localMode){
+    stopController?.abort();
+    recoveryJob=null;pendingOutput=null;
+    localFileInput.value='';
+  }
+});
+function resetLocalIntake(){
+  recoveryJob=null;pendingOutput=null;
+  forgetReviewedVideo();
+  document.getElementById('clip-start').value='0';
+  document.getElementById('clip-end').value='';
+  localFileInput.value='';
+  localIntake.hidden=false;
+  localFileInput.disabled=reviewLocalVideo.disabled=false;
+  localFileInput.focus();
+}
+async function chooseLocalVideo(event){
+  if(!event.isTrusted||activeRun||recoveryJob||saveUncertain)return;
+  const file=localFileInput.files?.[0];
+  const suffix=file&&/\.([a-z0-9]+)$/iu.exec(file.name);
+  const type=suffix&&localTypes.get(suffix[1].toLowerCase());
+  if(!type||!file.size||file.size>MAX_HELD_REVIEWED_VIDEO_BYTES){
+    localFileInput.value='';
+    statusEl.textContent='Choose a nonempty MP4, M4V, WebM, OGV or MOV up to 128 MiB. Nothing was saved.';
+    localFileInput.focus();
+    return;
+  }
+  localFileInput.disabled=reviewLocalVideo.disabled=true;
+  try{
+    const prefs=await chrome.storage.local.get({gifFps:20,gifMaxWidth:0,gifQuality:'maximum',saveAs:false,folder:'MediaForge GX'});
+    const names=globalThis.MediaForgeDownloadPath;
+    const filename=names.sanitizeSegment(file.name.slice(0,suffix.index),'local-video')+'.gif';
+    recoveryJob={localVideo:file.slice(0,file.size,type),filename:names.downloadPath(prefs.folder,filename),
+      fps:prefs.gifFps,maxWidth:prefs.gifMaxWidth,quality:prefs.gifQuality,saveAs:prefs.saveAs,reviewRange:true};
+    localFileInput.value='';
+    localIntake.hidden=true;
+    await start();
+  }catch(error){
+    statusEl.textContent=String(error?.message||'Could not open the selected video. Nothing was saved.');
+  }finally{localFileInput.disabled=reviewLocalVideo.disabled=false;}
+}
+if(localMode){
+  localIntake.hidden=false;
+  statusEl.textContent='Choose a local video to make a GIF.';
+  reviewLocalVideo.addEventListener('click',chooseLocalVideo);
+}else void start();
