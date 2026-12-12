@@ -6,6 +6,7 @@ import unittest
 import hashlib
 from io import BytesIO
 import sys
+import subprocess
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -105,6 +106,65 @@ class ReleaseGateTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "acceptance is unfinished"):
             gate.evaluate(self.policy, "0.5.72", public=True)
 
+
+
+class AdmissionCommandTests(unittest.TestCase):
+    def run_cli(self, *args, policy=None, package=None):
+        # Isolate all inputs; run the real script as a subprocess.
+        with TemporaryDirectory() as directory:
+            tree = Path(directory)
+            for name in ('tools/workshop_release_gate.py', 'docs/workshop-release-gate.json', 'package.json'):
+                target = tree / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((root / name).read_bytes())
+            if policy is not None:
+                (tree / 'docs/workshop-release-gate.json').write_text(policy, encoding='utf-8')
+            if package is not None:
+                (tree / 'package.json').write_text(package, encoding='utf-8')
+            return subprocess.run([sys.executable, '-B', str(tree / 'tools/workshop_release_gate.py'), *args],
+                                  cwd=tree, capture_output=True, text=True, encoding='utf-8', timeout=5)
+
+    def synthetic_policy(self):
+        policy = json.loads((root / 'docs/workshop-release-gate.json').read_text(encoding='utf-8'))
+        for row in policy['requirements']:
+            row.update(status='verified', evidence=[{'commit': 'a'*40,
+                'run': 'https://github.com/Herbertofury/MediaForge/actions/runs/1', 'scope': 'Synthetic unit input only'}])
+        return policy
+
+    def test_machine_admission_fails_even_when_human_inventory_succeeds(self):
+        policy = self.synthetic_policy()
+        policy['state'] = 'hold'
+        policy['requirements'][0].update(status='candidate', evidence=[])
+        text = json.dumps(policy)
+        inventory = self.run_cli('--matrix', policy=text)
+        self.assertEqual(inventory.returncode, 0)
+        held = self.run_cli('--admission-json', policy=text)
+        self.assertEqual(held.returncode, 1)
+        report = json.loads(held.stdout)
+        self.assertEqual(report, {'schema': 1, 'scope': 'workshop-ledger-only', 'state': 'held',
+            'admitted': False, 'version': json.loads((root / 'package.json').read_text(encoding='utf-8'))['version'],
+            'openRequirements': [policy['requirements'][0]['key']]})
+        self.assertEqual(held.stderr, '')
+
+    def test_machine_admission_distinguishes_ready_ledger_and_invalid_input(self):
+        policy = self.synthetic_policy()
+        policy['state'] = 'ready'
+        ready = self.run_cli('--admission-json', policy=json.dumps(policy))
+        self.assertEqual(ready.returncode, 0)
+        self.assertEqual({k:v for k,v in json.loads(ready.stdout).items() if k!='version'},
+                         {'schema':1, 'scope':'workshop-ledger-only', 'state':'ready',
+                          'admitted':True, 'openRequirements':[]})
+        policy['requirements'][0]['status'] = 'candidate'
+        for options in ({'policy': '{'}, {'policy': json.dumps(policy)}, {'package': '[0]'}, {'package': '{"version":"bad"}'}):
+            with self.subTest(options=list(options)):
+                invalid = self.run_cli('--admission-json', **options)
+                self.assertEqual(invalid.returncode, 2)
+                self.assertEqual(json.loads(invalid.stdout), {'schema':1, 'scope':'workshop-ledger-only',
+                    'state':'invalid', 'admitted':False})
+                self.assertEqual(invalid.stderr, '')
+        mixed = self.run_cli('--admission-json','--matrix')
+        self.assertEqual(mixed.returncode, 2)
+        self.assertEqual(mixed.stdout, '')
 
 
 class PackagedEvidenceTests(unittest.TestCase):
