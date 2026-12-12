@@ -26,6 +26,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visi
 .hero-actions { display:flex; align-items:center; gap:6px; }
 .workshop-entrance { margin:0 0 10px; }
 .workshop-entrance a { display:flex; align-items:center; gap:8px; min-height:36px; padding:5px 10px; color:var(--text); text-decoration:none; font-weight:750; border:1px solid var(--line); border-radius:11px; background:rgba(255,255,255,.035); }
+.workshop-entrance a+a { margin-top:4px; }
 .workshop-entrance a:hover { background:rgba(255,255,255,.09); }
 .workshop-entrance a:focus-visible { outline:2px solid var(--cyan); outline-offset:2px; }
 .workshop-entrance svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.75; }
