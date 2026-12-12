@@ -114,7 +114,7 @@ export function viewLocalCopies(entries,query='',order='recent'){
   return shown;
 }
 
-export function saveLocalCopy(snapshot, {preserveId} = {}) {
+export function saveLocalCopy(snapshot, {preserveBaseline} = {}) {
   return transaction([metadata,originals],'readwrite',(tx,done)=>{
     const entries=tx.objectStore(metadata);
     const files=tx.objectStore(originals);
@@ -158,14 +158,20 @@ export function saveLocalCopy(snapshot, {preserveId} = {}) {
         };
       };
     }
-    if (!preserveId) { addNewCopy(); return; }
-    // Check inside the same transaction so another tab cannot remove the
-    // saved baseline just before we promise to keep both versions.
-    const prior=entries.getKey(preserveId);
+    if (!preserveBaseline) { addNewCopy(); return; }
+    // The caller verified the reviewed SHA-256 before this transaction. Check
+    // those exact bytes again inside it, not just the key: a concurrent
+    // deletion or replacement must not turn into a claim that both are intact.
+    const prior=entries.get(preserveBaseline.id);
     prior.onsuccess=()=>{
       if (!prior.result) { done('baseline-missing'); return; }
-      const original=files.getKey(preserveId);
-      original.onsuccess=()=>original.result ? addNewCopy() : done('baseline-missing');
+      if (prior.result.size!==preserveBaseline.bytes?.byteLength) { done('baseline-changed'); return; }
+      const original=files.get(preserveBaseline.id);
+      original.onsuccess=()=>{
+        if (original.result===undefined) { done('baseline-missing'); return; }
+        if (!sameOriginalBytes(original.result,preserveBaseline.bytes)) { done('baseline-changed'); return; }
+        addNewCopy();
+      };
     };
   });
 }
