@@ -29,7 +29,7 @@ const {timing}=require('./gif-file-timing.cjs');
  const barcodeFilter='scale=8:1:flags=area,format=gray';
  const frameIds=raw=>Array.from({length:raw.length/8},(_,i)=>
    raw.subarray(i*8,i*8+8).reduce((n,value,bit)=>n+(value>125?1<<bit:0),0));
- const allowed=new Set(['/converter.html','/converter.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/src/gif-clean-palette.wasm','/vendor/gifenc/gifenc.mjs']);
+ const allowed=new Set(['/converter.html','/converter.js','/src/download-path.js','/src/x-media.js','/src/gif-utils.mjs','/src/quantize.mjs','/src/gif-dither-wasm.mjs','/src/gif-dither.wasm','/src/gif-clean-palette.wasm','/vendor/gifenc/gifenc.mjs']);
  let browser, server, extensionSession;
  try{
   const source=path.join(dir,fixtureName);
