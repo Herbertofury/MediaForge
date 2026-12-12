@@ -26,6 +26,7 @@
   let contentSettingsReady;
   let currentRecord = null;
   let currentTarget = null;
+  let keyboardVideo = null;
   let hoverTimer = 0;
   let hoverGeneration = 0;
   let hideTimer = 0;
@@ -1414,12 +1415,56 @@
     toast(report.error||'GIF export failed','error',report.retryable?report:null);
   }
 
+  function releaseKeyboardToolbar() {
+    if(!keyboardVideo)return;
+    keyboardVideo=null;
+    hoverGeneration++;
+    clearTimeout(hoverTimer);
+    clearTimeout(hideTimer);
+    currentTarget=currentRecord=null;
+    detachPicviewer();
+    bar?.classList.remove('mfgx-visible');
+  }
+
+  document.addEventListener('focusin',event=>{
+    const target=event.target;
+    if(bar?.contains(target)){clearTimeout(hideTimer);return;}
+    releaseKeyboardToolbar();
+    if(!(target instanceof HTMLVideoElement)||!target.matches(':focus-visible')||viewer?.contains(target))return;
+    // A video the page already made focusable can reveal the same toolbar.
+    // Do not change the page's tab stops, move focus, or capture keys.
+    keyboardVideo=target;
+    const generation=++hoverGeneration;
+    clearTimeout(hoverTimer);
+    clearTimeout(hideTimer);
+    currentTarget=currentRecord=null;
+    detachPicviewer();
+    bar?.classList.remove('mfgx-visible');
+    const reveal=()=>{
+      if(hoverGeneration!==generation||keyboardVideo!==target||document.activeElement!==target||!target.isConnected)return;
+      const record=recordFromElement(target);
+      if(!record)return;
+      currentTarget=target;currentRecord=record;
+      placeBar(target,record);
+    };
+    if(readingInitialSettings)void loadContentSettings().then(reveal,()=>{});
+    else reveal();
+  },true);
+  document.addEventListener('focusout',event=>{
+    if(!keyboardVideo||event.relatedTarget!==null)return;
+    queueMicrotask(()=>{
+      if(document.activeElement!==keyboardVideo&&!bar?.contains(document.activeElement))releaseKeyboardToolbar();
+    });
+  },true);
+
   document.addEventListener('pointerover', (event) => {
     const t = event.target instanceof Element ? event.target : null;
     if (!t) return;
+    const ownUi=t.closest('#mfgx-hoverbar,.mfgx-viewer,#mfgx-toast');
+    if(!ownUi)releaseKeyboardToolbar();
     clearTimeout(hoverTimer);
     const generation = ++hoverGeneration;
-    if (t.closest('#mfgx-hoverbar,.mfgx-viewer,#mfgx-toast')) return;
+    if(ownUi)return;
     if (t.closest('#pv-float-bar-container')) {
       // The upstream toolbar may appear after our bounded hover callback.
       if (currentTarget?.isConnected && currentRecord) placeBar(currentTarget, currentRecord);
@@ -1448,6 +1493,7 @@
   }, true);
 
   document.addEventListener('pointerout', (event) => {
+    if(keyboardVideo)return;
     if (event.relatedTarget === null) {
       hoverGeneration++;
       clearTimeout(hoverTimer);
