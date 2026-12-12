@@ -206,9 +206,9 @@ async function main() {
     assert.equal(visibleResources,2);
     assert.equal(privateResources,1);
     await comparison.getByText(/^Long tasks: [1-9]\d* → \d+$/).waitFor();
-    await comparison.getByText('Completed HTTP loads: 0 → 2',{exact:true}).waitFor();
+    await comparison.getByText('HTTP loads that started and finished during the sample: 0 → 2',{exact:true}).waitFor();
     await comparison.getByText(/^Unexpected layout shifts: 0 . 1$/).waitFor();
-    assert.equal(await comparison.getByText('Transfer bytes for all observed loads',{exact:false}).count(),0);
+    assert.equal(await comparison.getByText('Transfer bytes for those loads',{exact:false}).count(),0);
     assert.equal(await comparison.getByText('Slowest observed input',{exact:false}).count(),0);
     assert.doesNotMatch(await comparison.textContent(),/127\.0\.0\.1|private|secret/);
     console.log('Workshop resource sample: two real loads, one visible size and one withheld, no URL exposed or requests initiated.');
@@ -260,7 +260,7 @@ async function main() {
       await Promise.all(Array.from({length:129},(_,index)=>fetch('/private-sample-visible?cap='+index).then(r=>r.text())));
     });
     await sampleState.getByText(/First 128 completed HTTP loads observed/).waitFor({timeout:6500});
-    assert.equal(await comparison.getByText('Completed HTTP loads',{exact:false}).count(),0,'capped loads cannot look like complete measurements');
+    assert.equal(await comparison.getByText('HTTP loads that started and finished during the sample',{exact:false}).count(),0,'capped loads cannot look like complete measurements');
     assert.equal(visibleResources,131);
     console.log('Workshop resource sample budget: 129 completed loads reported as a bounded first 128.');
     await sample.click();
@@ -285,7 +285,7 @@ async function main() {
     await source.getByRole('button',{name:'Interaction finished',exact:true}).waitFor();
     await sampleState.getByText(/Slowest observed input event: [1-9]\d{2,} ms/).waitFor({timeout:6500});
     const sampleResult=await sampleState.textContent();
-    await comparison.getByText(/^Completed HTTP loads: 2 . 0$/).waitFor({timeout:1000});
+    await comparison.getByText('HTTP loads that started and finished during the sample: 2 → 0',{exact:true}).waitFor({timeout:1000});
     assert.equal(await pinBaseline.getAttribute('aria-pressed'),'true','a capped sample and a canceled sample did not replace the baseline');
     console.log('Workshop baseline: real keyboard pinned two observed loads across later capped and canceled samples.');
     assert.equal(sampleResult.includes('Slow fixture interaction'),false);
