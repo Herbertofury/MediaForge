@@ -17,8 +17,15 @@
     return (c ^ 0xffffffff) >>> 0;
   }
 
-  function sanitizePath(raw, fallback = 'media.bin') {
-    const parts = String(raw || '')
+  // Windows device names are reserved even with extensions or inside folders.
+  // NFKC also converts the superscript port digits to ordinary digits.
+  const DEVICE_NAME = /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?: *\.|$)/i;
+  function portableComponent(part) {
+    return DEVICE_NAME.test(part) ? '_' + part : part;
+  }
+
+  function normalizedParts(raw) {
+    return String(raw || '')
       // Compatibility normalization can introduce path separators. Do it before
       // splitting so fullwidth slash/backslash cannot hide traversal segments.
       .normalize('NFKC')
@@ -26,11 +33,23 @@
       .split('/')
       .map((part) => part.replace(/[<>:"|?*\u0000-\u001f\u007f]/g, '_').replace(/[. ]+$/g, '').trim())
       .filter((part) => part && part !== '.' && part !== '..');
-    // The cap can cut at a slash or midway through a dot-prefixed component.
-    // Recheck the capped components so file bytes never become a directory entry.
-    return (parts.join('/') || fallback).slice(0, 240)
+  }
+
+  function cappedParts(path) {
+    return path.slice(0, 240)
       .split('/').map((part) => part.replace(/[. ]+$/g, ''))
-      .filter(Boolean).join('/') || 'media.bin';
+      .filter(Boolean);
+  }
+
+  function sanitizePath(raw, fallback = 'media.bin') {
+    let parts = normalizedParts(raw);
+    if (!parts.length) parts = normalizedParts(fallback);
+    // Protect components before capping, then recheck the capped components:
+    // truncation itself can turn a longer name into a reserved name.
+    const capped = cappedParts(parts.map(portableComponent).join('/'));
+    // The protection prefix can add a character to the truncated final part.
+    // Reapply the cap and trailing-dot/space cleanup without losing the prefix.
+    return cappedParts(capped.map(portableComponent).join('/')).join('/') || 'media.bin';
   }
 
   function dosDateTime(date = new Date()) {
