@@ -86,19 +86,43 @@
     ]);
   }
 
+  // A stored ZIP must describe one unambiguous file namespace.
+  // Validate all sanitized names before reading payloads or constructing Blob.
+  function validateFileNamespace(names) {
+    const root = new Map();
+    for (const name of names) {
+      const parts = name.split('/');
+      let children = root;
+      for (let i = 0; i < parts.length; i++) {
+        const key = parts[i].toLowerCase();
+        const existing = children.get(key);
+        if (i === parts.length - 1) {
+          if (existing !== undefined) throw new Error('Duplicate or conflicting ZIP path after sanitization.');
+          children.set(key, null);
+        } else {
+          if (existing === null) throw new Error('Duplicate or conflicting ZIP path after sanitization.');
+          if (existing === undefined) children.set(key, new Map());
+          children = children.get(key);
+        }
+      }
+    }
+  }
+
   function buildStoredZip(files, options = {}) {
     if (!Array.isArray(files) || !files.length) throw new Error('ZIP needs at least one file.');
     if (files.length > 65535) throw new Error('This ZIP would exceed the classic ZIP file-count limit.');
+    const names = files.map(file => sanitizePath(file.name, 'media.bin'));
+    validateFileNamespace(names);
     const encoder = new TextEncoder();
     const stamp = dosDateTime(options.date || new Date());
     const localParts = [];
     const centralParts = [];
     let localOffset = 0;
 
-    for (const file of files) {
+    for (const [index, file] of files.entries()) {
       const data = file.data instanceof Uint8Array ? file.data : new Uint8Array(file.data || 0);
       if (data.byteLength > 0xffffffff) throw new Error('A file exceeds the 4 GiB classic ZIP limit.');
-      const name = sanitizePath(file.name, 'media.bin');
+      const name = names[index];
       const nameBytes = encoder.encode(name);
       if (nameBytes.length > 65535) throw new Error('A ZIP filename is too long.');
       const crc = crc32(data);

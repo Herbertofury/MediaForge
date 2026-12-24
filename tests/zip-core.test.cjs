@@ -110,3 +110,43 @@ test('stored ZIP records share portable names and preserve exact synthetic paylo
   assert.equal(view.getUint32(central, true), 0x06054b50);
   assert.equal(view.getUint16(central + 10, true), rows.length);
 });
+
+test('stored ZIP rejects sanitized duplicate filenames and file-parent conflicts before payload reads', async t => {
+  for (const names of [
+    ['same.txt', 'same.txt'],
+    ['Folder/photo.PNG', 'folder/photo.png'],
+    ['Ａ.txt', 'A.txt'],
+    ['CON.txt', '_CON.txt'],
+    ['a'.repeat(239) + '/file.txt', 'a'.repeat(239)],
+    ['clip', 'clip/frame.png'],
+    ['clip/frame.png', 'clip'],
+    ['folder/Clip', 'FOLDER/clip/frame.png'],
+    ['FOLDER/clip/frame.png', 'folder/Clip']
+  ]) {
+    const rows = names.map(name => ({ name, get data() { throw new Error('Payload was read before namespace validation'); } }));
+    await t.test(names.join(' <> '), () => assert.throws(() => Z.buildStoredZip(rows), /Duplicate or conflicting ZIP path after sanitization/));
+  }
+});
+test('actual synthetic payloads cannot produce a duplicate-name ZIP', () => {
+  assert.throws(() => Z.buildStoredZip([
+    { name: 'one.txt', data: Uint8Array.of(1) }, { name: 'ONE.txt', data: Uint8Array.of(2) }
+  ]), /Duplicate or conflicting ZIP path after sanitization/);
+});
+test('actual synthetic payloads cannot produce a file-parent ZIP', () => {
+  assert.throws(() => Z.buildStoredZip([
+    { name: 'clip', data: Uint8Array.of(1) }, { name: 'clip/frame.png', data: Uint8Array.of(2) }
+  ]), /Duplicate or conflicting ZIP path after sanitization/);
+});
+
+test('valid shared folders and sanitized paths preserve exact stored ZIP bytes', async () => {
+  const rows = [
+    { name: 'Folder/a.bin', data: Uint8Array.of(1, 2, 3) },
+    { name: 'folder/b.bin', data: Uint8Array.of(4, 5) },
+    { name: 'CON.txt', data: Uint8Array.of(6) },
+    { name: '資料/普通.bin', data: Uint8Array.of(0, 255) }
+  ];
+  const bytes = Buffer.from(await Z.buildStoredZip(rows, { date: new Date(2026, 0, 1, 0, 0, 0) }).arrayBuffer());
+  assert.equal(bytes.length, 432);
+  assert.equal(require('node:crypto').createHash('sha256').update(bytes).digest('hex'),
+    '5a6d0f40329c6673e3c33408ef8ae9f0c05d6bc09592a74816aaa20734b16af0');
+});
